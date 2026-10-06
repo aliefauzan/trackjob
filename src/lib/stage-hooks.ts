@@ -1,0 +1,12 @@
+import { enqueueTask, setStage } from "./repo";
+import { getConfig } from "./settings";
+import { INTERVIEW_STAGES, type Stage } from "./types";
+
+/** Move a job to a new stage and fire follow-on automation (e.g. interview prep). */
+export function changeStage(jobId: number, stage: Stage, message?: string) {
+  const before = setStage(jobId, stage, message);
+  if (getConfig("automation").autoPrepOnInterview && INTERVIEW_STAGES.includes(stage) && stage !== "assessment") {
+    enqueueTask("prep", { jobId, stage });
+  }
+  return before;
+}

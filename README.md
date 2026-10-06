@@ -1,0 +1,82 @@
+# TrackJob
+
+Dashboard pribadi untuk cari kerja: scrape lowongan LinkedIn → nilai kecocokan dengan CV kamu → bikin CV + cover letter khusus per lowongan → bantu isi form lamaran → lacak prosesnya → siapkan interview.
+
+Semua jalan **lokal** di laptop kamu. AI-nya pakai **langganan Claude kamu** lewat Claude Code CLI, jadi tidak perlu API key.
+
+## Alur
+
+```
+Scrape LinkedIn ─► Filter (aturanmu) ─► Score vs CV (Claude) ─► Shortlist
+      ─► Tailor CV + cover letter (PDF) ─► Approval Queue ─► Apply assistant (kamu klik Submit)
+      ─► Tracker (Applied → Screening → Interview → Offer) ─► Prep pack otomatis saat masuk interview
+```
+
+## Setup (sekali)
+
+Butuh: Node 22+, pnpm, dan [Claude Code](https://claude.com/claude-code) yang sudah login (`claude` lalu login dengan akun Claude kamu).
+
+```bash
+pnpm install
+pnpm exec playwright install chromium
+pnpm linkedin:login        # buka browser, login LinkedIn manual sekali (untuk apply assistant)
+pnpm dev                   # web (http://localhost:3000) + worker
+```
+
+Lalu di dashboard:
+
+1. **Profile & CV** → upload PDF atau paste CV. Jadikan ini versi *terpanjang* — semua proyek, bullet, dan skill. Tailoring hanya memangkas & menyusun ulang, tidak menambah.
+2. **Profile & CV → Applicant details** → isi nomor HP, kota, ekspektasi gaji, dll (dipakai untuk isi form).
+3. **Settings** → query pencarian, filter, threshold skor, jadwal.
+4. **Answer Bank** → jawab pertanyaan screening umum sekali saja.
+5. Klik **Run pipeline now** di Dashboard, atau nyalakan jadwal otomatis di Settings → Automation.
+
+## Fitur
+
+| Halaman | Isi |
+|---|---|
+| Dashboard | Ringkasan, top match, funnel (response/interview/offer rate), interview mendatang, follow-up yang jatuh tempo, **skill gap** paling sering diminta |
+| Discover | Lowongan hasil scrape + skor + skill yang cocok/kurang + red flags. Tambah lowongan manual (JobStreet, referral, dll) |
+| Approval Queue | Lamaran yang sudah di-tailor, tinggal review → Apply |
+| Tracker | Kanban drag & drop per tahap. Kartu ditandai kalau sudah waktunya follow-up |
+| Interview Prep | Riset perusahaan (web, dengan sumber), pitch 60 detik, pertanyaan + jawaban STAR dari CV kamu, pertanyaan untuk ditanyakan balik, checklist, catatan gaji |
+| Job detail → Messages | Generate follow-up email, thank-you note, pesan ke recruiter, balasan negosiasi gaji |
+| Answer Bank | Jawaban screening question. Pertanyaan baru yang ditemui apply assistant otomatis masuk sini |
+
+## Aturan main yang sengaja dibuat
+
+- **Tidak pernah submit otomatis.** Apply assistant membuka LinkedIn di browser yang terlihat, mengisi form, upload CV, lalu berhenti di tombol *Submit application* (disorot oranye). Kamu yang klik. Ini menjaga akun LinkedIn kamu aman dari deteksi bot dan memastikan tiap lamaran kamu cek.
+- **Scraping tanpa login.** Pencarian lowongan pakai endpoint publik LinkedIn (yang dipakai saat logout), jadi akunmu tidak terlibat. Ada jeda acak antar request (Settings → Automation).
+- **CV tidak dikarang.** Prompt tailoring melarang menambah skill, angka, jabatan, atau tanggal yang tidak ada di master CV. Setiap CV hasil tailor menampilkan daftar "apa yang diubah" untuk kamu cek.
+- **Hanya bisa diakses dari laptop sendiri.** Server bind ke `127.0.0.1` dan tidak punya login — jangan expose ke jaringan.
+
+## Data
+
+Semua di folder `data/` (sudah di-.gitignore):
+
+- `trackjob.db` — SQLite (lowongan, dokumen, timeline, prep, settings)
+- `cv/` — PDF CV & cover letter hasil generate
+- `browser-profile/` — sesi login LinkedIn untuk apply assistant (hapus folder ini untuk logout)
+
+## Struktur kode
+
+```
+src/lib/config.ts          Skema semua setting (zod) — tambah opsi baru di sini
+src/lib/scraper/linkedin.ts Scraper LinkedIn guest API
+src/lib/llm/claude.ts      Wrapper `claude -p` (subscription), output terstruktur via JSON schema
+src/lib/llm/prompts.ts     Prompt: parse CV, scoring, tailoring, prep, pesan
+src/lib/pipeline.ts        Orkestrasi scrape → score → tailor, prep, apply
+src/lib/apply/linkedin.ts  Apply assistant (Playwright, semi-otomatis)
+src/lib/cv/                Template CV ATS-friendly → PDF
+src/worker/index.ts        Worker: antrean task + jadwal cron
+src/app/                   Halaman dashboard (Next.js)
+```
+
+Menambah sumber lowongan baru (JobStreet, Glints, …): buat scraper di `src/lib/scraper/` yang menghasilkan objek job yang sama, lalu panggil dari `scrape()` di `pipeline.ts`.
+
+## Troubleshooting
+
+- **Task tetap "queued"** → worker tidak jalan. Pakai `pnpm dev` (bukan `pnpm web`).
+- **"Claude CLI not found" / 401** → jalankan `claude` di terminal dan login. Path CLI bisa diubah di Settings → AI.
+- **LinkedIn rate-limit (HTTP 429/999)** → naikkan delay di Settings, kurangi pages per query, coba lagi nanti.
+- **Apply assistant tidak menemukan tombol** → selector LinkedIn kadang berubah; browser dibiarkan terbuka supaya kamu bisa lanjut manual.
