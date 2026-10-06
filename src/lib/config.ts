@@ -64,6 +64,12 @@ export const automationConfigSchema = z.object({
 export const llmConfigSchema = z.object({
   /** Path/name of the Claude Code CLI. It uses whatever auth it has (your subscription login, or ANTHROPIC_API_KEY). */
   cliPath: z.string().default("claude"),
+  /**
+   * Ignore ~/.claude/settings.json (its env block can point the CLI at an API
+   * gateway/token instead of your subscription login). Keep on unless you
+   * deliberately want TrackJob to use those settings.
+   */
+  ignoreUserSettings: z.boolean().default(true),
   /** Model alias or id used for scoring (cheap, many calls). */
   scoringModel: z.string().default("haiku"),
   /** Model used for CV tailoring, cover letters, prep packs. */

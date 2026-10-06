@@ -56,6 +56,8 @@ export async function runClaude<T extends z.ZodType>(call: ClaudeCall<T>): Promi
     "none",
   ];
   if (tools.length) args.push("--allowedTools", tools.join(" "));
+  // Only the (empty) project scope → your user settings.json env/auth overrides don't apply.
+  if (llm.ignoreUserSettings) args.push("--setting-sources", "project");
   for (const dir of call.addDirs ?? []) args.push("--add-dir", dir);
 
   const env = sanitizedEnv();
@@ -95,7 +97,11 @@ export async function runClaude<T extends z.ZodType>(call: ClaudeCall<T>): Promi
     throw new ClaudeError(`Unexpected Claude CLI output: ${stdout.slice(0, 500)}`);
   }
   if (envelope.is_error) {
-    throw new ClaudeError(`Claude error (${envelope.subtype ?? "unknown"}): ${String(envelope.result ?? "").slice(0, 1000)}`);
+    const msg = String(envelope.result ?? "");
+    const hint = /401|authenticate/i.test(msg)
+      ? " — run `claude` in a terminal and log in with your Claude account (or check Settings → AI → 'Ignore ~/.claude/settings.json')."
+      : "";
+    throw new ClaudeError(`Claude error (${envelope.subtype ?? "unknown"}): ${msg.slice(0, 1000)}${hint}`);
   }
 
   const raw = envelope.structured_output ?? extractJson(envelope.result ?? "");

@@ -145,6 +145,13 @@ export function SettingsForm(props: Props) {
           <label className="label">Claude CLI path</label>
           <input className="input font-mono" value={llm.cliPath} onChange={(e) => setLlm({ ...llm, cliPath: e.target.value })} />
         </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5" checked={llm.ignoreUserSettings} onChange={(e) => setLlm({ ...llm, ignoreUserSettings: e.target.checked })} />
+          <span>
+            Ignore <code>~/.claude/settings.json</code> (recommended)
+            <span className="block text-xs text-zinc-500">Its env block can redirect the CLI to an API gateway/token instead of your subscription login.</span>
+          </span>
+        </label>
         <p className="text-xs text-zinc-500">Model aliases: haiku (fast, cheap), sonnet (balanced), opus (best writing).</p>
       </Section>
     </div>
