@@ -8,15 +8,19 @@
     "web": "next dev -H 127.0.0.1",
     "worker": "tsx watch --clear-screen=false src/worker/index.ts",
     "build": "next build",
-    "start": "concurrently -k -n web,worker \"next start -H 127.0.0.1\" \"tsx src/worker/index.ts\"",
+    "start": "concurrently -k -n web,worker \"next start -H 127.0.0.1 -p 3210\" \"tsx src/worker/index.ts\"",
     "linkedin:login": "tsx src/scripts/linkedin-login.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint"
+    "lint": "eslint",
+    "tunnel:setup": "bash scripts/setup-tunnel.sh",
+    "tunnel": "cloudflared tunnel --config ~/.cloudflared/trackjob.yml run trackjob",
+    "online": "next build && concurrently -k -n web,worker,tunnel,awake \"next start -H 127.0.0.1 -p 3210\" \"tsx src/worker/index.ts\" \"pnpm tunnel\" \"caffeinate -i\""
   },
   "dependencies": {
     "better-sqlite3": "^13.0.3",
     "cheerio": "^1.2.0",
     "croner": "^10.0.1",
+    "jose": "^6.2.12",
     "lucide-react": "^1.52.0",
     "next": "16.3.8",
     "playwright": "^1.63.0",

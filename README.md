@@ -50,6 +50,48 @@ Lalu di dashboard:
 - **CV tidak dikarang.** Prompt tailoring melarang menambah skill, angka, jabatan, atau tanggal yang tidak ada di master CV. Setiap CV hasil tailor menampilkan daftar "apa yang diubah" untuk kamu cek.
 - **Hanya bisa diakses dari laptop sendiri.** Server bind ke `127.0.0.1` dan tidak punya login — jangan expose ke jaringan.
 
+## Online via Cloudflare (akses dari HP / mana saja)
+
+App tetap jalan di laptop; Cloudflare Tunnel memberi URL publik dan Cloudflare Access jadi pintu login. Tidak ada port yang dibuka di router.
+
+```
+HP ──https──► Cloudflare Access (login email OTP) ──► Tunnel ──► laptop 127.0.0.1:3210 (TrackJob)
+```
+
+**1. Tunnel** (sekali, browser terbuka untuk izinkan cloudflared di akun Cloudflare-mu):
+
+```bash
+pnpm tunnel:setup jobs.domainkamu.com
+```
+
+**2. Access** — wajib sebelum online. Di [Zero Trust dashboard](https://one.dash.cloudflare.com):
+
+1. *Access → Applications → Add an application → Self-hosted*
+2. Application domain: `jobs.domainkamu.com`
+3. Policy: **Allow**, Include → **Emails** → email kamu
+4. Login method: **One-time PIN** (atau Google)
+5. Simpan, lalu buka aplikasinya dan salin **Application Audience (AUD) Tag**
+6. Team domain ada di *Settings → Custom Pages* (bentuknya `namatim.cloudflareaccess.com`)
+
+**3. Isi `.env.local`:**
+
+```bash
+cp .env.example .env.local   # isi CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, CF_ACCESS_ALLOWED_EMAILS
+```
+
+App juga memverifikasi token Access sendiri (`src/proxy.ts`): request dari tunnel tanpa token valid ditolak walaupun policy Access salah set. Kalau `.env.local` belum diisi, akses remote otomatis diblokir.
+
+**4. Jalan:**
+
+```bash
+pnpm online      # build + web (3210) + worker + tunnel + caffeinate (Mac tidak sleep)
+```
+
+Catatan:
+- Laptop harus menyala dan tidak sleep. `caffeinate` mencegah idle-sleep selama `pnpm online` jalan; menutup lid tetap membuat Mac tidur kecuali dicolok charger + monitor eksternal.
+- "Apply with assistant" yang diklik dari HP membuka browser **di laptop**.
+- Untuk pemakaian lokal biasa, `pnpm dev` tetap seperti sebelumnya.
+
 ## Data
 
 Semua di folder `data/` (sudah di-.gitignore):
