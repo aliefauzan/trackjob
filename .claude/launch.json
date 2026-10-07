@@ -9,6 +9,14 @@
       ],
       "port": 3000,
       "autoPort": true
+    },
+    {
+      "name": "trackjob-online",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "online"
+      ],
+      "port": 3210
     }
   ]
 }
