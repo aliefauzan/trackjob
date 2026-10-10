@@ -45,4 +45,4 @@ YAML
 echo
 echo "✔ Tunnel ready: https://$HOSTNAME → http://127.0.0.1:$PORT  (config: $CONFIG)"
 echo
-echo "Next — protect it with Cloudflare Access BEFORE going online (see README → 'Online via Cloudflare')."
+echo "Next — set TRACKJOB_PIN in .env.local BEFORE going online (see README → 'Online via Cloudflare')."

@@ -1,59 +1,40 @@
 import fs from "node:fs";
+import path from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
-import type { SearchConfig } from "./config";
-import { cvFileName, htmlToPdf } from "./cv/pdf";
+import { BOARD_LABEL, type SearchConfig } from "./config";
+import { ageDays, expireStaleJobs, filterReason } from "./filters";
+import { checkCv2, cv2Schema, isCv2, readCv2Report, renderCv2Html, type CheckResult, type Cv2Report } from "./cv/cv2";
+import { cvFileName, htmlToPdf, pdfPageCount } from "./cv/pdf";
+import { loadPortfolio, portfolioEvidence, type PortfolioAssets } from "./cv/portfolio";
 import { renderCoverLetterHtml, renderCvHtml } from "./cv/render";
-import { buildPrepPack, parseCv, scoreJob, tailorForJob, writeMessage, type MessageKind } from "./llm/prompts";
+import { buildPrepPack, cvToText, parseCv, reviseCv2, scoreJob, tailorCv2, tailorForJob, writeMessage, type MessageKind } from "./llm/prompts";
 import * as repo from "./repo";
 import { fetchDetail, politeDelay, RateLimitedError, searchPage } from "./scraper/linkedin";
+import { fetchRemoteBoards, matchesKeywords, openToRegion, withinWindow } from "./scraper/remote";
 import { getConfig, getProfile, setProfile, safeJson } from "./settings";
 import { cvSchema, type Cv, type JobRow } from "./types";
 import { runApplyAssistant } from "./apply/linkedin";
+import { notifyQueue } from "./notify";
 
 type Progress = (msg: string) => void;
-
-// ---------------------------------------------------------------------------
-// Filters
-// ---------------------------------------------------------------------------
-
-function containsWord(haystack: string, needle: string) {
-  const n = needle.trim();
-  if (!n) return false;
-  const esc = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, "iu").test(haystack);
-}
-
-export function filterReason(job: { title: string; company: string; description_text?: string | null }, cfg: SearchConfig): string | null {
-  const t = cfg.excludeTitleKeywords.find((k) => containsWord(job.title, k));
-  if (t) return `title contains "${t}"`;
-  const c = cfg.excludeCompanies.find((k) => job.company.toLowerCase().includes(k.trim().toLowerCase()) && k.trim());
-  if (c) return `excluded company "${c}"`;
-  const desc = job.description_text ?? "";
-  const d = cfg.excludeDescriptionKeywords.find((k) => containsWord(desc, k));
-  if (d) return `description contains "${d}"`;
-  if (cfg.requireAnyKeywords.length && !cfg.requireAnyKeywords.some((k) => containsWord(`${job.title}\n${desc}`, k))) {
-    return `none of the required keywords found`;
-  }
-  return null;
-}
 
 // ---------------------------------------------------------------------------
 // Scrape
 // ---------------------------------------------------------------------------
 
 export async function scrape(progress: Progress) {
-  const cfg = getConfig("search");
-  const { requestDelayMs } = getConfig("automation");
-  const stats = { seen: 0, inserted: 0, filtered: 0, duplicates: 0, errors: 0 };
+  const [cfg, automation] = await Promise.all([getConfig("search"), getConfig("automation")]);
+  const { requestDelayMs } = automation;
+  const stats: ScrapeStats = { seen: 0, inserted: 0, filtered: 0, duplicates: 0, errors: 0 };
   const queries = cfg.queries.filter((q) => q.enabled);
-  if (!queries.length) throw new Error("No enabled search queries. Add one in Settings.");
+  if (!queries.length && !cfg.remoteBoards.enabled) throw new Error("No enabled search queries. Add one in Settings.");
 
   for (const q of queries) {
     for (let page = 0; page < cfg.maxPagesPerQuery; page++) {
-      progress(`"${q.keywords}" in ${q.location} — page ${page + 1}/${cfg.maxPagesPerQuery}`);
+      progress(`"${q.keywords}" in ${q.location}${q.remoteOnly ? " (remote)" : ""} — page ${page + 1}/${cfg.maxPagesPerQuery}`);
       let cards;
       try {
-        cards = await searchPage(q.keywords, q.location, cfg, page);
+        cards = await searchPage(q.keywords, q.location, cfg, page, q.remoteOnly);
       } catch (e) {
         if (e instanceof RateLimitedError) throw e;
         stats.errors++;
@@ -63,9 +44,14 @@ export async function scrape(progress: Progress) {
 
       for (const card of cards) {
         stats.seen++;
-        if (repo.jobExists("linkedin", card.externalId)) continue;
-        if (repo.findDuplicate(card.company, card.title)) {
+        if (await repo.jobExists("linkedin", card.externalId)) continue;
+        if (await repo.findDuplicate(card.company, card.title)) {
           stats.duplicates++;
+          continue;
+        }
+        // Already past the age limit (LinkedIn's "past week" is approximate): not worth a request.
+        if (cfg.maxJobAgeDays && card.postedAt && ageDays({ posted_at: card.postedAt, scraped_at: "" }) > cfg.maxJobAgeDays + 1) {
+          stats.filtered++;
           continue;
         }
         // Cheap title/company filter before spending a request on the detail page.
@@ -99,35 +85,113 @@ export async function scrape(progress: Progress) {
           posted_at: card.postedAt,
           applicants: detail?.applicants ?? null,
           salary: card.salary,
-          search_query: `${q.keywords} @ ${q.location}`,
+          search_query: `${q.keywords} @ ${q.location}${q.remoteOnly ? " (remote)" : ""}`,
         };
         const reason = early ?? filterReason(job, cfg);
-        const id = repo.insertJob({ ...job, filter_reason: reason });
+        const id = await repo.insertJob({ ...job, filter_reason: reason });
         if (id && reason) stats.filtered++;
         else if (id) stats.inserted++;
       }
       await politeDelay(requestDelayMs);
     }
   }
+  if (cfg.remoteBoards.enabled) await scrapeRemoteBoards(cfg, stats, progress);
   return stats;
+}
+
+type ScrapeStats = {
+  seen: number;
+  inserted: number;
+  filtered: number;
+  duplicates: number;
+  errors: number;
+  /** Per remote board: fetched from the feed → matched your keywords/date → new and kept. Shows which boards are worth keeping on. */
+  boards?: Record<string, { fetched: number; matched: number; inserted: number; skipped: number }>;
+};
+
+/** International remote boards: keyword + region + date filters, then the same rules as LinkedIn jobs. */
+async function scrapeRemoteBoards(cfg: SearchConfig, stats: ScrapeStats, progress: Progress) {
+  const rb = cfg.remoteBoards;
+  const keywords = [...new Set((rb.keywords.length ? rb.keywords : cfg.queries.filter((q) => q.enabled).map((q) => q.keywords)).map((k) => k.trim()).filter(Boolean))];
+  if (!keywords.length) return;
+  const { jobs, errors } = await fetchRemoteBoards(rb, keywords, progress);
+  stats.errors += errors.length;
+  for (const err of errors) progress(`Remote board failed — ${err}`);
+  const boards: NonNullable<ScrapeStats["boards"]> = {};
+  for (const src of rb.sources) boards[src] = { fetched: 0, matched: 0, inserted: 0, skipped: 0 };
+  stats.boards = boards;
+  for (const j of jobs) {
+    const b = (boards[j.source] ??= { fetched: 0, matched: 0, inserted: 0, skipped: 0 });
+    b.fetched++;
+    if (!matchesKeywords(j, keywords) || !withinWindow(j.posted_at, cfg.postedWithin)) continue;
+    if (cfg.maxJobAgeDays && j.posted_at && ageDays({ posted_at: j.posted_at, scraped_at: "" }) > cfg.maxJobAgeDays + 1) continue;
+    b.matched++;
+    stats.seen++;
+    if (await repo.jobExists(j.source, j.external_id)) continue;
+    if (await repo.findDuplicate(j.company, j.title)) {
+      stats.duplicates++;
+      continue;
+    }
+    const job = {
+      source: j.source,
+      external_id: j.external_id,
+      url: j.url,
+      apply_type: "external" as const,
+      title: j.title,
+      company: j.company || BOARD_LABEL[j.source],
+      company_url: null,
+      company_logo: j.company_logo,
+      location: `Remote · ${j.region || "location not stated"}`,
+      employment_type: j.employment_type,
+      seniority: null,
+      industries: null,
+      job_function: null,
+      description_html: j.description_html,
+      description_text: j.description_text,
+      posted_at: j.posted_at,
+      applicants: null,
+      salary: j.salary,
+      search_query: `${BOARD_LABEL[j.source]} (remote)`,
+    };
+    const reason = openToRegion(j.region, rb) ? filterReason(job, cfg) : `remote region "${j.region}" excludes you`;
+    const id = await repo.insertJob({ ...job, filter_reason: reason });
+    if (id && reason) {
+      stats.filtered++;
+      b.skipped++;
+    } else if (id) {
+      stats.inserted++;
+      b.inserted++;
+    }
+  }
+  progress(
+    `Remote boards: ${Object.entries(boards)
+      .map(([k, v]) => `${BOARD_LABEL[k as keyof typeof BOARD_LABEL] ?? k} ${v.fetched}→${v.matched}→${v.inserted} new (${v.skipped} filtered)`)
+      .join(" · ")}`,
+  );
 }
 
 // ---------------------------------------------------------------------------
 // Score
 // ---------------------------------------------------------------------------
 
-function requireCv(): Cv {
-  const { cv } = getProfile();
+async function requireCv(): Promise<Cv> {
+  const { cv } = await getProfile();
   if (!cv) throw new Error("No master CV yet. Add your CV on the Profile page first.");
   return cv;
 }
 
+/** Evidence scoring compares jobs against: the portfolio when configured, else the master CV. */
+export async function candidateEvidence(): Promise<string> {
+  const assets = await loadPortfolio();
+  return assets ? portfolioEvidence(assets) : cvToText(await requireCv());
+}
+
 export async function scoreJobs(progress: Progress, jobIds?: number[]) {
-  const cv = requireCv();
-  const { shortlistMinScore } = getConfig("automation");
+  const [evidence, automation] = await Promise.all([candidateEvidence(), getConfig("automation")]);
+  const { shortlistMinScore } = automation;
   const jobs = jobIds?.length
-    ? jobIds.map((id) => repo.getJob(id)).filter((j): j is JobRow => !!j)
-    : repo.listJobs({ stages: ["new"], unscoredOnly: true, sort: "recent", limit: 200 });
+    ? (await Promise.all(jobIds.map((id) => repo.getJob(id)))).filter((job): job is JobRow => !!job)
+    : await repo.listJobs({ stages: ["new"], unscoredOnly: true, sort: "recent", limit: 200 });
 
   let done = 0;
   let failed = 0;
@@ -135,15 +199,15 @@ export async function scoreJobs(progress: Progress, jobIds?: number[]) {
   const workers = Array.from({ length: 3 }, async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       try {
-        const match = await scoreJob(job, cv);
-        repo.saveMatch(job.id, match);
-        const fresh = repo.getJob(job.id)!;
-        if (fresh.stage === "new" && match.score >= shortlistMinScore) {
-          repo.setStage(job.id, "shortlisted", `Match score ${match.score}`);
+        const match = await scoreJob(job, evidence);
+        await repo.saveMatch(job.id, match);
+        const fresh = await repo.getJob(job.id);
+        if (fresh?.stage === "new" && match.score >= shortlistMinScore) {
+          await repo.setStage(job.id, "shortlisted", `Match score ${match.score}`);
         }
       } catch (e) {
         failed++;
-        repo.addEvent(job.id, "system", `Scoring failed: ${(e as Error).message.slice(0, 300)}`);
+        await repo.addEvent(job.id, "system", `Scoring failed: ${(e as Error).message.slice(0, 300)}`);
       }
       progress(`Scored ${++done}/${jobs.length}`);
     }
@@ -157,52 +221,150 @@ export async function scoreJobs(progress: Progress, jobIds?: number[]) {
 // ---------------------------------------------------------------------------
 
 export async function tailor(jobId: number, progress: Progress) {
-  const cv = requireCv();
-  const job = repo.getJob(jobId);
+  const assets = await loadPortfolio();
+  return assets ? tailorWithLibrary(jobId, assets, progress) : tailorMasterCv(jobId, progress);
+}
+
+/** Legacy path: rewrite the parsed master CV (used when no portfolio is configured). */
+async function tailorMasterCv(jobId: number, progress: Progress) {
+  const cv = await requireCv();
+  const job = await repo.getJob(jobId);
   if (!job) throw new Error(`Job ${jobId} not found`);
   let match = repo.getMatch(job);
   if (!match) {
     progress("Scoring first…");
-    match = await scoreJob(job, cv);
-    repo.saveMatch(job.id, match);
+    match = await scoreJob(job, cvToText(cv));
+    await repo.saveMatch(job.id, match);
   }
   progress("Tailoring CV and writing cover letter…");
   const result = await tailorForJob(job, cv, match);
-  const cvDocId = repo.addDocument({
+  const cvDocId = await repo.addDocument({
     job_id: jobId,
     kind: "cv",
     title: `CV for ${job.company}`,
     content: JSON.stringify(result.cv),
     changes_json: JSON.stringify(result.changes),
   });
-  const clDocId = repo.addDocument({ job_id: jobId, kind: "cover_letter", title: `Cover letter for ${job.company}`, content: result.coverLetter });
+  const clDocId = await repo.addDocument({ job_id: jobId, kind: "cover_letter", title: `Cover letter for ${job.company}`, content: result.coverLetter });
   progress("Rendering PDFs…");
   await renderDocument(cvDocId);
   await renderDocument(clDocId);
-  if (["new", "shortlisted"].includes(job.stage)) repo.setStage(jobId, "ready", "Tailored CV + cover letter generated");
-  repo.addEvent(jobId, "system", `Tailored documents generated (${result.changes.length} changes)`);
+  if (["new", "shortlisted"].includes(job.stage)) await repo.setStage(jobId, "ready", "Tailored CV + cover letter generated");
+  await repo.addEvent(jobId, "system", `Tailored documents generated (${result.changes.length} changes)`);
   return { cvDocId, clDocId };
 }
 
-export async function renderDocument(docId: number) {
-  const doc = repo.getDocument(docId);
+/**
+ * job-apply-cv flow: requirement map → CV2 from the content library → render →
+ * coverage check → fix-up rounds until the checker passes (or rounds run out).
+ */
+async function tailorWithLibrary(jobId: number, assets: PortfolioAssets, progress: Progress) {
+  const job = await repo.getJob(jobId);
+  if (!job) throw new Error(`Job ${jobId} not found`);
+  let match = repo.getMatch(job);
+  if (!match) {
+    progress("Scoring first…");
+    match = await scoreJob(job, portfolioEvidence(assets));
+    await repo.saveMatch(job.id, match);
+  }
+
+  progress("Mapping requirements and building the CV from your content library (a few minutes)…");
+  const result = await tailorCv2(job, assets, match);
+  const report: Cv2Report = { v: 2, base: result.base, changes: result.changes, spec: result.requirements, check: null, revisions: 0 };
+  const cvDocId = await repo.addDocument({
+    job_id: jobId,
+    kind: "cv",
+    title: `CV for ${job.company}`,
+    content: JSON.stringify(result.cv),
+    changes_json: JSON.stringify(report),
+  });
+
+  const maxRevisions = (await getConfig("tailoring")).maxRevisions;
+  let check: CheckResult | null = null;
+  for (let round = 0; ; round++) {
+    progress(round ? `Re-rendering (round ${round})…` : "Rendering and checking coverage…");
+    check = (await renderCv2Document(cvDocId)).check;
+    if (!check || check.pass || round >= maxRevisions) break;
+    progress(`Coverage ${check.covered}/${check.supportable}, ${check.failures.length} issue(s). Fixing (${round + 1}/${maxRevisions})…`);
+    const doc = await repo.getDocument(cvDocId);
+    if (!doc) throw new Error(`Document ${cvDocId} not found`);
+    let fix;
+    try {
+      fix = await reviseCv2(job, assets, cv2Schema.parse(JSON.parse(doc.content)), report.spec, check);
+    } catch (error) {
+      const message = (error as Error).message.slice(0, 240);
+      progress(`Revision round failed; keeping the valid draft (${message})`);
+      report.changes.push(`Automatic fix round ${round + 1} was skipped because the AI response was invalid.`);
+      await repo.updateDocument(cvDocId, { changes_json: JSON.stringify({ ...report, check }) });
+      break;
+    }
+    report.changes = [...report.changes, ...fix.changes.map((c) => `Fix round ${round + 1}: ${c}`)];
+    report.revisions = round + 1;
+    await repo.updateDocument(cvDocId, { content: JSON.stringify(fix.cv), changes_json: JSON.stringify({ ...report, check }) });
+  }
+
+  const clDocId = await repo.addDocument({ job_id: jobId, kind: "cover_letter", title: `Cover letter for ${job.company}`, content: result.coverLetter });
+  await renderDocument(clDocId);
+  if (result.email) {
+    const e = result.email;
+    await repo.addDocument({
+      job_id: jobId,
+      kind: "message",
+      title: `Application email: ${e.subject}`,
+      content: [`To: ${e.to}`, ...(e.cc ? [`Cc: ${e.cc}`] : []), `Subject: ${e.subject}`, `Attachments: ${e.attachments.join(", ")}`, "", e.body].join("\n"),
+    });
+  }
+
+  const coverage = check ? `coverage ${check.covered}/${check.supportable}${check.pass ? "" : `, ${check.failures.length} unresolved`}, ${check.gaps} gap(s)` : "not checked";
+  if (["new", "shortlisted"].includes(job.stage)) await repo.setStage(jobId, "ready", `Tailored CV (${coverage}) + cover letter generated`);
+  await repo.addEvent(jobId, "system", `CV built from content library, base "${result.base}": ${coverage}${result.email ? "; application email drafted" : ""}`);
+  return { cvDocId, clDocId, coverage: check };
+}
+
+/** Render a CV2 document to PDF and re-run the coverage check against its stored requirements. */
+async function renderCv2Document(docId: number): Promise<{ pdf: string; check: CheckResult | null }> {
+  const doc = await repo.getDocument(docId);
   if (!doc) throw new Error(`Document ${docId} not found`);
-  const job = repo.getJob(doc.job_id)!;
-  const lang = repo.getMatch(job)?.language === "id" && getConfig("llm").documentLanguage !== "en" ? "id" : "en";
-  const name = getConfig("applicant").fullName || getProfile().cv?.name || "Candidate";
+  const cv = cv2Schema.parse(safeJson(doc.content));
+  const stem = cv.meta.fileName.replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 80) || "CV";
+  // Per-document folder: the recruiter-facing file name stays clean and versions don't overwrite each other.
+  const pdf = await htmlToPdf(renderCv2Html(cv), path.join(`job-${doc.job_id}`, `doc-${doc.id}`, `${stem}.pdf`));
+  const report = readCv2Report(doc.changes_json);
+  const check = report ? checkCv2(cv, report.spec, pdfPageCount(pdf)) : null;
+  await repo.updateDocument(docId, { pdf_path: pdf, ...(report ? { changes_json: JSON.stringify({ ...report, check }) } : {}) });
+  return { pdf, check };
+}
+
+export async function renderDocument(docId: number) {
+  const doc = await repo.getDocument(docId);
+  if (!doc) throw new Error(`Document ${docId} not found`);
+  if (doc.kind === "cv" && isCv2(safeJson(doc.content))) return (await renderCv2Document(docId)).pdf;
+  const [job, llm, applicant, profile] = await Promise.all([
+    repo.getJob(doc.job_id), getConfig("llm"), getConfig("applicant"), getProfile(),
+  ]);
+  if (!job) throw new Error(`Job ${doc.job_id} not found`);
+  const lang = repo.getMatch(job)?.language === "id" && llm.documentLanguage !== "en" ? "id" : "en";
+  const name = applicant.fullName || profile.cv?.name || "Candidate";
   let html: string;
   let file: string;
   if (doc.kind === "cv") {
     const cv = cvSchema.parse(safeJson(doc.content));
-    html = renderCvHtml(cv, getConfig("llm").documentLanguage === "id" ? "id" : lang);
+    html = renderCvHtml(cv, llm.documentLanguage === "id" ? "id" : lang);
     file = cvFileName(cv.name || name, job.company, job.id, "CV");
   } else {
-    html = renderCoverLetterHtml(doc.content, name);
+    html = renderCoverLetterHtml(doc.content, (await cvLetterName(job.id)) ?? name);
     file = cvFileName(name, job.company, job.id, "Cover_Letter");
   }
   const pdf = await htmlToPdf(html, file);
-  repo.updateDocument(docId, { pdf_path: pdf });
+  await repo.updateDocument(docId, { pdf_path: pdf });
   return pdf;
+}
+
+/** Name on the cover letter: the tailored CV2 header when there is one. */
+async function cvLetterName(jobId: number): Promise<string | null> {
+  const cv = await repo.latestDocument(jobId, "cv");
+  const parsed = cv ? cv2Schema.safeParse(safeJson(cv.content)) : null;
+  return parsed?.success ? parsed.data.header.name : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -210,26 +372,30 @@ export async function renderDocument(docId: number) {
 // ---------------------------------------------------------------------------
 
 export async function runPipeline(progress: Progress) {
-  const auto = getConfig("automation");
+  const [auto, profile, tailoring, search] = await Promise.all([
+    getConfig("automation"), getProfile(), getConfig("tailoring"), getConfig("search"),
+  ]);
+  const expired = await expireStaleJobs();
+  if (expired) progress(`Moved ${expired} job(s) older than ${search.maxJobAgeDays} days to Skipped`);
   const scraped = await scrape(progress);
   let scored = { scored: 0, failed: 0 };
   const tailored: number[] = [];
-  if (auto.autoScore && getProfile().cv) {
+  if (auto.autoScore && (profile.cv || tailoring.portfolioDir.trim())) {
     scored = await scoreJobs(progress);
-    const candidates = repo
-      .listJobs({ stages: ["shortlisted"], minScore: auto.autoTailorMinScore, sort: "score", limit: 50 })
-      .filter((j) => !repo.latestDocument(j.id, "cv"))
-      .slice(0, auto.maxTailorPerRun);
+    const shortlisted = await repo.listJobs({ stages: ["shortlisted"], minScore: auto.autoTailorMinScore, sort: "score", limit: 50 });
+    const withDocuments = await Promise.all(shortlisted.map(async (job) => ({ job, cv: await repo.latestDocument(job.id, "cv") })));
+    const candidates = withDocuments.filter(({ cv }) => !cv).map(({ job }) => job).slice(0, auto.maxTailorPerRun);
     for (const j of candidates) {
       try {
         await tailor(j.id, (m) => progress(`[${j.company}] ${m}`));
         tailored.push(j.id);
       } catch (e) {
-        repo.addEvent(j.id, "system", `Tailoring failed: ${(e as Error).message.slice(0, 300)}`);
+        await repo.addEvent(j.id, "system", `Tailoring failed: ${(e as Error).message.slice(0, 300)}`);
       }
     }
   }
-  return { scraped, scored, tailored: tailored.length };
+  await notifyQueue(tailored, progress);
+  return { expired, scraped, scored, tailored: tailored.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -237,13 +403,13 @@ export async function runPipeline(progress: Progress) {
 // ---------------------------------------------------------------------------
 
 export async function prep(jobId: number, stage: string | undefined, progress: Progress) {
-  const cv = requireCv();
-  const job = repo.getJob(jobId);
+  const cv = await requireCv();
+  const job = await repo.getJob(jobId);
   if (!job) throw new Error(`Job ${jobId} not found`);
   progress(`Researching ${job.company} and building your prep pack (takes a few minutes)…`);
   const pack = await buildPrepPack(job, cv, stage ?? job.stage, repo.getMatch(job));
-  const id = repo.addPrep(jobId, stage ?? job.stage, pack);
-  repo.addEvent(jobId, "system", "Interview prep pack ready");
+  const id = await repo.addPrep(jobId, stage ?? job.stage, pack);
+  await repo.addEvent(jobId, "system", "Interview prep pack ready");
   return { prepId: id };
 }
 
@@ -252,22 +418,21 @@ export async function prep(jobId: number, stage: string | undefined, progress: P
 // ---------------------------------------------------------------------------
 
 export async function apply(jobId: number, progress: Progress) {
-  const job = repo.getJob(jobId);
+  const job = await repo.getJob(jobId);
   if (!job) throw new Error(`Job ${jobId} not found`);
-  const cvDoc = repo.latestDocument(jobId, "cv");
-  const clDoc = repo.latestDocument(jobId, "cover_letter");
+  const [cvDoc, clDoc] = await Promise.all([repo.latestDocument(jobId, "cv"), repo.latestDocument(jobId, "cover_letter")]);
   const outcome = await runApplyAssistant(
     job,
     { cvPdf: cvDoc?.pdf_path ?? null, coverLetterPdf: clDoc?.pdf_path ?? null },
     progress,
   );
   if (outcome.status === "submitted") {
-    repo.setStage(jobId, "applied", "Submitted via LinkedIn Easy Apply");
+    await repo.setStage(jobId, "applied", "Submitted via LinkedIn Easy Apply");
   } else {
-    repo.addEvent(jobId, "system", `Apply assistant: ${outcome.message}`);
+    await repo.addEvent(jobId, "system", `Apply assistant: ${outcome.message}`);
   }
   if (outcome.unknownQuestions.length) {
-    repo.addEvent(jobId, "system", `New screening questions saved to Answer Bank: ${[...new Set(outcome.unknownQuestions)].join(" | ").slice(0, 600)}`);
+    await repo.addEvent(jobId, "system", `New screening questions saved to Answer Bank: ${[...new Set(outcome.unknownQuestions)].join(" | ").slice(0, 600)}`);
   }
   return outcome;
 }
@@ -288,7 +453,7 @@ export async function importCv(payload: { rawText?: string; pdfPath?: string }, 
   if (!text.trim()) throw new Error("CV text is empty.");
   progress("Structuring your CV with Claude…");
   const cv = await parseCv(text);
-  setProfile({ cv, rawText: text });
+  await setProfile({ cv, rawText: text });
   return { name: cv.name, experience: cv.experience.length };
 }
 
@@ -297,11 +462,11 @@ export async function importCv(payload: { rawText?: string; pdfPath?: string }, 
 // ---------------------------------------------------------------------------
 
 export async function message(jobId: number, kind: MessageKind, context: string) {
-  const cv = requireCv();
-  const job = repo.getJob(jobId);
+  const cv = await requireCv();
+  const job = await repo.getJob(jobId);
   if (!job) throw new Error(`Job ${jobId} not found`);
   const msg = await writeMessage(job, cv, kind, context, repo.getMatch(job));
-  const id = repo.addDocument({
+  const id = await repo.addDocument({
     job_id: jobId,
     kind: "message",
     title: `${kind.replace("_", " ")}${msg.subject ? `: ${msg.subject}` : ""}`,

@@ -10,9 +10,10 @@ async function getBrowser() {
   return browser;
 }
 
+/** fileName is relative to data/cv and may include a sub-folder. */
 export async function htmlToPdf(html: string, fileName: string): Promise<string> {
-  fs.mkdirSync(CV_DIR, { recursive: true });
   const out = path.join(CV_DIR, fileName);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
   const page = await (await getBrowser()).newPage();
   try {
     await page.setContent(html, { waitUntil: "load" });
@@ -32,4 +33,10 @@ export async function closePdfBrowser() {
 export function cvFileName(name: string, company: string, jobId: number, kind: "CV" | "Cover_Letter" = "CV") {
   const slug = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 40);
   return `${slug(name) || "Candidate"}_${kind}_${slug(company) || "Company"}_${jobId}.pdf`;
+}
+
+/** Page count of a PDF Chromium wrote (same heuristic as the job-apply-cv skill). */
+export function pdfPageCount(file: string): number {
+  const pdf = fs.readFileSync(file, "latin1");
+  return (pdf.match(/\/Type\s*\/Page[^s]/g) ?? []).length;
 }

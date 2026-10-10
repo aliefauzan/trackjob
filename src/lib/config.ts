@@ -10,11 +10,46 @@ export const searchQuerySchema = z.object({
   keywords: z.string().min(1),
   location: z.string().default("Indonesia"),
   enabled: z.boolean().default(true),
+  /** Only remote roles for this query (overrides Workplace). Use with location "Worldwide", "Singapore", … */
+  remoteOnly: z.boolean().default(false),
 });
+
+export const REMOTE_BOARDS = ["remotive", "remoteok", "himalayas", "weworkremotely"] as const;
+export const BOARD_LABEL: Record<(typeof REMOTE_BOARDS)[number], string> = {
+  remotive: "Remotive",
+  remoteok: "Remote OK",
+  himalayas: "Himalayas",
+  weworkremotely: "We Work Remotely",
+};
+
+/** International remote job boards (public APIs/feeds, no login). */
+export const remoteBoardsSchema = z.object({
+  enabled: z.boolean().default(true),
+  sources: z.array(z.enum(REMOTE_BOARDS)).default([...REMOTE_BOARDS]),
+  /** Job must match one of these (title/tags). Empty = the keywords of your enabled search queries. */
+  keywords: z.array(z.string()).default([]),
+  /** Keep only roles whose location restriction mentions one of regionKeywords (or has none). */
+  regionFilter: z.boolean().default(true),
+  regionKeywords: z
+    .array(z.string())
+    .default(["Worldwide", "Anywhere", "Global", "Remote", "Asia", "APAC", "Indonesia", "Southeast Asia", "GMT+7", "UTC+7", "GMT+8", "UTC+8"]),
+});
+
+/** LinkedIn's "Seniority level" values, keyed like experienceLevels. */
+export const SENIORITY_LABEL = {
+  internship: "Internship",
+  entry: "Entry level",
+  associate: "Associate",
+  mid_senior: "Mid-Senior level",
+  director: "Director",
+  executive: "Executive",
+} as const;
+export type SeniorityKey = keyof typeof SENIORITY_LABEL;
+const SENIORITY_KEYS = Object.keys(SENIORITY_LABEL) as [SeniorityKey, ...SeniorityKey[]];
 
 export const searchConfigSchema = z.object({
   queries: z.array(searchQuerySchema).default([
-    { keywords: "Frontend Developer", location: "Indonesia", enabled: true },
+    { keywords: "Frontend Developer", location: "Worldwide", enabled: true, remoteOnly: true },
   ]),
   /** LinkedIn f_TPR window. */
   postedWithin: z.enum(["day", "week", "month", "any"]).default("week"),
@@ -37,6 +72,19 @@ export const searchConfigSchema = z.object({
   /** Job is dropped unless title+description contains at least one of these. Empty = no check. */
   requireAnyKeywords: z.array(z.string()).default([]),
   excludeCompanies: z.array(z.string()).default([]),
+  /**
+   * Job is dropped when its description asks for more years of experience than this
+   * ("3+ years", "minimal 3 tahun"). Checked before scoring, so it costs no LLM calls. 0 = off.
+   */
+  maxYearsRequired: z.number().int().min(0).max(15).default(0),
+  /**
+   * Jobs still in New/Shortlisted whose posting is older than this many days are moved
+   * to Skipped at the start of every run (and never scored). 0 = keep forever.
+   */
+  maxJobAgeDays: z.number().int().min(0).max(90).default(7),
+  /** Job is dropped when the posting's seniority is one of these. LinkedIn's own filter lets many through. */
+  excludeSeniority: z.array(z.enum(SENIORITY_KEYS)).default([]),
+  remoteBoards: remoteBoardsSchema.default(remoteBoardsSchema.parse({})),
 });
 
 export const automationConfigSchema = z.object({
@@ -72,8 +120,23 @@ export const llmConfigSchema = z.object({
   ignoreUserSettings: z.boolean().default(true),
   /** Model alias or id used for scoring (cheap, many calls). */
   scoringModel: z.string().default("haiku"),
-  /** Model used for CV tailoring, cover letters, prep packs. */
+  /** Run lightweight, high-volume tasks through Claude or an OpenAI-compatible API. */
+  lightweightProvider: z.enum(["claude", "openai_compatible"]).default("claude"),
+  /** Base URL that exposes POST /chat/completions. Works with OpenAI and compatible providers. */
+  lightweightApiBaseUrl: z.string().url().default("https://api.openai.com/v1"),
+  /** Exact provider model id used for scoring and short messages. */
+  lightweightApiModel: z.string().trim().min(1).default("gpt-5-nano"),
+  /** Run CV parsing/writing and research through Claude CLI or an OpenAI-compatible Responses API. */
+  writingProvider: z.preprocess(
+    (value) => (value === "openai" ? "openai_compatible" : value),
+    z.enum(["claude", "openai_compatible"]).default("claude"),
+  ),
+  /** Claude model alias/id used for CV tailoring, cover letters, and prep packs. */
   writingModel: z.string().default("sonnet"),
+  /** Provider base URL. Must expose POST /responses. */
+  writingApiBaseUrl: z.string().url().default("https://api.openai.com/v1"),
+  /** Exact provider model id used for CV parsing/writing and research. */
+  writingApiModel: z.string().trim().min(1).default("gpt-5.2"),
   /** Language for generated documents. auto = follow the job posting's language. */
   documentLanguage: z.enum(["auto", "en", "id"]).default("auto"),
   /** Free-form guidance applied to every generated document (tone, things to always mention, etc). */
@@ -91,6 +154,41 @@ export const applicantConfigSchema = z.object({
   expectedSalary: z.string().default(""),
   noticePeriod: z.string().default(""),
   yearsOfExperience: z.string().default(""),
+  /** Open to moving for an onsite role. Scoring stops penalising onsite roles in other cities when true. */
+  willingToRelocate: z.boolean().default(false),
+  /** Cities/regions you'd happily work in (besides `city`). */
+  preferredLocations: z.array(z.string()).default([]),
+  /** When you can start, e.g. "Immediately" or "January 2027". */
+  availableFrom: z.string().default(""),
+  /** e.g. "Professional working proficiency (IELTS 7.0)". */
+  englishLevel: z.string().default(""),
+});
+
+export const tailoringConfigSchema = z.object({
+  /**
+   * Repo that holds the `job-apply-cv` skill (.claude/skills/job-apply-cv) and
+   * its src/data. Set → CVs are built from that content library in the CV2
+   * layout and verified for requirement coverage. Empty → tailor the master CV.
+   */
+  portfolioDir: z.string().default(""),
+  /**
+   * Skills you have that the portfolio doesn't show yet. Scoring counts them, and
+   * tailoring may list them under Technical Skills (never as invented bullets).
+   */
+  extraSkills: z.array(z.string()).default([]),
+  /** Fix-up rounds when the coverage check fails (missing keywords, over page limit). */
+  maxRevisions: z.number().int().min(0).max(5).default(3),
+});
+
+/** Telegram ping when the pipeline leaves new applications in the Approval Queue. */
+export const notifyConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** From @BotFather. */
+  telegramBotToken: z.string().default(""),
+  /** Your chat id with the bot (message the bot, then open /settings and press "Find chat id"). */
+  telegramChatId: z.string().default(""),
+  /** Base URL used for links in the message, e.g. https://tj.example.com. Empty = http://localhost:3000. */
+  publicUrl: z.string().default(""),
 });
 
 export const configSchemas = {
@@ -98,11 +196,17 @@ export const configSchemas = {
   automation: automationConfigSchema,
   llm: llmConfigSchema,
   applicant: applicantConfigSchema,
+  tailoring: tailoringConfigSchema,
+  notify: notifyConfigSchema,
 } as const;
 
 export type SearchConfig = z.infer<typeof searchConfigSchema>;
+export type RemoteBoardsConfig = z.infer<typeof remoteBoardsSchema>;
+export type RemoteBoard = (typeof REMOTE_BOARDS)[number];
 export type AutomationConfig = z.infer<typeof automationConfigSchema>;
 export type LlmConfig = z.infer<typeof llmConfigSchema>;
 export type ApplicantConfig = z.infer<typeof applicantConfigSchema>;
+export type TailoringConfig = z.infer<typeof tailoringConfigSchema>;
+export type NotifyConfig = z.infer<typeof notifyConfigSchema>;
 export type ConfigKey = keyof typeof configSchemas;
 export type ConfigOf<K extends ConfigKey> = z.infer<(typeof configSchemas)[K]>;

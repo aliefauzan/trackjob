@@ -4,15 +4,26 @@ import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import type { ConfigKey } from "@/lib/config";
+import { z } from "zod";
+import { llmConfigSchema, type ConfigKey } from "@/lib/config";
 import { UPLOAD_DIR } from "@/lib/db";
 import * as repo from "@/lib/repo";
-import { getConfig, getProfile, setConfig, setProfile } from "@/lib/settings";
+import {
+  getConfig,
+  getProfile,
+  hasLlmApiKey,
+  setConfig,
+  setLlmApiKey,
+  setProfile,
+} from "@/lib/settings";
 import { changeStage } from "@/lib/stage-hooks";
+import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
 import { cvSchema, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
-
-// TrackJob runs on your own machine for a single user, so there's no auth layer here.
-// Don't expose the dev server to a network you don't control.
+import { refilterJobs } from "@/lib/filters";
+import { saveAnswerSeeds } from "@/lib/answer-seeds";
+import { findTelegramChatId, sendTelegram } from "@/lib/notify";
+import { runLightweight } from "@/lib/llm/lightweight";
+import { runWriting } from "@/lib/llm/writing";
 
 const refresh = () => revalidatePath("/", "layout");
 
@@ -20,9 +31,65 @@ const refresh = () => revalidatePath("/", "layout");
 
 export async function saveConfig(key: ConfigKey, value: unknown) {
   try {
-    setConfig(key, value);
+    await setConfig(key, value);
     refresh();
     return { ok: true as const };
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message };
+  }
+}
+
+export async function saveLlmConfig(
+  value: unknown,
+  apiKey: string,
+  removeApiKey: boolean,
+) {
+  try {
+    const parsed = llmConfigSchema.parse(value);
+    const keyWillExist = apiKey.trim().length > 0 || (!removeApiKey && await hasLlmApiKey());
+    if (
+      (parsed.lightweightProvider === "openai_compatible" || parsed.writingProvider === "openai_compatible") &&
+      !keyWillExist
+    ) {
+      return { ok: false as const, error: "API key wajib diisi saat provider API dipilih." };
+    }
+    await setConfig("llm", parsed);
+    if (removeApiKey) await setLlmApiKey("");
+    else if (apiKey.trim()) await setLlmApiKey(apiKey);
+    refresh();
+    return { ok: true as const, apiKeyConfigured: await hasLlmApiKey() };
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message };
+  }
+}
+
+export async function testLightweightAi() {
+  try {
+    const result = await runLightweight({
+      schema: z.object({ status: z.literal("ok"), message: z.string() }),
+      system: "You test an AI connection. Return status 'ok' and a short confirmation message.",
+      prompt: "Confirm this connection works.",
+      timeoutMs: 60_000,
+    });
+    const llm = await getConfig("llm");
+    const model = llm.lightweightProvider === "claude" ? llm.scoringModel : llm.lightweightApiModel;
+    return { ok: true as const, message: `${model}: ${result.message}` };
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message };
+  }
+}
+
+export async function testWritingAi() {
+  try {
+    const result = await runWriting({
+      schema: z.object({ status: z.literal("ok"), message: z.string() }),
+      system: "You test an AI connection. Return status 'ok' and a short confirmation message.",
+      prompt: "Confirm this writing and research connection works.",
+      timeoutMs: 60_000,
+    });
+    const llm = await getConfig("llm");
+    const model = llm.writingProvider === "claude" ? llm.writingModel : llm.writingApiModel;
+    return { ok: true as const, message: `${model}: ${result.message}` };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
   }
@@ -32,21 +99,37 @@ export async function saveConfig(key: ConfigKey, value: unknown) {
 
 export async function runTask(type: TaskType, payload: Record<string, unknown> = {}) {
   if (type === "apply") {
-    const limit = getConfig("automation").dailyApplyLimit;
-    if (repo.countAppliesToday() >= limit) {
+    const limit = (await getConfig("automation")).dailyApplyLimit;
+    if (await repo.countAppliesToday() >= limit) {
       return { ok: false as const, error: `Daily apply limit (${limit}) reached. Change it in Settings → Automation.` };
     }
   }
-  if (["tailor", "score", "prep", "message", "pipeline"].includes(type) && !getProfile().cv) {
+  if (["tailor", "score", "prep", "message", "pipeline"].includes(type) && !(await getProfile()).cv) {
     return { ok: false as const, error: "Add your master CV on the Profile page first." };
   }
-  const id = repo.enqueueTask(type, payload);
+  const id = await repo.enqueueTask(type, payload);
   refresh();
   return { ok: true as const, taskId: id };
 }
 
+/** Queue the assistant for every Easy Apply job in the Approval Queue, up to today's limit. They run one after another. */
+export async function applyAllEasyApply() {
+  const limit = (await getConfig("automation")).dailyApplyLimit;
+  const left = limit - await repo.countAppliesToday();
+  if (left <= 0) return { ok: false as const, error: `Daily apply limit (${limit}) reached.` };
+  const ready = await repo.listJobs({ stages: ["ready"], sort: "score" });
+  const candidates = await Promise.all(ready.map(async (job) => ({ job, tasks: await repo.activeTasksForJob(job.id) })));
+  const jobs = candidates
+    .filter(({ job, tasks }) => job.apply_type === "easy_apply" && !tasks.some((task) => task.type === "apply"))
+    .map(({ job }) => job)
+    .slice(0, left);
+  await Promise.all(jobs.map((job) => repo.enqueueTask("apply", { jobId: job.id })));
+  refresh();
+  return { ok: true as const, queued: jobs.length };
+}
+
 export async function cancelTask(id: number) {
-  repo.cancelTask(id);
+  await repo.cancelTask(id);
   refresh();
 }
 
@@ -54,7 +137,7 @@ export async function cancelTask(id: number) {
 
 export async function setJobStage(jobId: number, stage: Stage, message?: string) {
   if (!STAGES.includes(stage)) throw new Error("Invalid stage");
-  changeStage(jobId, stage, message);
+  await changeStage(jobId, stage, message);
   refresh();
 }
 
@@ -77,28 +160,28 @@ export async function updateJobDetails(jobId: number, formData: FormData) {
     if ((f === "interview_at" || f === "next_action_at") && v) v = new Date(v).toISOString();
     (patch as Record<string, string | null>)[f] = v || null;
   }
-  const before = repo.getJob(jobId);
-  repo.updateJob(jobId, patch);
+  const before = await repo.getJob(jobId);
+  await repo.updateJob(jobId, patch);
   if (patch.interview_at && patch.interview_at !== before?.interview_at) {
-    repo.addEvent(jobId, "interview", `Interview scheduled for ${new Date(patch.interview_at).toLocaleString()}`);
+    await repo.addEvent(jobId, "interview", `Interview scheduled for ${new Date(patch.interview_at).toLocaleString()}`);
   }
   refresh();
 }
 
 export async function addNote(jobId: number, formData: FormData) {
   const text = String(formData.get("note") ?? "").trim();
-  if (text) repo.addEvent(jobId, "note", text);
+  if (text) await repo.addEvent(jobId, "note", text);
   refresh();
 }
 
 export async function toggleStar(jobId: number) {
-  const job = repo.getJob(jobId);
-  if (job) repo.updateJob(jobId, { starred: job.starred ? 0 : 1 });
+  const job = await repo.getJob(jobId);
+  if (job) await repo.updateJob(jobId, { starred: job.starred ? 0 : 1 });
   refresh();
 }
 
 export async function deleteJob(jobId: number) {
-  repo.deleteJob(jobId);
+  await repo.deleteJob(jobId);
   refresh();
   redirect("/jobs");
 }
@@ -109,7 +192,7 @@ export async function addManualJob(formData: FormData) {
   if (!title || !company) throw new Error("Title and company are required");
   const url = String(formData.get("url") ?? "").trim();
   const description = String(formData.get("description") ?? "").trim();
-  const id = repo.insertJob({
+  const id = await repo.insertJob({
     source: "manual",
     external_id: `manual-${Date.now()}`,
     url: url || "",
@@ -121,7 +204,7 @@ export async function addManualJob(formData: FormData) {
     description_html: description ? description.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`).join("") : null,
     stage: (String(formData.get("stage") ?? "new") as Stage) || "new",
   });
-  if (id && formData.get("score") === "on" && getProfile().cv) repo.enqueueTask("score", { jobIds: [id] });
+  if (id && formData.get("score") === "on" && (await getProfile()).cv) await repo.enqueueTask("score", { jobIds: [id] });
   refresh();
   if (id) redirect(`/jobs/${id}`);
 }
@@ -133,17 +216,18 @@ function escapeHtml(s: string) {
 // --- Documents -------------------------------------------------------------
 
 export async function saveDocument(docId: number, content: string) {
-  const doc = repo.getDocument(docId);
+  const doc = await repo.getDocument(docId);
   if (!doc) return { ok: false as const, error: "Document not found" };
   if (doc.kind === "cv") {
     try {
-      cvSchema.parse(JSON.parse(content));
+      const json = JSON.parse(content);
+      (isCv2(json) ? cv2Schema : cvSchema).parse(json);
     } catch (e) {
       return { ok: false as const, error: `Invalid CV JSON: ${(e as Error).message.slice(0, 300)}` };
     }
   }
-  repo.updateDocument(docId, { content });
-  if (doc.kind !== "message") repo.enqueueTask("render_cv", { docId });
+  await repo.updateDocument(docId, { content });
+  if (doc.kind !== "message") await repo.enqueueTask("render_cv", { docId });
   refresh();
   return { ok: true as const };
 }
@@ -158,9 +242,9 @@ export async function uploadCv(formData: FormData) {
     fs.mkdirSync(UPLOAD_DIR, { recursive: true });
     const dest = path.join(UPLOAD_DIR, `master-cv-${Date.now()}.pdf`);
     fs.writeFileSync(dest, Buffer.from(await file.arrayBuffer()));
-    repo.enqueueTask("parse_cv", { pdfPath: dest });
+    await repo.enqueueTask("parse_cv", { pdfPath: dest });
   } else if (text) {
-    repo.enqueueTask("parse_cv", { rawText: text });
+    await repo.enqueueTask("parse_cv", { rawText: text });
   } else {
     return { ok: false as const, error: "Choose a PDF or paste your CV text." };
   }
@@ -171,7 +255,7 @@ export async function uploadCv(formData: FormData) {
 export async function saveMasterCv(json: string) {
   try {
     const cv = cvSchema.parse(JSON.parse(json));
-    setProfile({ cv, rawText: getProfile().rawText });
+    await setProfile({ cv, rawText: (await getProfile()).rawText });
     refresh();
     return { ok: true as const };
   } catch (e) {
@@ -179,25 +263,61 @@ export async function saveMasterCv(json: string) {
   }
 }
 
+// --- Filters ---------------------------------------------------------------
+
+/** Apply the current search filters to jobs still in "new". dryRun only counts. */
+export async function refilterExisting(dryRun: boolean) {
+  const res = await refilterJobs(dryRun);
+  if (!dryRun) refresh();
+  return res;
+}
+
+// --- Notifications ---------------------------------------------------------
+
+export async function testTelegram() {
+  try {
+    await sendTelegram("TrackJob: notifications work ✅");
+    return { ok: true as const };
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message };
+  }
+}
+
+export async function lookupTelegramChatId(token: string) {
+  try {
+    const id = await findTelegramChatId(token.trim());
+    return id ? { ok: true as const, chatId: id } : { ok: false as const, error: "No messages yet. Send /start to your bot, then try again." };
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message };
+  }
+}
+
 // --- Answer bank -----------------------------------------------------------
+
+export async function fillAnswersFromProfile() {
+  const n = await saveAnswerSeeds();
+  refresh();
+  return n;
+}
+
 
 export async function saveAnswer(formData: FormData) {
   const id = Number(formData.get("id") || 0) || undefined;
   const question = String(formData.get("question") ?? "").trim();
   const answer = String(formData.get("answer") ?? "").trim();
   if (!question) return;
-  repo.upsertAnswer({ id, question, answer, tags: String(formData.get("tags") ?? "").trim() || undefined });
+  await repo.upsertAnswer({ id, question, answer, tags: String(formData.get("tags") ?? "").trim() || undefined });
   refresh();
 }
 
 export async function removeAnswer(id: number) {
-  repo.deleteAnswer(id);
+  await repo.deleteAnswer(id);
   refresh();
 }
 
 // --- Prep ------------------------------------------------------------------
 
 export async function setChecklist(prepId: number, done: number[]) {
-  repo.setPrepChecklist(prepId, done);
+  await repo.setPrepChecklist(prepId, done);
   refresh();
 }

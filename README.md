@@ -1,33 +1,64 @@
 # TrackJob
 
-Dashboard pribadi untuk cari kerja: scrape lowongan LinkedIn → nilai kecocokan dengan CV kamu → bikin CV + cover letter khusus per lowongan → bantu isi form lamaran → lacak prosesnya → siapkan interview.
+Workspace pencarian kerja global: kumpulkan lowongan LinkedIn dan remote boards → nilai kecocokan dengan CV → buat CV + cover letter khusus → bantu isi form lamaran → lacak proses → siapkan interview.
 
-Semua jalan **lokal** di laptop kamu. AI-nya pakai **langganan Claude kamu** lewat Claude Code CLI, jadi tidak perlu API key.
+Data aplikasi disimpan di **Supabase Postgres** dan dipisahkan per akun. Login utama memakai Google. Login LinkedIn tersedia sebagai opsi. Worker, Claude CLI, PDF renderer, dan apply assistant tetap berjalan di mesin Node yang menjalankan TrackJob.
 
 ## Alur
 
 ```
-Scrape LinkedIn ─► Filter (aturanmu) ─► Score vs CV (Claude) ─► Shortlist
+Scrape LinkedIn ─► Filter (aturanmu) ─► Score vs CV (Claude / API model) ─► Shortlist
       ─► Tailor CV + cover letter (PDF) ─► Approval Queue ─► Apply assistant (kamu klik Submit)
       ─► Tracker (Applied → Screening → Interview → Offer) ─► Prep pack otomatis saat masuk interview
 ```
 
-## Setup (sekali)
+## Setup Supabase (sekali)
 
-Butuh: Node 22+, pnpm, dan [Claude Code](https://claude.com/claude-code) yang sudah login (`claude` lalu login dengan akun Claude kamu).
+Butuh: Node 22+, pnpm, project Supabase, dan PostgreSQL password. Jika memakai Claude CLI, instal [Claude Code](https://claude.com/claude-code) lalu login.
+
+1. Buat project Supabase.
+2. Jalankan migration [`supabase/migrations/202610100001_initial.sql`](supabase/migrations/202610100001_initial.sql) lewat SQL Editor. Alternatif: link Supabase CLI lalu jalankan `supabase db push`.
+3. Buka **Authentication → Providers → Google**. Aktifkan provider dan isi OAuth Client ID/Secret.
+4. Tambahkan URL app ke **Authentication → URL Configuration → Redirect URLs**:
+   - `http://localhost:3000/auth/callback`
+   - `https://domain-kamu.com/auth/callback`
+5. Salin `.env.example` ke `.env.local`, lalu isi URL, publishable key, transaction-pooler database URL, dan `TRACKJOB_SECRET_KEY`.
 
 ```bash
 pnpm install
+cp .env.example .env.local
 pnpm exec playwright install chromium
-pnpm linkedin:login        # buka browser, login LinkedIn manual sekali (untuk apply assistant)
-pnpm dev                   # web (http://localhost:3000) + worker
+pnpm dev
 ```
+
+Buka `http://localhost:3000`, lalu login dengan Google.
+
+### Login LinkedIn opsional
+
+Google tetap login utama. Aktifkan LinkedIn hanya jika dibutuhkan:
+
+1. Buat LinkedIn app dan aktifkan produk **Sign In with LinkedIn using OpenID Connect**.
+2. Aktifkan **LinkedIn (OIDC)** di Supabase Authentication Providers.
+3. Isi Client ID/Secret dari LinkedIn.
+4. Set `NEXT_PUBLIC_LINKEDIN_LOGIN_ENABLED=true`.
+
+Provider aplikasi memakai ID `linkedin_oidc`. Ini berbeda dari flow browser Playwright untuk **Easy Apply**. Apply assistant akan meminta login di browser saat pertama dipakai. Opsi setup awal: `TRACKJOB_OWNER_ID=UUID_AKUN pnpm linkedin:login`.
+
+### Migrasi data SQLite lama
+
+File lama tidak dihapus. Login dengan Google sekali, salin UUID akun dari **Authentication → Users**, lalu:
+
+```bash
+TRACKJOB_MIGRATION_OWNER_ID=UUID_AKUN pnpm db:migrate-local
+```
+
+Migrasi hanya berjalan jika akun target belum punya data. `data/trackjob.db` tetap menjadi backup lokal.
 
 Lalu di dashboard:
 
 1. **Profile & CV** → upload PDF atau paste CV. Jadikan ini versi *terpanjang* — semua proyek, bullet, dan skill. Tailoring hanya memangkas & menyusun ulang, tidak menambah.
 2. **Profile & CV → Applicant details** → isi nomor HP, kota, ekspektasi gaji, dll (dipakai untuk isi form).
-3. **Settings** → query pencarian, filter, threshold skor, jadwal.
+3. **Settings** → query pencarian, filter, threshold skor, jadwal. **AI models** bisa mengalihkan scoring, pesan pendek, CV, cover letter, dan research ke API key + model pilihanmu. **CV tailoring → Portfolio folder** = repo yang berisi skill `job-apply-cv` (mis. `.../PORTO/Portfolio_V3`).
 4. **Answer Bank** → jawab pertanyaan screening umum sekali saja.
 5. Klik **Run pipeline now** di Dashboard, atau nyalakan jadwal otomatis di Settings → Automation.
 
@@ -43,19 +74,51 @@ Lalu di dashboard:
 | Job detail → Messages | Generate follow-up email, thank-you note, pesan ke recruiter, balasan negosiasi gaji |
 | Answer Bank | Jawaban screening question. Pertanyaan baru yang ditemui apply assistant otomatis masuk sini |
 
+## Hemat tenaga & kuota
+
+- **Filter sebelum scoring** (Settings → Job search): *Skip if posting asks for more than N years* membaca "3+ years of experience" / "minimal 3 tahun pengalaman", dan *Skip these seniority levels* membuang Mid-Senior/Director yang lolos filter LinkedIn. Tombol *Preview* / *Skip N jobs* menerapkannya ke lowongan lama yang masih "New".
+- **Performa query**: tiap query di Settings menampilkan jumlah job, rata-rata & skor terbaik, dan berapa yang ≥ threshold shortlist. Query lemah ditandai.
+- **Fakta kandidat** (Profile → Applicant details: kota sekarang, mau relokasi, kota lain, bisa mulai, level English) dikirim ke scoring & tailoring dan mengalahkan isi CV/portfolio (mis. kota lama).
+- **Answer Bank → From your profile**: isi jawaban screening umum dari Applicant details sekali klik.
+- **Approval Queue**: *Apply all Easy Apply* mengantre assistant untuk semua Easy Apply (berurutan, tetap kamu yang Submit); job company-site punya tombol *Open posting*.
+- **Notifikasi Telegram** (Settings → Notifications): setelah pipeline menghasilkan lamaran baru, bot mengirim daftar + link ke Approval Queue.
+
+## Model AI via API
+
+Buka **Settings → AI models**:
+
+1. Untuk scoring/pesan pendek, pilih **API (OpenAI-compatible)** pada *Lightweight tasks*.
+2. Untuk parsing CV, tailoring/revisi, cover letter, dan interview research, pilih **API (OpenAI-compatible)** pada *Writing & research*.
+3. Isi model ID dan API key untuk bagian yang dipakai.
+4. Klik **Save**, lalu uji masing-masing model.
+
+Scraping tidak memakai AI. Writing memakai endpoint `/responses` milik provider; interview prep mengaktifkan web search saat endpoint dan model mendukungnya. Satu API key dipakai bersama oleh lightweight tasks dan writing/research. Nilainya dienkripsi dengan AES-256-GCM memakai `TRACKJOB_SECRET_KEY` dan tidak dikirim kembali ke browser. `TRACKJOB_AI_API_KEY` bisa dipakai sebagai override server-side.
+
 ## Aturan main yang sengaja dibuat
 
 - **Tidak pernah submit otomatis.** Apply assistant membuka LinkedIn di browser yang terlihat, mengisi form, upload CV, lalu berhenti di tombol *Submit application* (disorot oranye). Kamu yang klik. Ini menjaga akun LinkedIn kamu aman dari deteksi bot dan memastikan tiap lamaran kamu cek.
 - **Scraping tanpa login.** Pencarian lowongan pakai endpoint publik LinkedIn (yang dipakai saat logout), jadi akunmu tidak terlibat. Ada jeda acak antar request (Settings → Automation).
-- **CV tidak dikarang.** Prompt tailoring melarang menambah skill, angka, jabatan, atau tanggal yang tidak ada di master CV. Setiap CV hasil tailor menampilkan daftar "apa yang diubah" untuk kamu cek.
-- **Hanya bisa diakses dari laptop sendiri.** Server bind ke `127.0.0.1` dan tidak punya login — jangan expose ke jaringan.
+- **CV tidak dikarang.** Prompt tailoring melarang menambah skill, angka, jabatan, atau tanggal yang tidak ada di sumber bukti. Setiap CV hasil tailor menampilkan daftar "apa yang diubah" untuk kamu cek.
 
-## Online via Cloudflare (akses dari HP / mana saja)
+## Tailoring CV (skill `job-apply-cv`)
 
-App tetap jalan di laptop; Cloudflare Tunnel memberi URL publik dan Cloudflare Access jadi pintu login. Tidak ada port yang dibuka di router.
+Kalau **Settings → CV tailoring → Portfolio folder** diisi, tailoring memakai skill `job-apply-cv` dari repo itu (aset dibaca langsung, jadi update di sana langsung kepakai):
+
+1. Model writing memecah lowongan jadi requirement atomik (must / nice / responsibility / tiap tool) → keyword persis ejaan lowongan, status `covered` atau `gap`.
+2. CV2 ditulis dari `assets/content-library.json` + contoh `assets/examples/*.json`; fakta tambahan di `src/data/` dilampirkan sebagai evidence terbatas saat memakai OpenAI, atau dibaca lewat tool lokal saat memakai Claude.
+3. Render PDF (layout CV2, identik dengan `build-cv.mjs`) → checker (port `check-cv.mjs`): semua keyword requirement `covered` harus muncul, headline/fileName/lang/batas halaman cocok.
+4. Gagal → ronde perbaikan otomatis (default maks 3) sampai PASS.
+5. Hasil: PDF di `data/cv/job-<id>/doc-<id>/<fileName>.pdf`, cover letter, dan draft email lamaran kalau lowongan minta apply via email (tab Messages, tidak pernah dikirim otomatis).
+
+Tab **CV & Cover letter** menampilkan coverage, gap (diminta tapi tidak ada buktinya → tidak dimasukkan), requirement map, dan editor JSON (simpan = render ulang + cek ulang). Folder kosong = perilaku lama (tailor master CV dari Profile).
+- **Data dipisahkan per akun.** Semua query memakai `owner_id`; tabel juga memiliki Row Level Security untuk akses lewat Supabase API.
+
+## Akses global / self-host
+
+TrackJob sekarang memakai Supabase Auth, jadi URL publik selalu meminta login Google. Cloudflare Tunnel masih bisa dipakai untuk mengakses proses Node di laptop tanpa membuka port router.
 
 ```
-HP ──https──► Cloudflare Access (login email OTP) ──► Tunnel ──► laptop 127.0.0.1:3210 (TrackJob)
+HP ──https──► Cloudflare ──► Tunnel ──► laptop 127.0.0.1:3210 (TrackJob → Supabase login)
 ```
 
 **1. Tunnel** (sekali, browser terbuka untuk izinkan cloudflared di akun Cloudflare-mu):
@@ -64,24 +127,9 @@ HP ──https──► Cloudflare Access (login email OTP) ──► Tunnel ─
 pnpm tunnel:setup jobs.domainkamu.com
 ```
 
-**2. Access** — wajib sebelum online. Di [Zero Trust dashboard](https://one.dash.cloudflare.com):
+**2. Supabase redirect URL** — tambahkan `https://jobs.domainkamu.com/auth/callback` ke redirect allow list.
 
-1. *Access → Applications → Add an application → Self-hosted*
-2. Application domain: `jobs.domainkamu.com`
-3. Policy: **Allow**, Include → **Emails** → email kamu
-4. Login method: **One-time PIN** (atau Google)
-5. Simpan, lalu buka aplikasinya dan salin **Application Audience (AUD) Tag**
-6. Team domain ada di *Settings → Custom Pages* (bentuknya `namatim.cloudflareaccess.com`)
-
-**3. Isi `.env.local`:**
-
-```bash
-cp .env.example .env.local   # isi CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, CF_ACCESS_ALLOWED_EMAILS
-```
-
-App juga memverifikasi token Access sendiri (`src/proxy.ts`): request dari tunnel tanpa token valid ditolak walaupun policy Access salah set. Kalau `.env.local` belum diisi, akses remote otomatis diblokir.
-
-**4. Jalan:**
+**3. Jalan:**
 
 ```bash
 pnpm online      # build + web (3210) + worker + tunnel + caffeinate (Mac tidak sleep)
@@ -91,25 +139,39 @@ Catatan:
 - Laptop harus menyala dan tidak sleep. `caffeinate` mencegah idle-sleep selama `pnpm online` jalan; menutup lid tetap membuat Mac tidur kecuali dicolok charger + monitor eksternal.
 - "Apply with assistant" yang diklik dari HP membuka browser **di laptop**.
 - Untuk pemakaian lokal biasa, `pnpm dev` tetap seperti sebelumnya.
+- Deploy di host Node yang persistent jika ingin worker, Playwright, PDF, dan file CV tersedia bersama web app. Vercel-only tidak cukup tanpa service worker dan shared file storage terpisah.
 
 ## Data
 
-Semua di folder `data/` (sudah di-.gitignore):
+Data terstruktur berada di Supabase Postgres:
 
-- `trackjob.db` — SQLite (lowongan, dokumen, timeline, prep, settings)
+- `settings`, `jobs`, `documents`, `events`, `prep`, `tasks`, `answers`
+- Semua row memiliki `owner_id` dan terhapus otomatis saat user dihapus.
+- Worker memakai transaction pooler dan mengklaim task atomik dengan `FOR UPDATE SKIP LOCKED`.
+
+File runtime masih berada di folder `data/` pada mesin worker:
+
 - `cv/` — PDF CV & cover letter hasil generate
-- `browser-profile/` — sesi login LinkedIn untuk apply assistant (hapus folder ini untuk logout)
+- `browser-profile/<owner-id>/` — sesi login LinkedIn per akun untuk apply assistant
+- `trackjob.db` — backup SQLite lama setelah migrasi; tidak lagi dipakai app
 
 ## Struktur kode
 
 ```
+supabase/migrations/       Schema Postgres, index, RLS, dan task queue
+src/lib/db.ts              Koneksi transaction pooler Supabase Postgres
+src/lib/supabase/          Supabase Auth server client + session refresh
 src/lib/config.ts          Skema semua setting (zod) — tambah opsi baru di sini
 src/lib/scraper/linkedin.ts Scraper LinkedIn guest API
 src/lib/llm/claude.ts      Wrapper `claude -p` (subscription), output terstruktur via JSON schema
+src/lib/llm/lightweight.ts Router tugas ringan: Claude atau API model
+src/lib/llm/openai-compatible.ts  Klien `/chat/completions` untuk OpenAI-compatible API
+src/lib/llm/openai.ts      Klien OpenAI-compatible Responses API untuk writing/research
+src/lib/llm/writing.ts     Router CV/research: Claude atau API-compatible provider
 src/lib/llm/prompts.ts     Prompt: parse CV, scoring, tailoring, prep, pesan
 src/lib/pipeline.ts        Orkestrasi scrape → score → tailor, prep, apply
 src/lib/apply/linkedin.ts  Apply assistant (Playwright, semi-otomatis)
-src/lib/cv/                Template CV ATS-friendly → PDF
+src/lib/cv/                Template CV ATS-friendly → PDF; cv2.ts = layout + checker job-apply-cv, portfolio.ts = loader aset skill
 src/worker/index.ts        Worker: antrean task + jadwal cron
 src/app/                   Halaman dashboard (Next.js)
 ```
@@ -120,5 +182,6 @@ Menambah sumber lowongan baru (JobStreet, Glints, …): buat scraper di `src/lib
 
 - **Task tetap "queued"** → worker tidak jalan. Pakai `pnpm dev` (bukan `pnpm web`).
 - **"Claude CLI not found" / 401** → jalankan `claude` di terminal dan login. Path CLI bisa diubah di Settings → AI.
+- **API error 401** → ganti API key di Settings → AI models. **404/model not found** → cek base URL dan model ID persis dari provider.
 - **LinkedIn rate-limit (HTTP 429/999)** → naikkan delay di Settings, kurangi pages per query, coba lagi nanti.
 - **Apply assistant tidak menemukan tombol** → selector LinkedIn kadang berubah; browser dibiarkan terbuka supaya kamu bisa lanjut manual.

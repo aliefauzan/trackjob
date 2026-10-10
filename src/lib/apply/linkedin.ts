@@ -1,9 +1,12 @@
 import fs from "node:fs";
+import path from "node:path";
 import { chromium, type BrowserContext, type Locator, type Page } from "playwright";
+import { currentOwnerId } from "../auth";
 import { BROWSER_PROFILE_DIR } from "../db";
 import { getConfig } from "../settings";
 import { listAnswers, upsertAnswer } from "../repo";
-import type { JobRow } from "../types";
+import type { ApplicantConfig } from "../config";
+import type { AnswerRow, JobRow } from "../types";
 import { sleep } from "../scraper/linkedin";
 
 /**
@@ -26,9 +29,10 @@ type Progress = (msg: string) => void;
 
 const SUBMITTED_TEXT = /application (was )?sent|your application was submitted|lamaran (anda )?(telah )?terkirim/i;
 
-export function openProfileContext(): Promise<BrowserContext> {
-  fs.mkdirSync(BROWSER_PROFILE_DIR, { recursive: true });
-  return chromium.launchPersistentContext(BROWSER_PROFILE_DIR, {
+export async function openProfileContext(ownerId?: string): Promise<BrowserContext> {
+  const profileDir = path.join(BROWSER_PROFILE_DIR, ownerId ?? await currentOwnerId());
+  fs.mkdirSync(profileDir, { recursive: true });
+  return chromium.launchPersistentContext(profileDir, {
     headless: false,
     viewport: null,
     args: ["--start-maximized"],
@@ -58,10 +62,16 @@ export async function runApplyAssistant(
   files: { cvPdf: string | null; coverLetterPdf: string | null },
   progress: Progress,
 ): Promise<ApplyOutcome> {
+  const [applicant, answers] = await Promise.all([getConfig("applicant"), listAnswers()]);
   const ctx = await openProfileContext();
   const page = ctx.pages()[0] ?? (await ctx.newPage());
   const unknownQuestions: string[] = [];
   try {
+    if (job.source !== "linkedin") {
+      progress(`Opening the ${job.source} posting. Apply there, then mark the job as Applied.`);
+      await page.goto(job.url, { waitUntil: "domcontentloaded" });
+      return await waitForUser(page, ctx, progress, "external_opened", unknownQuestions);
+    }
     if (!(await waitForLogin(page, progress))) {
       return { status: "login_required", message: "LinkedIn login was not completed.", unknownQuestions };
     }
@@ -93,7 +103,7 @@ export async function runApplyAssistant(
     for (let step = 1; step <= 15; step++) {
       await sleep(1200);
       progress(`Filling Easy Apply step ${step}…`);
-      await fillStep(dialog, files, unknownQuestions);
+      await fillStep(dialog, files, unknownQuestions, applicant, answers);
 
       const submit = dialog.getByRole("button", { name: /submit application|kirim lamaran/i });
       if (await submit.isVisible().catch(() => false)) {
@@ -124,8 +134,10 @@ export async function runApplyAssistant(
     return await waitForUser(page, ctx, progress, "handed_off", unknownQuestions);
   } finally {
     // Remember new screening questions so you can answer them once in the Answer Bank.
-    const known = new Set(listAnswers().map((a) => norm(a.question)));
-    for (const q of new Set(unknownQuestions)) if (!known.has(norm(q))) upsertAnswer({ question: q, answer: "", tags: "linkedin,unanswered" });
+    const known = new Set(answers.map((answer) => norm(answer.question)));
+    for (const question of new Set(unknownQuestions)) {
+      if (!known.has(norm(question))) await upsertAnswer({ question, answer: "", tags: "linkedin,unanswered" });
+    }
     await ctx.close().catch(() => {});
   }
 }
@@ -171,10 +183,13 @@ function similarity(a: string, b: string) {
   return hit / Math.max(A.size, B.size);
 }
 
-function answerFor(question: string): string | null {
-  const a = getConfig("applicant");
+function answerFor(question: string, a: ApplicantConfig, answers: AnswerRow[]): string | null {
   const q = norm(question);
   const builtin: [RegExp, string][] = [
+    // Before the city rule: "willing to relocate to another location?" is a Yes/No question.
+    [/(relocat|pindah domisili|bersedia ditempatkan|penempatan)/, a.willingToRelocate ? "Yes" : ""],
+    [/(english|bahasa inggris)/, a.englishLevel],
+    [/(when can you start|earliest start|available to start|start date|kapan bisa mulai)/, a.availableFrom || a.noticePeriod],
     [/(mobile|phone|telepon|nomor hp|whatsapp)/, a.phone],
     [/^(email|e mail)/, a.email],
     [/(city|kota|location|lokasi)/, a.city],
@@ -187,10 +202,12 @@ function answerFor(question: string): string | null {
     [/^(last name|nama belakang)/, a.fullName.split(" ").slice(1).join(" ")],
     [/^(full name|nama lengkap|name)$/, a.fullName],
   ];
-  for (const [re, val] of builtin) if (re.test(q) && val) return val;
+  // First matching rule owns the question; an empty value falls through to the Answer Bank, not to a later rule.
+  const rule = builtin.find(([re]) => re.test(q));
+  if (rule?.[1]) return rule[1];
 
   let best: { score: number; answer: string } | null = null;
-  for (const row of listAnswers()) {
+  for (const row of answers) {
     if (!row.answer.trim()) continue;
     const s = similarity(question, row.question);
     if (s >= 0.6 && (!best || s > best.score)) best = { score: s, answer: row.answer };
@@ -220,6 +237,8 @@ async function fillStep(
   dialog: Locator,
   files: { cvPdf: string | null; coverLetterPdf: string | null },
   unknown: string[],
+  applicant: ApplicantConfig,
+  answers: AnswerRow[],
 ) {
   // File uploads: résumé and (if asked) cover letter.
   const fileInputs = dialog.locator("input[type=file]");
@@ -238,7 +257,7 @@ async function fillStep(
     if (!(await f.isVisible().catch(() => false))) continue;
     if ((await f.inputValue().catch(() => "")).trim()) continue;
     const q = await labelFor(f);
-    const ans = q ? answerFor(q) : null;
+    const ans = q ? answerFor(q, applicant, answers) : null;
     if (ans) {
       const numeric = (await f.getAttribute("type")) === "number" || /years|tahun|number|angka/i.test(q);
       await f.fill(numeric ? (ans.match(/\d+(\.\d+)?/)?.[0] ?? ans) : ans);
@@ -259,7 +278,7 @@ async function fillStep(
     const firstIsPlaceholder = await s.evaluate((el) => /select|pilih/i.test((el as HTMLSelectElement).options[0]?.text ?? ""));
     if (current > 0 || (current === 0 && !firstIsPlaceholder)) continue;
     const q = await labelFor(s);
-    const ans = q ? answerFor(q) : null;
+    const ans = q ? answerFor(q, applicant, answers) : null;
     if (!ans) {
       if (q) unknown.push(q);
       continue;
@@ -277,7 +296,7 @@ async function fillStep(
     if (!(await fs_.locator("input[type=radio]").count())) continue;
     if (await fs_.locator("input[type=radio]:checked").count()) continue;
     const q = ((await fs_.locator("legend").first().innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
-    const ans = q ? answerFor(q) : null;
+    const ans = q ? answerFor(q, applicant, answers) : null;
     if (!ans) {
       if (q) unknown.push(q);
       continue;

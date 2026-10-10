@@ -46,10 +46,11 @@ export interface JobDetail {
 
 export class RateLimitedError extends Error {}
 
-export function buildSearchUrl(keywords: string, location: string, cfg: SearchConfig, start: number): string {
+export function buildSearchUrl(keywords: string, location: string, cfg: SearchConfig, start: number, remoteOnly = false): string {
   const p = new URLSearchParams({ keywords, location, start: String(start) });
   if (TPR[cfg.postedWithin]) p.set("f_TPR", TPR[cfg.postedWithin]);
-  if (cfg.workplace.length) p.set("f_WT", cfg.workplace.map((w) => WT[w]).join(","));
+  if (remoteOnly) p.set("f_WT", WT.remote);
+  else if (cfg.workplace.length) p.set("f_WT", cfg.workplace.map((w) => WT[w]).join(","));
   if (cfg.experienceLevels.length) p.set("f_E", cfg.experienceLevels.map((e) => EXP[e]).join(","));
   if (cfg.jobTypes.length) p.set("f_JT", cfg.jobTypes.map((j) => JT[j]).join(","));
   if (cfg.easyApplyOnly) p.set("f_AL", "true");
@@ -68,8 +69,8 @@ async function get(url: string, attempt = 0): Promise<string> {
   return res.text();
 }
 
-export async function searchPage(keywords: string, location: string, cfg: SearchConfig, page: number): Promise<JobCard[]> {
-  const html = await get(buildSearchUrl(keywords, location, cfg, page * PAGE_SIZE));
+export async function searchPage(keywords: string, location: string, cfg: SearchConfig, page: number, remoteOnly = false): Promise<JobCard[]> {
+  const html = await get(buildSearchUrl(keywords, location, cfg, page * PAGE_SIZE, remoteOnly));
   if (!html.trim()) return [];
   const $ = cheerio.load(html);
   const cards: JobCard[] = [];
@@ -106,13 +107,7 @@ export async function fetchDetail(externalId: string): Promise<JobDetail | null>
 
   const descEl = $(".show-more-less-html__markup").first();
   const descriptionHtml = (descEl.html() ?? "").trim();
-  // Turn block-level tags into newlines so the plain text keeps its structure for the LLM.
-  const textHtml = descriptionHtml.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|ul|ol|h\d|div)>/gi, "\n").replace(/<li>/gi, "• ");
-  const descriptionText = cheerio
-    .load(`<div>${textHtml}</div>`)("div")
-    .text()
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const descriptionText = htmlToText(descriptionHtml);
 
   const applyType = html.includes("apply-link-onsite")
     ? "easy_apply"
@@ -134,6 +129,17 @@ export async function fetchDetail(externalId: string): Promise<JobDetail | null>
     applicants: clean($(".num-applicants__caption").text()) || null,
     applyType,
   };
+}
+
+/** Turn block-level tags into newlines so the plain text keeps its structure for the LLM. */
+export function htmlToText(html: string): string {
+  const textHtml = html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|ul|ol|h\d|div)>/gi, "\n").replace(/<li[^>]*>/gi, "• ");
+  return cheerio
+    .load(`<div>${textHtml}</div>`)("div")
+    .text()
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function clean(s: string): string {

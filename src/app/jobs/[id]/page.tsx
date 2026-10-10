@@ -1,16 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, BookOpen, Download, ExternalLink, FileText, MousePointerClick, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, Download, ExternalLink, FileText, MousePointerClick, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { addNote, deleteJob, runTask, saveDocument, setJobStage, updateJobDetails } from "@/app/actions";
 import { ActionButton, StageSelect, TaskButton } from "@/components/client";
 import { CopyButton, CvEditor, TextDocEditor } from "@/components/cv-editor";
 import { PrepView } from "@/components/prep-view";
 import { Card, CompanyLogo, Empty, fmtDateTime, ScoreBadge, StageBadge, timeAgo } from "@/components/ui";
+import { CoverageReport } from "@/components/coverage";
+import { cv2Schema, docChanges, isCv2, readCv2Report, renderCv2Html } from "@/lib/cv/cv2";
+import { fileHref } from "@/lib/cv/files";
 import { renderCvHtml } from "@/lib/cv/render";
 import { MESSAGE_KINDS } from "@/lib/llm/prompts";
 import * as repo from "@/lib/repo";
 import { safeJson } from "@/lib/settings";
-import path from "node:path";
 import { cvSchema, STAGE_LABEL, type DocumentRow } from "@/lib/types";
 
 const TABS = [
@@ -23,27 +25,29 @@ const TABS = [
 export default async function JobPage({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
-  const job = repo.getJob(Number(id));
+  const job = await repo.getJob(Number(id));
   if (!job) notFound();
   const tab = TABS.find((t) => t.key === sp.tab)?.key ?? "overview";
   const match = repo.getMatch(job);
-  const cvDoc = repo.latestDocument(job.id, "cv");
-  const clDoc = repo.latestDocument(job.id, "cover_letter");
-  const prep = repo.latestPrep(job.id);
-  const events = repo.listEvents(job.id);
-  const tasks = repo.activeTasksForJob(job.id);
+  const [cvDoc, clDoc, prep, events, tasks, documents] = await Promise.all([
+    repo.latestDocument(job.id, "cv"), repo.latestDocument(job.id, "cover_letter"), repo.latestPrep(job.id),
+    repo.listEvents(job.id), repo.activeTasksForJob(job.id), repo.listDocuments(job.id),
+  ]);
   const busy = (type: string) => tasks.some((t) => t.type === type);
-  const messages = repo.listDocuments(job.id).filter((d) => d.kind === "message");
+  const messages = documents.filter((d) => d.kind === "message");
   const toLocalInput = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
 
   return (
     <>
+      <Link href="/jobs" className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 transition hover:text-emerald-800">
+        <ArrowLeft className="size-3.5" /> Back to Discover
+      </Link>
       {/* Header */}
       <div className="mb-6 flex flex-wrap items-start gap-4">
         <CompanyLogo src={job.company_logo} name={job.company} size={56} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">{job.title}</h1>
+            <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.035em] text-zinc-950 sm:text-[2rem]">{job.title}</h1>
             <ScoreBadge score={job.score} />
             <StageBadge stage={job.stage} />
           </div>
@@ -75,12 +79,12 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       {/* Primary next action */}
       <NextAction job={job} hasCv={!!cvDoc} busy={busy} />
 
-      <div className="mb-5 flex gap-1 border-b border-zinc-200">
+      <div className="mb-6 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-black/[0.055] bg-white/70 p-1.5 shadow-[0_6px_22px_rgba(23,32,29,0.025)]">
         {TABS.map((t) => (
           <Link
             key={t.key}
             href={`/jobs/${job.id}?tab=${t.key}`}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${t.key === tab ? "border-zinc-900 font-medium" : "border-transparent text-zinc-500 hover:text-zinc-900"}`}
+            className={`shrink-0 rounded-lg px-3 py-2 text-[13px] transition ${t.key === tab ? "bg-zinc-900 font-medium text-white shadow-sm" : "text-zinc-500 hover:bg-white hover:text-zinc-950"}`}
           >
             {t.label}
             {t.key === "prep" && prep && <span className="ml-1 text-emerald-600">●</span>}
@@ -174,7 +178,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
         </div>
 
         {/* Sidebar */}
-        <div className="space-y-6">
+        <div className="space-y-6 lg:sticky lg:top-24 lg:self-start">
           <Card title="Details">
             <form action={updateJobDetails.bind(null, job.id)} className="space-y-3">
               <div>
@@ -242,13 +246,13 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   );
 }
 
-function NextAction({ job, hasCv, busy }: { job: NonNullable<ReturnType<typeof repo.getJob>>; hasCv: boolean; busy: (t: string) => boolean }) {
+function NextAction({ job, hasCv, busy }: { job: NonNullable<Awaited<ReturnType<typeof repo.getJob>>>; hasCv: boolean; busy: (t: string) => boolean }) {
   let content: React.ReactNode = null;
   if (["new", "shortlisted"].includes(job.stage)) {
     content = (
       <>
         <span>Interested? Generate a CV and cover letter tailored to this role.</span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <ActionButton action={setJobStage.bind(null, job.id, "skipped", "Skipped manually")} className="btn">
             Not for me
           </ActionButton>
@@ -264,7 +268,7 @@ function NextAction({ job, hasCv, busy }: { job: NonNullable<ReturnType<typeof r
         <span>
           Documents ready. <Link href={`/jobs/${job.id}?tab=documents`} className="underline">Review them</Link>, then let the assistant open LinkedIn and fill the form — you click Submit.
         </span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <ActionButton action={setJobStage.bind(null, job.id, "applied", "Applied manually")} className="btn">
             I applied myself
           </ActionButton>
@@ -276,7 +280,7 @@ function NextAction({ job, hasCv, busy }: { job: NonNullable<ReturnType<typeof r
     );
   }
   if (!content) return null;
-  return <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-5 py-3.5 text-sm">{content}</div>;
+  return <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-900/10 bg-[linear-gradient(135deg,rgba(255,255,255,0.95),rgba(233,245,241,0.78))] px-5 py-4 text-sm shadow-[0_10px_30px_rgba(23,32,29,0.035)]">{content}</div>;
 }
 
 function SkillList({ label, items, tone }: { label: string; items: string[]; tone: string }) {
@@ -291,7 +295,7 @@ function SkillList({ label, items, tone }: { label: string; items: string[]; ton
 }
 
 function pdfLink(doc: DocumentRow | undefined, download = false) {
-  return doc?.pdf_path ? `/api/files?name=${encodeURIComponent(path.basename(doc.pdf_path))}${download ? "&download" : ""}` : null;
+  return fileHref(doc?.pdf_path, download);
 }
 
 function Documents({ jobId, cvDoc, clDoc, tailoring }: { jobId: number; cvDoc?: DocumentRow; clDoc?: DocumentRow; tailoring: boolean }) {
@@ -310,8 +314,11 @@ function Documents({ jobId, cvDoc, clDoc, tailoring }: { jobId: number; cvDoc?: 
       </Card>
     );
   }
-  const cv = cvSchema.safeParse(safeJson(cvDoc.content));
-  const changes = (safeJson(cvDoc.changes_json) as string[] | null) ?? [];
+  const content = safeJson(cvDoc.content);
+  const cv2 = isCv2(content) ? cv2Schema.safeParse(content) : null;
+  const report = readCv2Report(cvDoc.changes_json);
+  const cv = cv2 ? null : cvSchema.safeParse(content);
+  const changes = docChanges(cvDoc.changes_json);
   return (
     <>
       <Card
@@ -329,7 +336,32 @@ function Documents({ jobId, cvDoc, clDoc, tailoring }: { jobId: number; cvDoc?: 
           </div>
         }
       >
-        {changes.length > 0 && (
+        {report && (
+          <div className="mb-4">
+            <CoverageReport report={report} cv={cv2?.success ? cv2.data : null} />
+          </div>
+        )}
+        {cv2?.success && (
+          <>
+            <iframe srcDoc={renderCv2Html(cv2.data)} className="h-[760px] w-full rounded-lg border border-zinc-200 bg-white" title="CV preview" />
+            <details className="mt-4">
+              <summary className="cursor-pointer text-sm font-medium">Edit this CV (JSON)</summary>
+              <p className="mt-2 text-xs text-zinc-500">
+                Saving re-renders the PDF and re-runs the coverage check. Wording you want in every future CV belongs in the content library in Portfolio_V3.
+              </p>
+              <div className="mt-2">
+                <TextDocEditor
+                  initial={JSON.stringify(cv2.data, null, 2)}
+                  onSave={async (json) => {
+                    "use server";
+                    return saveDocument(cvDoc.id, json);
+                  }}
+                />
+              </div>
+            </details>
+          </>
+        )}
+        {!report && changes.length > 0 && (
           <div className="mb-4 rounded-lg bg-zinc-50 p-3">
             <div className="label">What was changed from your master CV</div>
             <ul className="list-disc space-y-0.5 pl-5 text-sm text-zinc-700">
@@ -339,7 +371,7 @@ function Documents({ jobId, cvDoc, clDoc, tailoring }: { jobId: number; cvDoc?: 
             </ul>
           </div>
         )}
-        {cv.success && (
+        {cv?.success && (
           <>
             <iframe srcDoc={renderCvHtml(cv.data)} className="h-[640px] w-full rounded-lg border border-zinc-200 bg-white" title="CV preview" />
             <details className="mt-4">

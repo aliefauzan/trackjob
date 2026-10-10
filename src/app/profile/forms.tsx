@@ -51,17 +51,21 @@ export function CvUpload({ parsing }: { parsing: boolean }) {
   );
 }
 
-const FIELDS: { key: keyof ApplicantConfig; label: string; placeholder?: string }[] = [
+type TextKey = { [K in keyof ApplicantConfig]: ApplicantConfig[K] extends string ? K : never }[keyof ApplicantConfig];
+
+const FIELDS: { key: TextKey; label: string; placeholder?: string }[] = [
   { key: "fullName", label: "Full name" },
   { key: "email", label: "Email" },
   { key: "phone", label: "Phone", placeholder: "+62 812…" },
-  { key: "city", label: "City", placeholder: "Jakarta" },
+  { key: "city", label: "City you live in now", placeholder: "Jakarta" },
   { key: "linkedinUrl", label: "LinkedIn URL" },
   { key: "githubUrl", label: "GitHub URL" },
   { key: "portfolioUrl", label: "Portfolio / website" },
   { key: "yearsOfExperience", label: "Total years of experience", placeholder: "3" },
   { key: "expectedSalary", label: "Expected salary (for forms)", placeholder: "15000000" },
   { key: "noticePeriod", label: "Notice period", placeholder: "1 month" },
+  { key: "availableFrom", label: "Can start", placeholder: "Immediately / January 2027" },
+  { key: "englishLevel", label: "English level", placeholder: "Professional working proficiency" },
 ];
 
 export function ApplicantForm({ initial }: { initial: ApplicantConfig }) {
@@ -71,7 +75,14 @@ export function ApplicantForm({ initial }: { initial: ApplicantConfig }) {
     <form
       action={(fd) =>
         start(async () => {
-          const value = Object.fromEntries(FIELDS.map((f) => [f.key, String(fd.get(f.key) ?? "").trim()]));
+          const value = {
+            ...Object.fromEntries(FIELDS.map((f) => [f.key, String(fd.get(f.key) ?? "").trim()])),
+            willingToRelocate: fd.get("willingToRelocate") === "on",
+            preferredLocations: String(fd.get("preferredLocations") ?? "")
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean),
+          };
           const res = await saveConfig("applicant", value);
           setMsg(res.ok ? "Saved." : res.error);
         })
@@ -84,6 +95,19 @@ export function ApplicantForm({ initial }: { initial: ApplicantConfig }) {
           <input name={f.key} defaultValue={initial[f.key]} placeholder={f.placeholder} className="input" />
         </div>
       ))}
+      <div>
+        <label className="label">Other places you&apos;d happily work (comma-separated)</label>
+        <input name="preferredLocations" defaultValue={initial.preferredLocations.join(", ")} placeholder="Bali, Bandung, Singapore" className="input" />
+      </div>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="willingToRelocate" defaultChecked={initial.willingToRelocate} className="mt-0.5" />
+        <span>
+          Willing to relocate for an onsite role
+          <span className="block text-xs text-zinc-500">
+            Scoring then stops treating onsite roles in other cities as a gap. These facts override what your CV / portfolio implies (e.g. an old city).
+          </span>
+        </span>
+      </label>
       <div className="flex items-center gap-3">
         <button className="btn btn-primary" disabled={pending}>
           Save

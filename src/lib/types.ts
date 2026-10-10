@@ -272,6 +272,7 @@ export type TaskType =
 
 export interface TaskRow {
   id: number;
+  owner_id: string;
   type: TaskType;
   payload: string;
   status: "queued" | "running" | "done" | "failed" | "cancelled";

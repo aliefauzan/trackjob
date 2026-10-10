@@ -11,16 +11,17 @@ import { STAGE_LABEL, STAGES, type Stage, type TaskRow, type TaskType } from "@/
 // Sidebar nav link with active state
 // ---------------------------------------------------------------------------
 
-export function NavLink({ href, children }: { href: string; children: ReactNode }) {
+export function NavLink({ href, children, variant = "side" }: { href: string; children: ReactNode; variant?: "side" | "top" | "menu" | "bottom" }) {
   const path = usePathname();
   const active = href === "/" ? path === "/" : path.startsWith(href);
+  const classes = {
+    side: `flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition ${active ? "bg-zinc-900 font-medium text-white" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"}`,
+    top: `flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium transition ${active ? "bg-emerald-50 text-emerald-900 shadow-[inset_0_0_0_1px_rgba(13,118,110,0.08)]" : "text-zinc-600 hover:bg-black/[0.035] hover:text-zinc-950"}`,
+    menu: `flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-emerald-50 text-emerald-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950"}`,
+    bottom: `flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition ${active ? "text-emerald-800" : "text-zinc-500"}`,
+  };
   return (
-    <Link
-      href={href}
-      className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition ${
-        active ? "bg-zinc-900 font-medium text-white" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-      }`}
-    >
+    <Link href={href} className={classes[variant]} aria-current={active ? "page" : undefined}>
       {children}
     </Link>
   );
@@ -83,7 +84,7 @@ export function TaskWatcher() {
         <div key={f.id} className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800">
           <div className="flex justify-between font-medium">
             {TASK_LABEL[f.type]} failed
-            <button onClick={() => setFailed((x) => x.filter((y) => y.id !== f.id))}>×</button>
+            <button aria-label="Dismiss error" onClick={() => setFailed((x) => x.filter((y) => y.id !== f.id))}>×</button>
           </div>
           <div className="mt-0.5 line-clamp-4 break-words">{f.error}</div>
         </div>

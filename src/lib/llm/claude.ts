@@ -31,7 +31,7 @@ export class ClaudeError extends Error {}
 const SCRATCH_DIR = path.join(DATA_DIR, "llm-cwd");
 
 export async function runClaude<T extends z.ZodType>(call: ClaudeCall<T>): Promise<z.infer<T>> {
-  const llm = getConfig("llm");
+  const llm = await getConfig("llm");
   fs.mkdirSync(SCRATCH_DIR, { recursive: true });
 
   // The CLI's validator only knows draft-07; drop the $schema marker entirely.

@@ -3,10 +3,10 @@ import { getConfig } from "./settings";
 import { INTERVIEW_STAGES, type Stage } from "./types";
 
 /** Move a job to a new stage and fire follow-on automation (e.g. interview prep). */
-export function changeStage(jobId: number, stage: Stage, message?: string) {
-  const before = setStage(jobId, stage, message);
-  if (getConfig("automation").autoPrepOnInterview && INTERVIEW_STAGES.includes(stage) && stage !== "assessment") {
-    enqueueTask("prep", { jobId, stage });
+export async function changeStage(jobId: number, stage: Stage, message?: string) {
+  const [before, automation] = await Promise.all([setStage(jobId, stage, message), getConfig("automation")]);
+  if (automation.autoPrepOnInterview && INTERVIEW_STAGES.includes(stage) && stage !== "assessment") {
+    await enqueueTask("prep", { jobId, stage });
   }
   return before;
 }

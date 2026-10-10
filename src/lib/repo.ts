@@ -1,3 +1,4 @@
+import { currentOwnerId } from "./auth";
 import { getDb } from "./db";
 import { safeJson } from "./settings";
 import {
@@ -13,10 +14,6 @@ import {
   type TaskRow,
   type TaskType,
 } from "./types";
-
-// ---------------------------------------------------------------------------
-// Jobs
-// ---------------------------------------------------------------------------
 
 export interface NewJob {
   source: string;
@@ -42,62 +39,48 @@ export interface NewJob {
   stage?: Stage;
 }
 
-const JOB_COLUMNS = [
-  "source",
-  "external_id",
-  "url",
-  "apply_type",
-  "title",
-  "company",
-  "company_url",
-  "company_logo",
-  "location",
-  "employment_type",
-  "seniority",
-  "industries",
-  "job_function",
-  "description_html",
-  "description_text",
-  "posted_at",
-  "applicants",
-  "salary",
-  "search_query",
-  "filter_reason",
-  "stage",
-] as const;
-
-/** Insert a job; returns the new id, or null if it already existed. */
-export function insertJob(job: NewJob): number | null {
-  const values = JOB_COLUMNS.map((c) => {
-    const v = (job as unknown as Record<string, unknown>)[c];
-    if (c === "apply_type") return v ?? "unknown";
-    if (c === "stage") return v ?? (job.filter_reason ? "skipped" : "new");
-    return v ?? null;
-  });
-  const res = getDb()
-    .prepare(
-      `INSERT OR IGNORE INTO jobs (${JOB_COLUMNS.join(",")}) VALUES (${JOB_COLUMNS.map(() => "?").join(",")})`,
+export async function insertJob(job: NewJob): Promise<number | null> {
+  const owner_id = await currentOwnerId();
+  const sql = getDb();
+  const [inserted] = await sql<Pick<JobRow, "id">[]>`
+    insert into jobs (
+      owner_id, source, external_id, url, apply_type, title, company, company_url, company_logo, location,
+      employment_type, seniority, industries, job_function, description_html, description_text, posted_at,
+      applicants, salary, search_query, filter_reason, stage
+    ) values (
+      ${owner_id}, ${job.source}, ${job.external_id}, ${job.url}, ${job.apply_type ?? "unknown"}, ${job.title},
+      ${job.company}, ${job.company_url ?? null}, ${job.company_logo ?? null}, ${job.location ?? null},
+      ${job.employment_type ?? null}, ${job.seniority ?? null}, ${job.industries ?? null}, ${job.job_function ?? null},
+      ${job.description_html ?? null}, ${job.description_text ?? null}, ${job.posted_at ?? null}, ${job.applicants ?? null},
+      ${job.salary ?? null}, ${job.search_query ?? null}, ${job.filter_reason ?? null},
+      ${job.stage ?? (job.filter_reason ? "skipped" : "new")}
     )
-    .run(...values);
-  if (res.changes === 0) return null;
-  const id = Number(res.lastInsertRowid);
-  addEvent(id, "system", job.filter_reason ? `Auto-skipped: ${job.filter_reason}` : `Found via ${job.source}`);
-  return id;
+    on conflict (owner_id, source, external_id) do nothing
+    returning id
+  `;
+  if (!inserted) return null;
+  await addEvent(inserted.id, "system", job.filter_reason ? `Auto-skipped: ${job.filter_reason}` : `Found via ${job.source}`);
+  return inserted.id;
 }
 
-export function jobExists(source: string, externalId: string): boolean {
-  return !!getDb().prepare("SELECT 1 FROM jobs WHERE source = ? AND external_id = ?").get(source, externalId);
+export async function jobExists(source: string, externalId: string): Promise<boolean> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()`select 1 from jobs where owner_id = ${ownerId} and source = ${source} and external_id = ${externalId}`;
+  return !!row;
 }
 
-/** Same company + title already tracked (LinkedIn reposts the same role under new ids). */
-export function findDuplicate(company: string, title: string): JobRow | undefined {
-  return getDb()
-    .prepare("SELECT * FROM jobs WHERE lower(company) = lower(?) AND lower(title) = lower(?) LIMIT 1")
-    .get(company, title) as JobRow | undefined;
+export async function findDuplicate(company: string, title: string): Promise<JobRow | undefined> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<JobRow[]>`
+    select * from jobs where owner_id = ${ownerId} and lower(company) = lower(${company}) and lower(title) = lower(${title}) limit 1
+  `;
+  return row;
 }
 
-export function getJob(id: number): JobRow | undefined {
-  return getDb().prepare("SELECT * FROM jobs WHERE id = ?").get(id) as JobRow | undefined;
+export async function getJob(id: number): Promise<JobRow | undefined> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<JobRow[]>`select * from jobs where owner_id = ${ownerId} and id = ${id}`;
+  return row;
 }
 
 export interface JobFilter {
@@ -109,269 +92,284 @@ export interface JobFilter {
   limit?: number;
 }
 
-export function listJobs(f: JobFilter = {}): JobRow[] {
-  const where: string[] = [];
-  const params: unknown[] = [];
-  if (f.stages?.length) {
-    where.push(`stage IN (${f.stages.map(() => "?").join(",")})`);
-    params.push(...f.stages);
-  }
-  if (f.minScore != null) {
-    where.push("score >= ?");
-    params.push(f.minScore);
-  }
-  if (f.unscoredOnly) where.push("score IS NULL");
+export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
+  const ownerId = await currentOwnerId();
+  const sql = getDb();
+  const conditions = [sql`owner_id = ${ownerId}`];
+  if (f.stages?.length) conditions.push(sql`stage in ${sql(f.stages)}`);
+  if (f.minScore != null) conditions.push(sql`score >= ${f.minScore}`);
+  if (f.unscoredOnly) conditions.push(sql`score is null`);
   if (f.q) {
-    where.push("(title LIKE ? OR company LIKE ? OR location LIKE ?)");
-    params.push(`%${f.q}%`, `%${f.q}%`, `%${f.q}%`);
+    const q = `%${f.q}%`;
+    conditions.push(sql`(title ilike ${q} or company ilike ${q} or location ilike ${q})`);
   }
-  const order =
-    f.sort === "recent"
-      ? "scraped_at DESC"
-      : f.sort === "posted"
-        ? "posted_at DESC NULLS LAST"
-        : "score DESC NULLS LAST, scraped_at DESC";
-  const sql = `SELECT * FROM jobs ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY starred DESC, ${order} LIMIT ?`;
-  params.push(f.limit ?? 300);
-  return getDb().prepare(sql).all(...params) as JobRow[];
+  const where = conditions.reduce((all, condition) => sql`${all} and ${condition}`);
+  const order = f.sort === "recent"
+    ? sql`scraped_at desc`
+    : f.sort === "posted"
+      ? sql`posted_at desc nulls last`
+      : sql`score desc nulls last, scraped_at desc`;
+  return sql<JobRow[]>`select * from jobs where ${where} order by starred desc, ${order} limit ${f.limit ?? 300}`;
 }
 
-export function updateJob(id: number, patch: Partial<Omit<JobRow, "id">>) {
-  const keys = Object.keys(patch);
+export async function updateJob(id: number, patch: Partial<Omit<JobRow, "id">>): Promise<void> {
+  const ownerId = await currentOwnerId();
+  const keys = Object.keys(patch).filter((key) => key !== "owner_id") as (keyof typeof patch)[];
   if (!keys.length) return;
-  getDb()
-    .prepare(`UPDATE jobs SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`)
-    .run(...keys.map((k) => (patch as Record<string, unknown>)[k] ?? null), id);
+  const sql = getDb();
+  await sql`update jobs set ${sql(patch, ...keys)} where owner_id = ${ownerId} and id = ${id}`;
 }
 
-export function setStage(id: number, stage: Stage, message?: string) {
+export async function setStage(id: number, stage: Stage, message?: string): Promise<JobRow | undefined> {
   if (!STAGES.includes(stage)) throw new Error(`Unknown stage ${stage}`);
-  const job = getJob(id);
-  if (!job || job.stage === stage) return job;
-  const patch: Partial<JobRow> = { stage, stage_updated_at: new Date().toISOString() };
-  if (stage === "applied" && !job.applied_at) patch.applied_at = new Date().toISOString();
-  updateJob(id, patch);
-  getDb()
-    .prepare("INSERT INTO events (job_id, type, from_stage, to_stage, message) VALUES (?, 'stage', ?, ?, ?)")
-    .run(id, job.stage, stage, message ?? null);
-  return getJob(id);
+  const ownerId = await currentOwnerId();
+  const sql = getDb();
+  return sql.begin(async (tx) => {
+    const [job] = await tx<JobRow[]>`select * from jobs where owner_id = ${ownerId} and id = ${id} for update`;
+    if (!job || job.stage === stage) return job;
+    const appliedAt = stage === "applied" && !job.applied_at ? new Date().toISOString() : job.applied_at;
+    await tx`
+      update jobs set stage = ${stage}, stage_updated_at = now(), applied_at = ${appliedAt}
+      where owner_id = ${ownerId} and id = ${id}
+    `;
+    await tx`
+      insert into events (owner_id, job_id, type, from_stage, to_stage, message)
+      values (${ownerId}, ${id}, 'stage', ${job.stage}, ${stage}, ${message ?? null})
+    `;
+    const [updated] = await tx<JobRow[]>`select * from jobs where owner_id = ${ownerId} and id = ${id}`;
+    return updated;
+  });
 }
 
-export function saveMatch(id: number, match: Match) {
-  updateJob(id, { score: match.score, match_json: JSON.stringify(match), scored_at: new Date().toISOString() });
+export async function saveMatch(id: number, match: Match): Promise<void> {
+  await updateJob(id, { score: match.score, match_json: JSON.stringify(match), scored_at: new Date().toISOString() });
 }
 
 export function getMatch(job: Pick<JobRow, "match_json">): Match | null {
   return (safeJson(job.match_json) as Match | null) ?? null;
 }
 
-export function deleteJob(id: number) {
-  getDb().prepare("DELETE FROM jobs WHERE id = ?").run(id);
+export async function deleteJob(id: number): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`delete from jobs where owner_id = ${ownerId} and id = ${id}`;
 }
 
-// ---------------------------------------------------------------------------
-// Documents (tailored CV, cover letter, messages)
-// ---------------------------------------------------------------------------
-
-export function latestDocument(jobId: number, kind: DocumentRow["kind"]): DocumentRow | undefined {
-  return getDb()
-    .prepare("SELECT * FROM documents WHERE job_id = ? AND kind = ? ORDER BY id DESC LIMIT 1")
-    .get(jobId, kind) as DocumentRow | undefined;
+export async function latestDocument(jobId: number, kind: DocumentRow["kind"]): Promise<DocumentRow | undefined> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<DocumentRow[]>`
+    select * from documents where owner_id = ${ownerId} and job_id = ${jobId} and kind = ${kind} order by id desc limit 1
+  `;
+  return row;
 }
 
-export function listDocuments(jobId: number): DocumentRow[] {
-  return getDb().prepare("SELECT * FROM documents WHERE job_id = ? ORDER BY id DESC").all(jobId) as DocumentRow[];
+export async function listDocuments(jobId: number): Promise<DocumentRow[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<DocumentRow[]>`select * from documents where owner_id = ${ownerId} and job_id = ${jobId} order by id desc`;
 }
 
-export function addDocument(doc: {
+export async function addDocument(doc: {
   job_id: number;
   kind: DocumentRow["kind"];
   title?: string | null;
   content: string;
   changes_json?: string | null;
   pdf_path?: string | null;
-}): number {
-  const res = getDb()
-    .prepare("INSERT INTO documents (job_id, kind, title, content, changes_json, pdf_path) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(doc.job_id, doc.kind, doc.title ?? null, doc.content, doc.changes_json ?? null, doc.pdf_path ?? null);
-  return Number(res.lastInsertRowid);
+}): Promise<number> {
+  const owner_id = await currentOwnerId();
+  const sql = getDb();
+  const [inserted] = await sql<{ id: number }[]>`
+    insert into documents (owner_id, job_id, kind, title, content, changes_json, pdf_path)
+    values (${owner_id}, ${doc.job_id}, ${doc.kind}, ${doc.title ?? null}, ${doc.content}, ${doc.changes_json ?? null}, ${doc.pdf_path ?? null})
+    returning id
+  `;
+  return inserted.id;
 }
 
-export function updateDocument(id: number, patch: { content?: string; pdf_path?: string | null }) {
-  const doc = getDb().prepare("SELECT * FROM documents WHERE id = ?").get(id) as DocumentRow | undefined;
-  if (!doc) return;
-  getDb()
-    .prepare("UPDATE documents SET content = ?, pdf_path = ?, updated_at = datetime('now') WHERE id = ?")
-    .run(patch.content ?? doc.content, patch.pdf_path === undefined ? doc.pdf_path : patch.pdf_path, id);
+export async function updateDocument(
+  id: number,
+  patch: { content?: string; pdf_path?: string | null; changes_json?: string | null },
+): Promise<void> {
+  const ownerId = await currentOwnerId();
+  const keys = Object.keys(patch) as (keyof typeof patch)[];
+  if (!keys.length) return;
+  const sql = getDb();
+  await sql`update documents set ${sql(patch, ...keys)}, updated_at = now() where owner_id = ${ownerId} and id = ${id}`;
 }
 
-export function getDocument(id: number): DocumentRow | undefined {
-  return getDb().prepare("SELECT * FROM documents WHERE id = ?").get(id) as DocumentRow | undefined;
+export async function getDocument(id: number): Promise<DocumentRow | undefined> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<DocumentRow[]>`select * from documents where owner_id = ${ownerId} and id = ${id}`;
+  return row;
 }
 
-// ---------------------------------------------------------------------------
-// Events (timeline)
-// ---------------------------------------------------------------------------
-
-export function addEvent(jobId: number, type: EventRow["type"], message: string) {
-  getDb().prepare("INSERT INTO events (job_id, type, message) VALUES (?, ?, ?)").run(jobId, type, message);
+export async function findDocumentByPdfPath(pdfPath: string): Promise<DocumentRow | undefined> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<DocumentRow[]>`
+    select * from documents where owner_id = ${ownerId} and pdf_path = ${pdfPath} limit 1
+  `;
+  return row;
 }
 
-export function listEvents(jobId: number): EventRow[] {
-  return getDb().prepare("SELECT * FROM events WHERE job_id = ? ORDER BY at DESC, id DESC").all(jobId) as EventRow[];
+export async function addEvent(jobId: number, type: EventRow["type"], message: string): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`insert into events (owner_id, job_id, type, message) values (${ownerId}, ${jobId}, ${type}, ${message})`;
 }
 
-// ---------------------------------------------------------------------------
-// Interview prep
-// ---------------------------------------------------------------------------
-
-export function latestPrep(jobId: number): PrepRow | undefined {
-  return getDb().prepare("SELECT * FROM prep WHERE job_id = ? ORDER BY id DESC LIMIT 1").get(jobId) as
-    | PrepRow
-    | undefined;
+export async function listEvents(jobId: number): Promise<EventRow[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<EventRow[]>`select * from events where owner_id = ${ownerId} and job_id = ${jobId} order by at desc, id desc`;
 }
 
-export function addPrep(jobId: number, stage: string, content: unknown): number {
-  const res = getDb()
-    .prepare("INSERT INTO prep (job_id, stage, content) VALUES (?, ?, ?)")
-    .run(jobId, stage, JSON.stringify(content));
-  return Number(res.lastInsertRowid);
+export async function latestPrep(jobId: number): Promise<PrepRow | undefined> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<PrepRow[]>`select * from prep where owner_id = ${ownerId} and job_id = ${jobId} order by id desc limit 1`;
+  return row;
 }
 
-export function setPrepChecklist(prepId: number, done: number[]) {
-  getDb().prepare("UPDATE prep SET checklist_done = ? WHERE id = ?").run(JSON.stringify(done), prepId);
+export async function addPrep(jobId: number, stage: string, content: unknown): Promise<number> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<{ id: number }[]>`
+    insert into prep (owner_id, job_id, stage, content) values (${ownerId}, ${jobId}, ${stage}, ${JSON.stringify(content)}) returning id
+  `;
+  return row.id;
 }
 
-// ---------------------------------------------------------------------------
-// Task queue (web enqueues, worker executes)
-// ---------------------------------------------------------------------------
-
-export function enqueueTask(type: TaskType, payload: Record<string, unknown> = {}): number {
-  // Avoid stacking identical work (e.g. double-clicking "Tailor").
-  const dup = getDb()
-    .prepare("SELECT id FROM tasks WHERE type = ? AND payload = ? AND status IN ('queued','running') LIMIT 1")
-    .get(type, JSON.stringify(payload)) as { id: number } | undefined;
-  if (dup) return dup.id;
-  const res = getDb()
-    .prepare("INSERT INTO tasks (type, payload) VALUES (?, ?)")
-    .run(type, JSON.stringify(payload));
-  return Number(res.lastInsertRowid);
+export async function setPrepChecklist(prepId: number, done: number[]): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`update prep set checklist_done = ${JSON.stringify(done)} where owner_id = ${ownerId} and id = ${prepId}`;
 }
 
-/** Atomically claim the oldest queued task, skipping types the worker is already busy with. */
-export function claimTask(excludeTypes: TaskType[] = []): TaskRow | undefined {
-  const db = getDb();
-  return db.transaction(() => {
-    const row = db
-      .prepare(
-        `SELECT * FROM tasks WHERE status = 'queued' ${
-          excludeTypes.length ? `AND type NOT IN (${excludeTypes.map(() => "?").join(",")})` : ""
-        } ORDER BY id LIMIT 1`,
-      )
-      .get(...excludeTypes) as TaskRow | undefined;
+export async function enqueueTask(type: TaskType, payload: Record<string, unknown> = {}): Promise<number> {
+  const ownerId = await currentOwnerId();
+  const encoded = JSON.stringify(payload);
+  const sql = getDb();
+  const [duplicate] = await sql<{ id: number }[]>`
+    select id from tasks where owner_id = ${ownerId} and type = ${type} and payload = ${encoded}
+    and status in ('queued', 'running') limit 1
+  `;
+  if (duplicate) return duplicate.id;
+  const [row] = await sql<{ id: number }[]>`
+    insert into tasks (owner_id, type, payload) values (${ownerId}, ${type}, ${encoded}) returning id
+  `;
+  return row.id;
+}
+
+/** Worker-only: atomically claims the oldest task across all owners. */
+export async function claimTask(excludeTypes: TaskType[] = []): Promise<TaskRow | undefined> {
+  const sql = getDb();
+  return sql.begin(async (tx) => {
+    const excluded = excludeTypes.length ? tx`and type not in ${tx(excludeTypes)}` : tx``;
+    const [row] = await tx<TaskRow[]>`
+      select * from tasks where status = 'queued' ${excluded} order by id for update skip locked limit 1
+    `;
     if (!row) return undefined;
-    db.prepare("UPDATE tasks SET status = 'running', started_at = datetime('now') WHERE id = ?").run(row.id);
-    return { ...row, status: "running" as const };
-  })();
+    const [claimed] = await tx<TaskRow[]>`
+      update tasks set status = 'running', started_at = now() where id = ${row.id} returning *
+    `;
+    return claimed;
+  });
 }
 
-export function setTaskProgress(id: number, progress: string) {
-  getDb().prepare("UPDATE tasks SET progress = ? WHERE id = ?").run(progress, id);
+export async function setTaskProgress(id: number, progress: string): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`update tasks set progress = ${progress} where owner_id = ${ownerId} and id = ${id}`;
 }
 
-export function finishTask(id: number, result: unknown) {
-  getDb()
-    .prepare("UPDATE tasks SET status = 'done', result = ?, finished_at = datetime('now') WHERE id = ?")
-    .run(result == null ? null : JSON.stringify(result), id);
+export async function finishTask(id: number, result: unknown): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`
+    update tasks set status = 'done', result = ${result == null ? null : JSON.stringify(result)}, finished_at = now()
+    where owner_id = ${ownerId} and id = ${id}
+  `;
 }
 
-export function failTask(id: number, error: string) {
-  getDb()
-    .prepare("UPDATE tasks SET status = 'failed', error = ?, finished_at = datetime('now') WHERE id = ?")
-    .run(error.slice(0, 4000), id);
+export async function failTask(id: number, error: string): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`
+    update tasks set status = 'failed', error = ${error.slice(0, 4000)}, finished_at = now()
+    where owner_id = ${ownerId} and id = ${id}
+  `;
 }
 
-export function cancelTask(id: number) {
-  getDb().prepare("UPDATE tasks SET status = 'cancelled', finished_at = datetime('now') WHERE id = ? AND status = 'queued'").run(id);
+export async function cancelTask(id: number): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`
+    update tasks set status = 'cancelled', finished_at = now()
+    where owner_id = ${ownerId} and id = ${id} and status = 'queued'
+  `;
 }
 
-/** Tasks left "running" by a crashed worker go back to the queue on startup. */
-export function requeueStaleTasks() {
-  getDb().prepare("UPDATE tasks SET status = 'queued', started_at = NULL WHERE status = 'running'").run();
+/** Worker-only recovery across all owners. */
+export async function requeueStaleTasks(): Promise<void> {
+  await getDb()`update tasks set status = 'queued', started_at = null where status = 'running'`;
 }
 
-export function listTasks(limit = 50): TaskRow[] {
-  return getDb().prepare("SELECT * FROM tasks ORDER BY id DESC LIMIT ?").all(limit) as TaskRow[];
+export async function listTasks(limit = 50): Promise<TaskRow[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<TaskRow[]>`select * from tasks where owner_id = ${ownerId} order by id desc limit ${limit}`;
 }
 
-export function activeTasksForJob(jobId: number): TaskRow[] {
-  return getDb()
-    .prepare(
-      "SELECT * FROM tasks WHERE status IN ('queued','running') AND json_extract(payload, '$.jobId') = ? ORDER BY id",
-    )
-    .all(jobId) as TaskRow[];
+export async function activeTasksForJob(jobId: number): Promise<TaskRow[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<TaskRow[]>`
+    select * from tasks where owner_id = ${ownerId} and status in ('queued', 'running')
+    and (payload::jsonb ->> 'jobId')::integer = ${jobId} order by id
+  `;
 }
 
-export function countActiveTasks(): number {
-  return (getDb().prepare("SELECT count(*) n FROM tasks WHERE status IN ('queued','running')").get() as { n: number }).n;
+export async function countActiveTasks(): Promise<number> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<{ n: string }[]>`select count(*) n from tasks where owner_id = ${ownerId} and status in ('queued', 'running')`;
+  return Number(row.n);
 }
 
-export function countAppliesToday(): number {
-  return (
-    getDb()
-      .prepare("SELECT count(*) n FROM tasks WHERE type = 'apply' AND date(created_at, 'localtime') = date('now', 'localtime')")
-      .get() as { n: number }
-  ).n;
+export async function countAppliesToday(): Promise<number> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<{ n: string }[]>`
+    select count(*) n from tasks where owner_id = ${ownerId} and type = 'apply'
+    and created_at >= date_trunc('day', now())
+  `;
+  return Number(row.n);
 }
 
-// ---------------------------------------------------------------------------
-// Answer bank (screening questions)
-// ---------------------------------------------------------------------------
-
-export function listAnswers(): AnswerRow[] {
-  return getDb().prepare("SELECT * FROM answers ORDER BY question").all() as AnswerRow[];
+export async function listAnswers(): Promise<AnswerRow[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<AnswerRow[]>`select * from answers where owner_id = ${ownerId} order by question`;
 }
 
-export function upsertAnswer(a: { id?: number; question: string; answer: string; tags?: string }) {
+export async function upsertAnswer(a: { id?: number; question: string; answer: string; tags?: string }): Promise<void> {
+  const ownerId = await currentOwnerId();
   if (a.id) {
-    getDb()
-      .prepare("UPDATE answers SET question = ?, answer = ?, tags = ?, updated_at = datetime('now') WHERE id = ?")
-      .run(a.question, a.answer, a.tags ?? null, a.id);
+    await getDb()`
+      update answers set question = ${a.question}, answer = ${a.answer}, tags = ${a.tags ?? null}, updated_at = now()
+      where owner_id = ${ownerId} and id = ${a.id}
+    `;
   } else {
-    getDb().prepare("INSERT INTO answers (question, answer, tags) VALUES (?, ?, ?)").run(a.question, a.answer, a.tags ?? null);
+    await getDb()`
+      insert into answers (owner_id, question, answer, tags) values (${ownerId}, ${a.question}, ${a.answer}, ${a.tags ?? null})
+    `;
   }
 }
 
-export function deleteAnswer(id: number) {
-  getDb().prepare("DELETE FROM answers WHERE id = ?").run(id);
+export async function deleteAnswer(id: number): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`delete from answers where owner_id = ${ownerId} and id = ${id}`;
 }
 
-// ---------------------------------------------------------------------------
-// Stats for the dashboard
-// ---------------------------------------------------------------------------
-
-export function stageCounts(): Record<Stage, number> {
-  const rows = getDb().prepare("SELECT stage, count(*) n FROM jobs GROUP BY stage").all() as {
-    stage: Stage;
-    n: number;
-  }[];
-  const out = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<Stage, number>;
-  for (const r of rows) out[r.stage] = r.n;
+export async function stageCounts(): Promise<Record<Stage, number>> {
+  const ownerId = await currentOwnerId();
+  const rows = await getDb()<{ stage: Stage; n: string }[]>`select stage, count(*) n from jobs where owner_id = ${ownerId} group by stage`;
+  const out = Object.fromEntries(STAGES.map((stage) => [stage, 0])) as Record<Stage, number>;
+  for (const row of rows) out[row.stage] = Number(row.n);
   return out;
 }
 
-/** Applications that reached each stage at least once (from the event log), for the funnel. */
-export function funnel() {
-  const reached = (stages: string[]) =>
-    (
-      getDb()
-        .prepare(
-          `SELECT count(DISTINCT job_id) n FROM events WHERE type = 'stage' AND to_stage IN (${stages
-            .map(() => "?")
-            .join(",")})`,
-        )
-        .get(...stages) as { n: number }
-    ).n;
+export async function funnel() {
+  const ownerId = await currentOwnerId();
+  const rows = await getDb()<{ to_stage: string; job_id: number }[]>`
+    select distinct to_stage, job_id from events where owner_id = ${ownerId} and type = 'stage'
+  `;
+  const reached = (stages: string[]) => new Set(rows.filter((row) => stages.includes(row.to_stage)).map((row) => row.job_id)).size;
   return {
     applied: reached(["applied"]),
     responded: reached(["screening", "assessment", "interview_hr", "interview_user", "interview_final", "offer", "rejected"]),
@@ -380,40 +378,98 @@ export function funnel() {
   };
 }
 
-export function followUpsDue(days: number): JobRow[] {
-  return getDb()
-    .prepare(
-      `SELECT * FROM jobs WHERE stage IN (${ACTIVE_STAGES.map(() => "?").join(",")})
-       AND (
-         (next_action_at IS NOT NULL AND next_action_at <= datetime('now', '+1 day'))
-         OR (next_action_at IS NULL AND stage = 'applied' AND stage_updated_at <= datetime('now', ?))
-       )
-       ORDER BY coalesce(next_action_at, stage_updated_at)`,
-    )
-    .all(...ACTIVE_STAGES, `-${days} days`) as JobRow[];
+export async function followUpsDue(days: number): Promise<JobRow[]> {
+  const ownerId = await currentOwnerId();
+  const sql = getDb();
+  return sql<JobRow[]>`
+    select * from jobs where owner_id = ${ownerId} and stage in ${sql(ACTIVE_STAGES)} and (
+      (next_action_at is not null and next_action_at <= now() + interval '1 day')
+      or (next_action_at is null and stage = 'applied' and stage_updated_at <= now() - (${days} * interval '1 day'))
+    ) order by coalesce(next_action_at, stage_updated_at)
+  `;
 }
 
-export function upcomingInterviews(): JobRow[] {
-  return getDb()
-    .prepare("SELECT * FROM jobs WHERE interview_at IS NOT NULL AND interview_at >= datetime('now', '-1 day') ORDER BY interview_at LIMIT 10")
-    .all() as JobRow[];
+export async function upcomingInterviews(): Promise<JobRow[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<JobRow[]>`
+    select * from jobs where owner_id = ${ownerId} and interview_at is not null
+    and interview_at >= now() - interval '1 day' order by interview_at limit 10
+  `;
 }
 
-/** Most-requested skills you don't have, across scored jobs worth caring about. */
-export function skillGaps(minScore = 40, limit = 15): { skill: string; count: number }[] {
-  const rows = getDb()
-    .prepare("SELECT match_json FROM jobs WHERE match_json IS NOT NULL AND score >= ?")
-    .all(minScore) as { match_json: string }[];
+export async function skillGaps(minScore = 40, limit = 15): Promise<{ skill: string; count: number }[]> {
+  const ownerId = await currentOwnerId();
+  const rows = await getDb()<{ match_json: string }[]>`
+    select match_json from jobs where owner_id = ${ownerId} and match_json is not null and score >= ${minScore}
+  `;
   const counts = new Map<string, { skill: string; count: number }>();
-  for (const r of rows) {
-    const m = safeJson(r.match_json) as Match | null;
-    for (const s of m?.missingSkills ?? []) {
-      const key = s.trim().toLowerCase();
+  for (const row of rows) {
+    const match = safeJson(row.match_json) as Match | null;
+    for (const skill of match?.missingSkills ?? []) {
+      const key = skill.trim().toLowerCase();
       if (!key) continue;
-      const cur = counts.get(key) ?? { skill: s.trim(), count: 0 };
-      cur.count++;
-      counts.set(key, cur);
+      const current = counts.get(key) ?? { skill: skill.trim(), count: 0 };
+      current.count++;
+      counts.set(key, current);
     }
   }
   return [...counts.values()].sort((a, b) => b.count - a.count).slice(0, limit);
+}
+
+export interface QueryStat {
+  query: string;
+  jobs: number;
+  skipped: number;
+  scored: number;
+  avgScore: number | null;
+  maxScore: number | null;
+  good: number;
+}
+
+export async function queryStats(shortlistMinScore: number): Promise<QueryStat[]> {
+  const ownerId = await currentOwnerId();
+  const rows = await getDb()<Array<Record<string, string | number | null>>>`
+    select search_query query, count(*) jobs,
+      count(*) filter (where stage = 'skipped') skipped,
+      count(score) scored, round(avg(score)) "avgScore", max(score) "maxScore",
+      count(*) filter (where score >= ${shortlistMinScore}) good
+    from jobs where owner_id = ${ownerId} and search_query is not null group by search_query
+  `;
+  return rows.map((row) => ({
+    query: String(row.query), jobs: Number(row.jobs), skipped: Number(row.skipped), scored: Number(row.scored),
+    avgScore: row.avgScore == null ? null : Number(row.avgScore), maxScore: row.maxScore == null ? null : Number(row.maxScore),
+    good: Number(row.good),
+  }));
+}
+
+export interface SourceStat {
+  source: string;
+  jobs: number;
+  skipped: number;
+  scored: number;
+  avgScore: number | null;
+  maxScore: number | null;
+  good: number;
+  lastSeen: string | null;
+}
+
+export async function sourceStats(shortlistMinScore: number): Promise<SourceStat[]> {
+  const ownerId = await currentOwnerId();
+  const rows = await getDb()<Array<Record<string, string | number | null>>>`
+    select source, count(*) jobs,
+      count(*) filter (where stage = 'skipped') skipped,
+      count(score) scored, round(avg(score)) "avgScore", max(score) "maxScore",
+      count(*) filter (where score >= ${shortlistMinScore}) good, max(scraped_at) "lastSeen"
+    from jobs where owner_id = ${ownerId} group by source order by jobs desc
+  `;
+  return rows.map((row) => ({
+    source: String(row.source), jobs: Number(row.jobs), skipped: Number(row.skipped), scored: Number(row.scored),
+    avgScore: row.avgScore == null ? null : Number(row.avgScore), maxScore: row.maxScore == null ? null : Number(row.maxScore),
+    good: Number(row.good), lastSeen: row.lastSeen == null ? null : String(row.lastSeen),
+  }));
+}
+
+/** Worker-only settings scan used to maintain one cron per signed-up owner. */
+export async function listAutomationSettings(): Promise<{ owner_id: string; value: string }[]> {
+  return getDb()<{ owner_id: string; value: string }[]>`select owner_id, value from settings where key = 'automation'`;
 }

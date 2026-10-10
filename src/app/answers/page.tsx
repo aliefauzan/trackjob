@@ -1,5 +1,7 @@
 import { Trash2 } from "lucide-react";
-import { removeAnswer, saveAnswer } from "@/app/actions";
+import Link from "next/link";
+import { fillAnswersFromProfile, removeAnswer, saveAnswer } from "@/app/actions";
+import { answerSeeds } from "@/lib/answer-seeds";
 import { ActionButton } from "@/components/client";
 import { Card, PageHeader } from "@/components/ui";
 import * as repo from "@/lib/repo";
@@ -15,12 +17,13 @@ const STARTERS = [
   "What is your English proficiency level?",
 ];
 
-export default function AnswersPage() {
-  const answers = repo.listAnswers();
+export default async function AnswersPage() {
+  const [answers, seeds] = await Promise.all([repo.listAnswers(), answerSeeds()]);
   const unanswered = answers.filter((a) => !a.answer.trim());
   const answered = answers.filter((a) => a.answer.trim());
   const existing = new Set(answers.map((a) => a.question.toLowerCase()));
-  const starters = STARTERS.filter((s) => !existing.has(s.toLowerCase()));
+  const seeded = new Set(seeds.map((s) => s.question.toLowerCase()));
+  const starters = STARTERS.filter((s) => !existing.has(s.toLowerCase()) && !seeded.has(s.toLowerCase()));
 
   return (
     <>
@@ -49,6 +52,23 @@ export default function AnswersPage() {
           </Card>
         </div>
         <div className="space-y-6">
+          {seeds.length > 0 && (
+            <Card title={`From your profile (${seeds.length})`}>
+              <p className="mb-3 text-xs text-zinc-500">
+                Taken from <Link href="/profile#applicant" className="underline">Applicant details</Link>. One click saves them all.
+              </p>
+              <ul className="mb-3 space-y-1.5 text-sm">
+                {seeds.map((s) => (
+                  <li key={s.question}>
+                    <span className="text-zinc-500">{s.question}</span> <span className="font-medium">{s.answer}</span>
+                  </li>
+                ))}
+              </ul>
+              <ActionButton action={fillAnswersFromProfile} className="btn btn-primary btn-sm">
+                Save {seeds.length} answers
+              </ActionButton>
+            </Card>
+          )}
           <Card title="Add an answer">
             <AnswerForm question="" answer="" tags="" />
           </Card>

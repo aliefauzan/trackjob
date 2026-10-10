@@ -5,9 +5,10 @@ import { CompanyLogo, Empty, fmtDateTime, PageHeader, StageBadge } from "@/compo
 import * as repo from "@/lib/repo";
 import { INTERVIEW_STAGES } from "@/lib/types";
 
-export default function PrepIndex() {
-  const jobs = repo.listJobs({ stages: [...INTERVIEW_STAGES, "offer"], sort: "recent" });
+export default async function PrepIndex() {
+  const jobs = await repo.listJobs({ stages: [...INTERVIEW_STAGES, "offer"], sort: "recent" });
   jobs.sort((a, b) => (a.interview_at ?? "9999").localeCompare(b.interview_at ?? "9999"));
+  const items = await Promise.all(jobs.map(async (job) => ({ job, prep: await repo.latestPrep(job.id) })));
   return (
     <>
       <PageHeader title="Interview Prep" subtitle="Everything for the applications that reached a conversation. Prep packs include live company research." />
@@ -15,8 +16,7 @@ export default function PrepIndex() {
         <Empty>No interviews yet. When you move a job to Screening or an Interview stage on the Tracker, it shows up here with a prep pack.</Empty>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {jobs.map((j) => {
-            const prep = repo.latestPrep(j.id);
+          {items.map(({ job: j, prep }) => {
             const done = prep ? (JSON.parse(prep.checklist_done) as number[]).length : 0;
             const total = prep ? (JSON.parse(prep.content).checklist?.length ?? 0) : 0;
             return (

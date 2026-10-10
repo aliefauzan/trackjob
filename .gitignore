@@ -43,3 +43,6 @@ next-env.d.ts
 
 # trackjob local data (db, generated CVs, browser login profile)
 /data
+
+# Supabase CLI local state
+/supabase/.temp/

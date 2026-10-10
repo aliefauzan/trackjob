@@ -1,10 +1,16 @@
 import { Cron } from "croner";
+import nextEnv from "@next/env";
+import { runAsOwner } from "../lib/auth";
+import { automationConfigSchema } from "../lib/config";
 import { closePdfBrowser } from "../lib/cv/pdf";
+import { closeDb } from "../lib/db";
 import * as pipeline from "../lib/pipeline";
 import * as repo from "../lib/repo";
-import { getConfig } from "../lib/settings";
+import { safeJson } from "../lib/settings";
 import type { TaskRow, TaskType } from "../lib/types";
 import type { MessageKind } from "../lib/llm/prompts";
+
+nextEnv.loadEnvConfig(process.cwd());
 
 /**
  * Background worker: executes tasks the dashboard enqueues (scrape, score,
@@ -22,7 +28,7 @@ const log = (...a: unknown[]) => console.log(new Date().toLocaleTimeString(), ..
 async function execute(task: TaskRow) {
   const p = JSON.parse(task.payload || "{}");
   const progress = (msg: string) => {
-    repo.setTaskProgress(task.id, msg);
+    void repo.setTaskProgress(task.id, msg).catch((error) => log(`#${task.id} progress update failed: ${(error as Error).message}`));
     log(`#${task.id} ${task.type}: ${msg}`);
   };
   switch (task.type) {
@@ -49,7 +55,12 @@ async function execute(task: TaskRow) {
   }
 }
 
-function tick() {
+let ticking = false;
+
+async function tick() {
+  if (ticking) return;
+  ticking = true;
+  try {
   while (running.size < MAX_PARALLEL) {
     const busyExclusive = [...running.values()].filter((t) => EXCLUSIVE.includes(t));
     // pipeline covers scrape+score, so block those together
@@ -57,61 +68,75 @@ function tick() {
     if (busyExclusive.some((t) => ["pipeline", "scrape", "score"].includes(t))) {
       ["pipeline", "scrape", "score"].forEach((t) => exclude.add(t as TaskType));
     }
-    const task = repo.claimTask([...exclude]);
+    const task = await repo.claimTask([...exclude]);
     if (!task) return;
     running.set(task.id, task.type);
     log(`▶ #${task.id} ${task.type}`);
-    execute(task)
-      .then((result) => {
-        repo.finishTask(task.id, result ?? null);
+    void runAsOwner(task.owner_id, async () => {
+      try {
+        const result = await execute(task);
+        await repo.finishTask(task.id, result ?? null);
         log(`✔ #${task.id} ${task.type}`, result ? JSON.stringify(result).slice(0, 200) : "");
-      })
-      .catch((e: Error) => {
-        repo.failTask(task.id, e.message ?? String(e));
+      } catch (error) {
+        const e = error as Error;
+        await repo.failTask(task.id, e.message ?? String(e));
         log(`✖ #${task.id} ${task.type}: ${e.message}`);
-      })
-      .finally(() => running.delete(task.id));
+      } finally {
+        running.delete(task.id);
+      }
+    });
+  }
+  } finally {
+    ticking = false;
   }
 }
 
 // --- Scheduler -------------------------------------------------------------
 
-let cron: Cron | null = null;
-let cronKey = "";
+const schedules = new Map<string, { expression: string; cron: Cron }>();
 
-function syncSchedule() {
-  const auto = getConfig("automation");
-  const key = auto.enabled ? auto.cron : "";
-  if (key === cronKey) return;
-  cron?.stop();
-  cron = null;
-  cronKey = key;
-  if (!key) {
-    log("Scheduler off (enable it in Settings → Automation)");
-    return;
+async function syncSchedules() {
+  const rows = await repo.listAutomationSettings();
+  const activeOwners = new Set<string>();
+  for (const row of rows) {
+    const parsed = automationConfigSchema.safeParse(safeJson(row.value));
+    if (!parsed.success || !parsed.data.enabled) continue;
+    const expression = parsed.data.cron;
+    activeOwners.add(row.owner_id);
+    if (schedules.get(row.owner_id)?.expression === expression) continue;
+    schedules.get(row.owner_id)?.cron.stop();
+    try {
+      const cron = new Cron(expression, () => {
+        log(`Scheduled pipeline run for ${row.owner_id.slice(0, 8)}`);
+        void runAsOwner(row.owner_id, () => repo.enqueueTask("pipeline", { scheduled: true }))
+          .catch((error) => log(`Scheduled enqueue failed: ${(error as Error).message}`));
+      });
+      schedules.set(row.owner_id, { expression, cron });
+      log(`Scheduler on for ${row.owner_id.slice(0, 8)}: "${expression}" — next ${cron.nextRun()?.toLocaleString()}`);
+    } catch (error) {
+      log(`Invalid cron "${expression}": ${(error as Error).message}`);
+    }
   }
-  try {
-    cron = new Cron(key, () => {
-      log("⏰ Scheduled pipeline run");
-      repo.enqueueTask("pipeline", { scheduled: true });
-    });
-    log(`Scheduler on: "${key}" — next run ${cron.nextRun()?.toLocaleString()}`);
-  } catch (e) {
-    log(`Invalid cron "${key}": ${(e as Error).message}`);
+  for (const [ownerId, schedule] of schedules) {
+    if (!activeOwners.has(ownerId)) {
+      schedule.cron.stop();
+      schedules.delete(ownerId);
+    }
   }
 }
 
 // --- Main ------------------------------------------------------------------
 
-repo.requeueStaleTasks();
-syncSchedule();
-log("TrackJob worker ready");
-setInterval(tick, 1500);
-setInterval(syncSchedule, 30_000);
+await repo.requeueStaleTasks();
+await syncSchedules();
+log("TrackJob Supabase worker ready");
+setInterval(() => void tick().catch((error) => log(`Worker tick failed: ${(error as Error).message}`)), 1500);
+setInterval(() => void syncSchedules().catch((error) => log(`Scheduler sync failed: ${(error as Error).message}`)), 30_000);
 
 const shutdown = async () => {
-  cron?.stop();
+  for (const schedule of schedules.values()) schedule.cron.stop();
   await closePdfBrowser();
+  await closeDb();
   process.exit(0);
 };
 process.on("SIGINT", shutdown);

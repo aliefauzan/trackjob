@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { addManualJob } from "@/app/actions";
 import { Card, PageHeader } from "@/components/ui";
 import { STAGE_LABEL, STAGES } from "@/lib/types";
@@ -5,7 +7,11 @@ import { STAGE_LABEL, STAGES } from "@/lib/types";
 export default function NewJobPage() {
   return (
     <>
-      <PageHeader title="Add a job manually" subtitle="For roles found elsewhere (referrals, company sites, JobStreet…). Track and tailor them like any other." />
+      <PageHeader
+        title="Add a job manually"
+        subtitle="For roles found elsewhere (referrals, company sites, JobStreet…). Track and tailor them like any other."
+        actions={<Link href="/jobs" className="btn btn-ghost"><ArrowLeft className="size-3.5" /> Discover</Link>}
+      />
       <Card>
         <form action={addManualJob} className="grid max-w-2xl gap-4">
           <div className="grid gap-4 sm:grid-cols-2">

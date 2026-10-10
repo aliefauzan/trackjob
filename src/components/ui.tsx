@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { STAGE_LABEL, type Stage } from "@/lib/types";
 
@@ -6,7 +7,7 @@ export function Card({ title, action, children, className = "" }: { title?: Reac
   return (
     <section className={`card ${className}`}>
       {(title || action) && (
-        <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3">
+        <div className="flex min-h-13 items-center justify-between gap-3 border-b border-black/[0.055] px-5 py-3 sm:px-6">
           <h2 className="h-section">{title}</h2>
           {action}
         </div>
@@ -18,12 +19,12 @@ export function Card({ title, action, children, className = "" }: { title?: Reac
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-zinc-500">{subtitle}</p>}
+    <div className="page-header mb-7 flex flex-wrap items-end justify-between gap-5 lg:mb-8">
+      <div className="min-w-0">
+        <h1 className="text-[1.75rem] leading-[1.08] font-semibold tracking-[-0.035em] text-zinc-950 sm:text-[2rem]">{title}</h1>
+        {subtitle && <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-500">{subtitle}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">{actions}</div>}
     </div>
   );
 }
@@ -38,7 +39,7 @@ export function ScoreBadge({ score }: { score: number | null }) {
         : score >= 50
           ? "bg-amber-100 text-amber-800"
           : "bg-zinc-100 text-zinc-600";
-  return <span className={`badge tabular-nums ${tone}`}>{score}</span>;
+  return <span className={`badge min-w-8 justify-center py-1 font-semibold tabular-nums ${tone}`} title={`${score}/100 match score`}>{score}</span>;
 }
 
 const STAGE_TONE: Partial<Record<Stage, string>> = {
@@ -64,26 +65,30 @@ export function StageBadge({ stage }: { stage: Stage }) {
 
 export function Stat({ label, value, hint, href }: { label: string; value: ReactNode; hint?: ReactNode; href?: string }) {
   const body = (
-    <div className="card card-pad h-full transition hover:border-zinc-300">
-      <div className="text-xs font-medium tracking-wide text-zinc-500 uppercase">{label}</div>
-      <div className="mt-1.5 text-3xl font-semibold tabular-nums text-zinc-900">{value}</div>
-      {hint && <div className="mt-1 text-xs text-zinc-500">{hint}</div>}
-    </div>
+    <article className="card group h-full overflow-hidden p-4 transition duration-200 hover:-translate-y-0.5 hover:border-emerald-900/15 hover:shadow-[0_14px_38px_rgba(23,32,29,0.075)] sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="text-[11px] font-semibold tracking-[0.08em] text-zinc-500 uppercase">{label}</div>
+        {href && <ArrowUpRight className="size-3.5 text-zinc-300 transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-emerald-700" />}
+      </div>
+      <div className="mt-4 text-4xl leading-none font-semibold tracking-[-0.04em] tabular-nums text-zinc-950">{value}</div>
+      {hint && <div className="mt-2 text-xs leading-5 text-zinc-500">{hint}</div>}
+      <div className="mt-4 h-0.5 w-8 rounded-full bg-emerald-700/65 transition-all duration-300 group-hover:w-14" />
+    </article>
   );
   return href ? <Link href={href}>{body}</Link> : body;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-lg border border-dashed border-zinc-200 px-4 py-8 text-center text-sm text-zinc-500">{children}</div>;
+  return <div className="rounded-xl border border-dashed border-zinc-300/80 bg-zinc-50/60 px-5 py-10 text-center text-sm leading-6 text-zinc-500">{children}</div>;
 }
 
 export function CompanyLogo({ src, name, size = 36 }: { src: string | null; name: string; size?: number }) {
   if (src) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" width={size} height={size} className="shrink-0 rounded-md border border-zinc-100 bg-white object-contain" style={{ width: size, height: size }} />;
+    return <img src={src} alt={`${name} logo`} width={size} height={size} className="shrink-0 rounded-xl border border-black/[0.055] bg-white object-contain shadow-xs" style={{ width: size, height: size }} />;
   }
   return (
-    <div className="flex shrink-0 items-center justify-center rounded-md bg-zinc-100 text-xs font-semibold text-zinc-500" style={{ width: size, height: size }}>
+    <div className="flex shrink-0 items-center justify-center rounded-xl border border-black/[0.04] bg-gradient-to-br from-zinc-50 to-zinc-100 text-xs font-semibold text-zinc-500" style={{ width: size, height: size }} aria-label={`${name} initials`}>
       {name.slice(0, 2).toUpperCase()}
     </div>
   );

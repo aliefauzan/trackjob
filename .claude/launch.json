@@ -17,6 +17,20 @@
         "online"
       ],
       "port": 3210
+    },
+    {
+      "name": "trackjob-web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "exec",
+        "next",
+        "dev",
+        "-H",
+        "127.0.0.1",
+        "-p",
+        "3311"
+      ],
+      "port": 3311
     }
   ]
 }

@@ -2,36 +2,164 @@
 
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
-import { saveConfig } from "@/app/actions";
-import type { AutomationConfig, ConfigKey, LlmConfig, SearchConfig } from "@/lib/config";
+import { lookupTelegramChatId, refilterExisting, saveConfig, saveLlmConfig, testLightweightAi, testTelegram, testWritingAi } from "@/app/actions";
+import {
+  BOARD_LABEL,
+  REMOTE_BOARDS,
+  SENIORITY_LABEL,
+  type AutomationConfig,
+  type ConfigKey,
+  type LlmConfig,
+  type NotifyConfig,
+  type SearchConfig,
+  type TailoringConfig,
+} from "@/lib/config";
+import type { QueryStat, SourceStat } from "@/lib/repo";
 
-type Props = { search: SearchConfig; automation: AutomationConfig; llm: LlmConfig };
+import { SECTIONS, type SectionKey } from "./sections";
+
+type SkillOptions = { requested: { name: string; count: number }[]; common: string[] };
+type Props = {
+  search: SearchConfig;
+  automation: AutomationConfig;
+  llm: LlmConfig;
+  llmApiKeyConfigured: boolean;
+  tailoring: TailoringConfig;
+  notify: NotifyConfig;
+  skillOptions: SkillOptions;
+  queryStats: QueryStat[];
+  sourceStats: SourceStat[];
+  initialSection?: SectionKey;
+};
+
+/** Same key the scraper writes to jobs.search_query. */
+const queryKey = (q: SearchConfig["queries"][number]) => `${q.keywords} @ ${q.location}${q.remoteOnly ? " (remote)" : ""}`;
 
 export function SettingsForm(props: Props) {
   const [search, setSearch] = useState(props.search);
   const [automation, setAutomation] = useState(props.automation);
   const [llm, setLlm] = useState(props.llm);
+  const [apiKey, setApiKey] = useState("");
+  const [apiKeyConfigured, setApiKeyConfigured] = useState(props.llmApiKeyConfigured);
+  const [removeApiKey, setRemoveApiKey] = useState(false);
+  const [tailoring, setTailoring] = useState(props.tailoring);
+  const [notify, setNotify] = useState(props.notify);
+  const stats = new Map(props.queryStats.map((q) => [q.query, q]));
+
+  const saveAi = async () => {
+    const result = await saveLlmConfig(llm, apiKey, removeApiKey);
+    if (result.ok) {
+      setApiKey("");
+      setApiKeyConfigured(result.apiKeyConfigured);
+      setRemoveApiKey(false);
+    }
+    return result;
+  };
+
+  const [active, setActive] = useState<SectionKey>(props.initialSection ?? "sources");
+  const pick = (k: SectionKey) => {
+    setActive(k);
+    try {
+      history.replaceState(null, "", `?section=${k}`);
+    } catch {}
+  };
 
   return (
-    <div className="space-y-6">
-      <Section title="Job search" subtitle="What to scrape from LinkedIn." configKey="search" value={search}>
+    <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-8">
+      <nav className="flex gap-1 overflow-x-auto rounded-xl bg-black/[0.025] p-1 lg:sticky lg:top-24 lg:w-52 lg:shrink-0 lg:flex-col lg:rounded-2xl lg:border lg:border-black/[0.055] lg:bg-white/55 lg:p-2 lg:shadow-[0_8px_28px_rgba(23,32,29,0.025)]">
+        {SECTIONS.map(({ key, label, hint }) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => pick(key)}
+            className={`shrink-0 rounded-xl px-3 py-2.5 text-left text-sm transition ${active === key ? "bg-white font-medium text-emerald-900 shadow-sm ring-1 ring-black/[0.055] lg:bg-emerald-50 lg:shadow-none lg:ring-0" : "text-zinc-600 hover:bg-white/70 hover:text-zinc-950"}`}
+          >
+            <span className="font-medium">{label}</span>
+            <span className={`hidden text-xs lg:block ${active === key ? "text-emerald-700/70" : "text-zinc-400"}`}>{hint}</span>
+          </button>
+        ))}
+      </nav>
+      <div className="min-w-0 flex-1 space-y-6">
+      {active === "sources" && (
+      <Section title="Job sources" subtitle="Where jobs come from and what to search for. Saved together with Filters." configKey="search" value={search}>
+        <SourceOverview stats={props.sourceStats} shortlistMinScore={automation.shortlistMinScore} />
         <div>
           <div className="label">Search queries</div>
           <div className="space-y-2">
             {search.queries.map((q, i) => (
-              <div key={i} className="flex items-center gap-2">
+              <div key={i}>
+              <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                 <input type="checkbox" checked={q.enabled} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)) })} />
                 <input className="input" placeholder="Keywords, e.g. Frontend Developer" value={q.keywords} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, keywords: e.target.value } : x)) })} />
                 <input className="input w-56" placeholder="Location" value={q.location} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, location: e.target.value } : x)) })} />
+                <label className="flex shrink-0 items-center gap-1 text-xs text-zinc-600" title="Only remote roles for this query">
+                  <input type="checkbox" checked={q.remoteOnly} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, remoteOnly: e.target.checked } : x)) })} />
+                  Remote only
+                </label>
                 <button className="btn btn-ghost btn-sm" onClick={() => setSearch({ ...search, queries: search.queries.filter((_, j) => j !== i) })}>
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
+              <QueryStatLine stat={stats.get(queryKey(q))} shortlistMinScore={automation.shortlistMinScore} />
+              </div>
             ))}
-            <button className="btn btn-sm" onClick={() => setSearch({ ...search, queries: [...search.queries, { keywords: "", location: "Indonesia", enabled: true }] })}>
+            <button className="btn btn-sm" onClick={() => setSearch({ ...search, queries: [...search.queries, { keywords: "", location: "Indonesia", enabled: true, remoteOnly: false }] })}>
               <Plus className="size-3" /> Add query
             </button>
           </div>
+        </div>
+        <p className="-mt-3 text-xs text-zinc-500">
+          Jobs abroad: set location to <code>Worldwide</code>, <code>Singapore</code>, <code>Australia</code>, … and tick Remote only for roles you can do from Indonesia.
+        </p>
+
+        <div className="rounded-lg border border-zinc-200 p-4">
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={search.remoteBoards.enabled}
+              onChange={(e) => setSearch({ ...search, remoteBoards: { ...search.remoteBoards, enabled: e.target.checked } })}
+            />
+            <span>
+              <span className="font-medium">International remote job boards</span>
+              <span className="block text-xs text-zinc-500">Public feeds, no login. Same title/company/description filters as above. You apply on the board&apos;s page.</span>
+            </span>
+          </label>
+          {search.remoteBoards.enabled && (
+            <div className="mt-4 space-y-4">
+              <Checks
+                label="Boards"
+                options={REMOTE_BOARDS.map((b) => [b, BOARD_LABEL[b]])}
+                value={search.remoteBoards.sources}
+                onChange={(v) => setSearch({ ...search, remoteBoards: { ...search.remoteBoards, sources: v as SearchConfig["remoteBoards"]["sources"] } })}
+              />
+              <ListInput
+                label="Keywords (empty = the keywords of your search queries)"
+                hint="e.g. Flutter, iOS, React, Full Stack"
+                value={search.remoteBoards.keywords}
+                onChange={(v) => setSearch({ ...search, remoteBoards: { ...search.remoteBoards, keywords: v } })}
+              />
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={search.remoteBoards.regionFilter}
+                  onChange={(e) => setSearch({ ...search, remoteBoards: { ...search.remoteBoards, regionFilter: e.target.checked } })}
+                />
+                <span>
+                  Skip roles restricted to other regions (e.g. &quot;USA only&quot;)
+                  <span className="block text-xs text-zinc-500">Kept when the stated location mentions one of the regions below, or states none.</span>
+                </span>
+              </label>
+              {search.remoteBoards.regionFilter && (
+                <ListInput
+                  label="Regions you can work from"
+                  value={search.remoteBoards.regionKeywords}
+                  onChange={(v) => setSearch({ ...search, remoteBoards: { ...search.remoteBoards, regionKeywords: v } })}
+                />
+              )}
+            </div>
+          )}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
@@ -72,15 +200,40 @@ export function SettingsForm(props: Props) {
           onChange={(v) => setSearch({ ...search, jobTypes: v as SearchConfig["jobTypes"] })}
         />
 
+      </Section>
+      )}
+
+      {active === "filters" && (
+      <Section title="Filters" subtitle="Rules that drop a job before the AI model scores it. Saves quota and keeps Discover realistic." configKey="search" value={search}>
         <div className="grid gap-4 sm:grid-cols-2">
           <ListInput label="Skip if title contains" hint="e.g. Senior, Lead, Manager, Intern" value={search.excludeTitleKeywords} onChange={(v) => setSearch({ ...search, excludeTitleKeywords: v })} />
           <ListInput label="Skip these companies" value={search.excludeCompanies} onChange={(v) => setSearch({ ...search, excludeCompanies: v })} />
           <ListInput label="Skip if description contains" hint="e.g. PHP, 10+ years" value={search.excludeDescriptionKeywords} onChange={(v) => setSearch({ ...search, excludeDescriptionKeywords: v })} />
           <ListInput label="Require at least one of" hint="Leave empty to accept all" value={search.requireAnyKeywords} onChange={(v) => setSearch({ ...search, requireAnyKeywords: v })} />
         </div>
-      </Section>
 
-      <div id="automation" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <Num label="Only keep jobs posted in the last N days (0 = keep all)" value={search.maxJobAgeDays} onChange={(v) => setSearch({ ...search, maxJobAgeDays: v })} />
+            <p className="mt-1 text-xs text-zinc-500">Older New/Shortlisted jobs move to Skipped at the start of every run, so Discover only shows fresh postings. Starred jobs are kept.</p>
+          </div>
+          <div>
+            <Num label="Skip if posting asks for more than N years (0 = off)" value={search.maxYearsRequired} onChange={(v) => setSearch({ ...search, maxYearsRequired: v })} />
+            <p className="mt-1 text-xs text-zinc-500">Reads phrases like &quot;3+ years of experience&quot; / &quot;minimal 3 tahun pengalaman&quot;. Runs before scoring, so it saves AI quota.</p>
+          </div>
+          <Checks
+            label="Skip these seniority levels"
+            options={Object.entries(SENIORITY_LABEL)}
+            value={search.excludeSeniority}
+            onChange={(v) => setSearch({ ...search, excludeSeniority: v as SearchConfig["excludeSeniority"] })}
+            noneHint="none = keep all"
+          />
+        </div>
+        <Refilter />
+      </Section>
+      )}
+
+      {active === "automation" && (
       <Section title="Automation" subtitle="When the pipeline runs and how far it goes on its own. Submitting is always yours." configKey="automation" value={automation}>
         <div className="flex flex-wrap items-end gap-6">
           <label className="flex items-center gap-2 text-sm font-medium">
@@ -111,62 +264,258 @@ export function SettingsForm(props: Props) {
           </label>
         </div>
       </Section>
+      )}
 
-      <Section title="AI (Claude)" subtitle="Runs through your local Claude Code CLI, so it uses your Claude subscription." configKey="llm" value={llm}>
-        <div className="grid gap-4 sm:grid-cols-3">
+      {active === "ai" && (
+      <Section title="AI models" subtitle="Choose separate models for lightweight tasks and document work. API keys stay server-side." configKey="llm" value={llm} onSave={saveAi}>
+        <div className="space-y-4 rounded-lg border border-zinc-200 p-4">
           <div>
-            <label className="label">Scoring model (many calls)</label>
-            <input className="input" value={llm.scoringModel} onChange={(e) => setLlm({ ...llm, scoringModel: e.target.value })} />
+            <h3 className="text-sm font-semibold">Lightweight tasks</h3>
+            <p className="text-xs text-zinc-500">Used for job scoring and short recruiter messages. Scraping itself uses no AI.</p>
           </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className="label">Provider</label>
+              <select className="input" value={llm.lightweightProvider} onChange={(e) => setLlm({ ...llm, lightweightProvider: e.target.value as LlmConfig["lightweightProvider"] })}>
+                <option value="claude">Claude CLI</option>
+                <option value="openai_compatible">API (OpenAI-compatible)</option>
+              </select>
+            </div>
+            {llm.lightweightProvider === "claude" ? (
+              <div>
+                <label className="label">Claude scoring model</label>
+                <input className="input" value={llm.scoringModel} onChange={(e) => setLlm({ ...llm, scoringModel: e.target.value })} />
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="label">API base URL</label>
+                  <input className="input font-mono" value={llm.lightweightApiBaseUrl} onChange={(e) => setLlm({ ...llm, lightweightApiBaseUrl: e.target.value })} />
+                </div>
+                <div>
+                  <label className="label">Model ID</label>
+                  <input className="input font-mono" placeholder="gpt-5-nano" value={llm.lightweightApiModel} onChange={(e) => setLlm({ ...llm, lightweightApiModel: e.target.value })} />
+                </div>
+              </>
+            )}
+          </div>
+          {llm.lightweightProvider === "openai_compatible" && (
+            <div className="max-w-xl">
+              <label className="label">Lightweight API key</label>
+              <input
+                type="password"
+                autoComplete="off"
+                className="input font-mono"
+                placeholder={apiKeyConfigured && !removeApiKey ? "Saved on server — enter a new key to replace it" : "Paste API key"}
+                value={apiKey}
+                onChange={(e) => {
+                  setApiKey(e.target.value);
+                  if (e.target.value) setRemoveApiKey(false);
+                }}
+              />
+              <div className="mt-1 flex items-center gap-3 text-xs">
+                <span className={apiKeyConfigured && !removeApiKey ? "text-emerald-700" : "text-zinc-500"}>
+                  {apiKeyConfigured && !removeApiKey ? "Key tersimpan di server; nilainya tidak dikirim kembali ke browser." : removeApiKey ? "Key akan dihapus saat Save." : "Belum ada key tersimpan."}
+                </span>
+                {apiKeyConfigured && (
+                  <button type="button" className="text-red-600 underline" onClick={() => setRemoveApiKey((value) => !value)}>
+                    {removeApiKey ? "Batal hapus" : "Hapus key"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          <TestLightweight />
+        </div>
+
+        <div className="space-y-4 rounded-lg border border-zinc-200 p-4">
           <div>
-            <label className="label">Writing & research model</label>
-            <input className="input" value={llm.writingModel} onChange={(e) => setLlm({ ...llm, writingModel: e.target.value })} />
+            <h3 className="text-sm font-semibold">Writing & research</h3>
+            <p className="text-xs text-zinc-500">Used for CV parsing, CV creation/revision, cover letters, and interview research.</p>
           </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <label className="label">Provider</label>
+              <select
+                className="input"
+                value={llm.writingProvider}
+                onChange={(e) => {
+                  const writingProvider = e.target.value as LlmConfig["writingProvider"];
+                  setLlm({
+                    ...llm,
+                    writingProvider,
+                    ...(writingProvider === "openai_compatible"
+                      ? { writingApiBaseUrl: llm.lightweightApiBaseUrl, writingApiModel: llm.lightweightApiModel }
+                      : {}),
+                  });
+                }}
+              >
+                <option value="claude">Claude CLI</option>
+                <option value="openai_compatible">API (OpenAI-compatible)</option>
+              </select>
+            </div>
+            {llm.writingProvider === "claude" ? (
+              <div>
+                <label className="label">Claude model</label>
+                <input className="input font-mono" value={llm.writingModel} onChange={(e) => setLlm({ ...llm, writingModel: e.target.value })} />
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="label">Writing model ID</label>
+                  <input className="input font-mono" placeholder="gpt-5.2" value={llm.writingApiModel} onChange={(e) => setLlm({ ...llm, writingApiModel: e.target.value })} />
+                </div>
+                <div>
+                  <label className="label">API base URL</label>
+                  <input className="input font-mono" value={llm.writingApiBaseUrl} onChange={(e) => setLlm({ ...llm, writingApiBaseUrl: e.target.value })} />
+                </div>
+              </>
+            )}
+            <div>
+              <label className="label">Document language</label>
+              <select className="input" value={llm.documentLanguage} onChange={(e) => setLlm({ ...llm, documentLanguage: e.target.value as LlmConfig["documentLanguage"] })}>
+                <option value="auto">Match the job posting</option>
+                <option value="en">Always English</option>
+                <option value="id">Always Bahasa Indonesia</option>
+              </select>
+            </div>
+          </div>
+          {llm.writingProvider === "openai_compatible" && (
+            <div className="max-w-xl">
+              {llm.lightweightProvider === "openai_compatible" ? (
+                <div className={`rounded-xl border px-4 py-3 text-xs ${apiKeyConfigured && !removeApiKey ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+                  {apiKeyConfigured && !removeApiKey
+                    ? "Using the shared API key saved above. The key is never sent back to the browser."
+                    : "Enter the shared API key in Lightweight tasks above, then Save."}
+                </div>
+              ) : (
+                <>
+                  <label className="label">Shared API key</label>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    className="input font-mono"
+                    placeholder={apiKeyConfigured && !removeApiKey ? "Saved on server — enter a new key to replace it" : "Paste API key"}
+                    value={apiKey}
+                    onChange={(e) => {
+                      setApiKey(e.target.value);
+                      if (e.target.value) setRemoveApiKey(false);
+                    }}
+                  />
+                  <p className={`mt-1 text-xs ${apiKeyConfigured && !removeApiKey ? "text-emerald-700" : "text-zinc-500"}`}>
+                    {apiKeyConfigured && !removeApiKey ? "Key tersedia di server; nilainya tidak dikirim kembali ke browser." : "Belum ada key tersimpan."}
+                  </p>
+                </>
+              )}
+              <p className="mt-2 text-xs text-zinc-500">Uses the provider&apos;s OpenAI-compatible Responses API. Interview prep enables web search when the endpoint and model support it.</p>
+            </div>
+          )}
           <div>
-            <label className="label">Document language</label>
-            <select className="input" value={llm.documentLanguage} onChange={(e) => setLlm({ ...llm, documentLanguage: e.target.value as LlmConfig["documentLanguage"] })}>
-              <option value="auto">Match the job posting</option>
-              <option value="en">Always English</option>
-              <option value="id">Always Bahasa Indonesia</option>
-            </select>
+            <label className="label">Standing instructions for every CV / letter / prep pack</label>
+            <textarea
+              className="input"
+              rows={3}
+              placeholder="e.g. Always mention I'm open to relocating to Singapore. Keep the CV to one page. Tone: confident but humble."
+              value={llm.extraInstructions}
+              onChange={(e) => setLlm({ ...llm, extraInstructions: e.target.value })}
+            />
           </div>
+          {llm.writingProvider === "claude" && (
+            <>
+              <div className="max-w-xs">
+                <label className="label">Claude CLI path</label>
+                <input className="input font-mono" value={llm.cliPath} onChange={(e) => setLlm({ ...llm, cliPath: e.target.value })} />
+              </div>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5" checked={llm.ignoreUserSettings} onChange={(e) => setLlm({ ...llm, ignoreUserSettings: e.target.checked })} />
+                <span>
+                  Ignore <code>~/.claude/settings.json</code> (recommended)
+                  <span className="block text-xs text-zinc-500">Its env block can redirect the CLI to an API gateway/token instead of your subscription login.</span>
+                </span>
+              </label>
+              <p className="text-xs text-zinc-500">Claude aliases: haiku (fast), sonnet (balanced), opus (best writing).</p>
+            </>
+          )}
+          <TestWriting />
         </div>
-        <div>
-          <label className="label">Standing instructions for every CV / letter / prep pack</label>
-          <textarea
-            className="input"
-            rows={3}
-            placeholder="e.g. Always mention I'm open to relocating to Singapore. Keep the CV to one page. Tone: confident but humble."
-            value={llm.extraInstructions}
-            onChange={(e) => setLlm({ ...llm, extraInstructions: e.target.value })}
-          />
-        </div>
-        <div className="max-w-xs">
-          <label className="label">Claude CLI path</label>
-          <input className="input font-mono" value={llm.cliPath} onChange={(e) => setLlm({ ...llm, cliPath: e.target.value })} />
-        </div>
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-0.5" checked={llm.ignoreUserSettings} onChange={(e) => setLlm({ ...llm, ignoreUserSettings: e.target.checked })} />
-          <span>
-            Ignore <code>~/.claude/settings.json</code> (recommended)
-            <span className="block text-xs text-zinc-500">Its env block can redirect the CLI to an API gateway/token instead of your subscription login.</span>
-          </span>
-        </label>
-        <p className="text-xs text-zinc-500">Model aliases: haiku (fast, cheap), sonnet (balanced), opus (best writing).</p>
       </Section>
+      )}
+
+      {active === "notify" && (
+      <Section
+        title="Notifications"
+        subtitle="Telegram message after a pipeline run leaves new applications in the Approval Queue."
+        configKey="notify"
+        value={notify}
+      >
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" checked={notify.enabled} onChange={(e) => setNotify({ ...notify, enabled: e.target.checked })} /> Send Telegram notifications
+        </label>
+        <ol className="list-decimal space-y-1 pl-5 text-xs text-zinc-500">
+          <li>Message @BotFather on Telegram → /newbot → copy the token below.</li>
+          <li>Open your new bot and send it /start, then press &quot;Find chat id&quot;.</li>
+          <li>Save, then &quot;Send test&quot;.</li>
+        </ol>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label">Bot token</label>
+            <input type="password" className="input font-mono" value={notify.telegramBotToken} onChange={(e) => setNotify({ ...notify, telegramBotToken: e.target.value })} />
+          </div>
+          <div>
+            <label className="label">Chat id</label>
+            <div className="flex gap-2">
+              <input className="input font-mono" value={notify.telegramChatId} onChange={(e) => setNotify({ ...notify, telegramChatId: e.target.value })} />
+              <ChatIdButton token={notify.telegramBotToken} onFound={(id) => setNotify({ ...notify, telegramChatId: id })} />
+            </div>
+          </div>
+          <div className="sm:col-span-2">
+            <label className="label">Link base URL (where you open TrackJob from your phone)</label>
+            <input className="input font-mono" placeholder="https://tj.example.com" value={notify.publicUrl} onChange={(e) => setNotify({ ...notify, publicUrl: e.target.value })} />
+          </div>
+        </div>
+        <TestTelegram />
+      </Section>
+      )}
+
+      {active === "tailoring" && (
+      <Section
+        title="CV tailoring"
+        subtitle="Build each CV with your job-apply-cv skill: content library, CV2 layout, requirement coverage check."
+        configKey="tailoring"
+        value={tailoring}
+      >
+        <div>
+          <label className="label">Portfolio folder (holds .claude/skills/job-apply-cv and src/data)</label>
+          <input
+            className="input font-mono"
+            placeholder="/Users/you/Project/PORTO/Portfolio_V3"
+            value={tailoring.portfolioDir}
+            onChange={(e) => setTailoring({ ...tailoring, portfolioDir: e.target.value })}
+          />
+          <p className="mt-1 text-xs text-zinc-500">Empty = tailor the master CV from Profile instead (old behaviour, no coverage check).</p>
+        </div>
+        <SkillPicker options={props.skillOptions} value={tailoring.extraSkills} onChange={(v) => setTailoring({ ...tailoring, extraSkills: v })} />
+        <div className="max-w-xs">
+          <Num label="Fix-up rounds when coverage < 100%" value={tailoring.maxRevisions} onChange={(v) => setTailoring({ ...tailoring, maxRevisions: v })} />
+        </div>
+      </Section>
+      )}
+      </div>
     </div>
   );
 }
 
-function Section({ title, subtitle, configKey, value, children }: { title: string; subtitle: string; configKey: ConfigKey; value: unknown; children: ReactNode }) {
+type SaveResult = { ok: true; apiKeyConfigured?: boolean } | { ok: false; error: string };
+
+function Section({ title, subtitle, configKey, value, onSave, children }: { title: string; subtitle: string; configKey: ConfigKey; value: unknown; onSave?: () => Promise<SaveResult>; children: ReactNode }) {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   return (
     <section className="card">
-      <div className="flex items-center justify-between gap-3 border-b border-zinc-100 px-5 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.055] px-5 py-4 sm:px-6">
         <div>
           <h2 className="h-section">{title}</h2>
-          <p className="text-xs text-zinc-500">{subtitle}</p>
+          <p className="mt-0.5 max-w-2xl text-xs leading-5 text-zinc-500">{subtitle}</p>
         </div>
         <div className="flex items-center gap-3">
           {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
@@ -175,7 +524,7 @@ function Section({ title, subtitle, configKey, value, children }: { title: strin
             disabled={pending}
             onClick={() =>
               start(async () => {
-                const res = await saveConfig(configKey, value);
+                const res = onSave ? await onSave() : await saveConfig(configKey, value);
                 setMsg(res.ok ? { ok: true, text: "Saved" } : { ok: false, text: res.error.slice(0, 200) });
               })
             }
@@ -184,15 +533,132 @@ function Section({ title, subtitle, configKey, value, children }: { title: strin
           </button>
         </div>
       </div>
-      <div className="space-y-5 p-5">{children}</div>
+      <div className="space-y-6 p-5 sm:p-6">{children}</div>
     </section>
   );
 }
 
-function Checks({ label, options, value, onChange }: { label: string; options: [string, string][]; value: string[]; onChange: (v: string[]) => void }) {
+function TestLightweight() {
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <div className="flex items-center gap-3">
+      <button
+        type="button"
+        className="btn btn-sm"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const result = await testLightweightAi();
+            setMsg(result.ok ? { ok: true, text: result.message } : { ok: false, text: result.error });
+          })
+        }
+      >
+        {pending && <Loader2 className="size-3 animate-spin" />} Test saved model
+      </button>
+      <span className="text-xs text-zinc-500">Save first.</span>
+      {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
+    </div>
+  );
+}
+
+function TestWriting() {
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        className="btn btn-sm"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const result = await testWritingAi();
+            setMsg(result.ok ? { ok: true, text: result.message } : { ok: false, text: result.error });
+          })
+        }
+      >
+        {pending && <Loader2 className="size-3 animate-spin" />} Test writing model
+      </button>
+      <span className="text-xs text-zinc-500">Save first.</span>
+      {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
+    </div>
+  );
+}
+
+/** Tick the skills you have that the portfolio doesn't show yet; Save stores them in extraSkills. */
+function SkillPicker({ options, value, onChange }: { options: SkillOptions; value: string[]; onChange: (v: string[]) => void }) {
+  const [custom, setCustom] = useState("");
+  const has = (n: string) => value.some((v) => v.toLowerCase() === n.toLowerCase());
+  const toggle = (n: string) => onChange(has(n) ? value.filter((v) => v.toLowerCase() !== n.toLowerCase()) : [...value, n]);
+  const known = new Set([...options.requested.map((r) => r.name), ...options.common].map((n) => n.toLowerCase()));
+  const extra = value.filter((v) => !known.has(v.toLowerCase()));
+  const chip = (n: string, suffix?: ReactNode) => (
+    <button
+      key={n}
+      type="button"
+      onClick={() => toggle(n)}
+      className={`rounded-full border px-3 py-1 text-xs ${has(n) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400"}`}
+    >
+      {n}
+      {suffix}
+    </button>
+  );
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="label">Skills you have that the portfolio doesn&apos;t show ({value.length} selected)</div>
+        <p className="text-xs text-zinc-500">Scoring counts them. Tailored CVs may list them under Technical Skills only, never as made-up bullets. Click to select, then Save.</p>
+      </div>
+      {options.requested.length > 0 && (
+        <div>
+          <div className="mb-1 text-xs font-medium text-zinc-500">Asked for by your jobs (× = how many jobs listed it as missing)</div>
+          <div className="flex flex-wrap gap-2">{options.requested.map((r) => chip(r.name, <span className="ml-1 opacity-60">×{r.count}</span>))}</div>
+        </div>
+      )}
+      <div>
+        <div className="mb-1 text-xs font-medium text-zinc-500">Common skills</div>
+        <div className="flex flex-wrap gap-2">{options.common.map((n) => chip(n))}</div>
+      </div>
+      {extra.length > 0 && (
+        <div>
+          <div className="mb-1 text-xs font-medium text-zinc-500">Added by you</div>
+          <div className="flex flex-wrap gap-2">{extra.map((n) => chip(n))}</div>
+        </div>
+      )}
+      <div className="flex max-w-sm gap-2">
+        <input
+          className="input"
+          placeholder="Other skill…"
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && custom.trim()) {
+              e.preventDefault();
+              if (!has(custom.trim())) onChange([...value, custom.trim()]);
+              setCustom("");
+            }
+          }}
+        />
+        <button
+          type="button"
+          className="btn"
+          onClick={() => {
+            if (custom.trim() && !has(custom.trim())) onChange([...value, custom.trim()]);
+            setCustom("");
+          }}
+        >
+          Add
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Checks({ label, options, value, onChange, noneHint = "none = all" }: { label: string; options: [string, string][]; value: string[]; onChange: (v: string[]) => void; noneHint?: string }) {
   return (
     <div>
-      <div className="label">{label} <span className="font-normal text-zinc-400">(none = all)</span></div>
+      <div className="label">{label} <span className="font-normal text-zinc-400">({noneHint})</span></div>
       <div className="flex flex-wrap gap-2">
         {options.map(([k, l]) => {
           const on = value.includes(k);
@@ -230,6 +696,174 @@ function Num({ label, value, onChange }: { label: string; value: number; onChang
     <div>
       <label className="label">{label}</label>
       <input type="number" className="input" value={value} onChange={(e) => onChange(Number(e.target.value))} />
+    </div>
+  );
+}
+
+function QueryStatLine({ stat, shortlistMinScore }: { stat?: QueryStat; shortlistMinScore: number }) {
+  if (!stat) return <p className="mt-1 pl-6 text-xs text-zinc-400">No jobs from this query yet.</p>;
+  const weak = stat.scored >= 8 && stat.good === 0 && (stat.avgScore ?? 0) < 35;
+  return (
+    <p className={`mt-1 pl-6 text-xs ${weak ? "text-amber-700" : "text-zinc-500"}`}>
+      {stat.jobs} jobs · {stat.skipped} filtered · {stat.scored} scored
+      {stat.scored > 0 && (
+        <>
+          {" "}· avg {stat.avgScore} · best {stat.maxScore} · <strong>{stat.good}</strong> ≥ {shortlistMinScore}
+        </>
+      )}
+      {weak && " — weak: consider turning it off or rewording it"}
+    </p>
+  );
+}
+
+/** Run the saved filters over jobs that are still "new". */
+function Refilter() {
+  const [pending, start] = useTransition();
+  const [res, setRes] = useState<{ skipped: number; examples: string[]; applied: boolean } | null>(null);
+  const run = (dryRun: boolean) => start(async () => setRes({ ...(await refilterExisting(dryRun)), applied: !dryRun }));
+  return (
+    <div className="rounded-lg border border-zinc-200 p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">Apply saved filters to jobs already in Discover</span>
+        <span className="text-xs text-zinc-500">(only jobs still &quot;New&quot;; save first)</span>
+        <div className="flex-1" />
+        <button type="button" className="btn btn-sm" disabled={pending} onClick={() => run(true)}>
+          {pending && <Loader2 className="size-3 animate-spin" />} Preview
+        </button>
+        {res && !res.applied && res.skipped > 0 && (
+          <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => run(false)}>
+            Skip {res.skipped} jobs
+          </button>
+        )}
+      </div>
+      {res && (
+        <div className="mt-2 text-xs text-zinc-600">
+          {res.applied ? `Skipped ${res.skipped} jobs.` : res.skipped ? `${res.skipped} jobs would be skipped, e.g.:` : "Nothing to skip."}
+          {!res.applied && res.examples.length > 0 && (
+            <ul className="mt-1 list-disc pl-5">
+              {res.examples.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ChatIdButton({ token, onFound }: { token: string; onFound: (id: string) => void }) {
+  const [pending, start] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <span className="inline-flex flex-col">
+      <button
+        type="button"
+        className="btn shrink-0"
+        disabled={pending || !token.trim()}
+        onClick={() =>
+          start(async () => {
+            const res = await lookupTelegramChatId(token);
+            if (res.ok) {
+              setErr(null);
+              onFound(res.chatId);
+            } else setErr(res.error);
+          })
+        }
+      >
+        {pending && <Loader2 className="size-3.5 animate-spin" />} Find chat id
+      </button>
+      {err && <span className="mt-1 max-w-xs text-xs text-red-600">{err}</span>}
+    </span>
+  );
+}
+
+function TestTelegram() {
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <div className="flex items-center gap-3">
+      <button
+        type="button"
+        className="btn btn-sm"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const res = await testTelegram();
+            setMsg(res.ok ? { ok: true, text: "Sent. Check Telegram." } : { ok: false, text: res.error });
+          })
+        }
+      >
+        {pending && <Loader2 className="size-3 animate-spin" />} Send test (uses saved settings)
+      </button>
+      {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
+    </div>
+  );
+}
+
+const SOURCE_INFO: Record<string, { label: string; how: string }> = {
+  linkedin: {
+    label: "LinkedIn",
+    how: "Public guest search (the logged-out jobs page): each query × page = 10 cards, then one detail request per card that passes the title filter. No login, random delay between requests.",
+  },
+  remotive: { label: "Remotive", how: "Public JSON API, whole software-dev category in one request." },
+  remoteok: { label: "Remote OK", how: "Public JSON API, one request." },
+  himalayas: { label: "Himalayas", how: "Public search API, one request per keyword." },
+  weworkremotely: { label: "We Work Remotely", how: "Public RSS feeds (programming categories)." },
+  manual: { label: "Manual", how: "Jobs you added yourself in Discover → Add job." },
+};
+
+/** Per-source numbers so you can see which sources are worth keeping on. */
+function SourceOverview({ stats, shortlistMinScore }: { stats: SourceStat[]; shortlistMinScore: number }) {
+  return (
+    <div className="space-y-3">
+      <div className="rounded-lg bg-zinc-50 p-3 text-xs text-zinc-600">
+        <span className="font-medium text-zinc-800">How a run works:</span> search every enabled query (and remote board) → drop jobs your Filters reject
+        (no AI) → your selected lightweight model scores the rest against your portfolio → score ≥ {shortlistMinScore} is shortlisted and your writing model builds a tailored CV → Approval Queue.
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="text-xs text-zinc-500">
+            <tr>
+              <th className="py-1.5 pr-3 font-medium">Source</th>
+              <th className="py-1.5 pr-3 font-medium">Jobs</th>
+              <th className="py-1.5 pr-3 font-medium">Filtered</th>
+              <th className="py-1.5 pr-3 font-medium">Scored</th>
+              <th className="py-1.5 pr-3 font-medium">Avg / best</th>
+              <th className="py-1.5 pr-3 font-medium">≥ {shortlistMinScore}</th>
+              <th className="py-1.5 font-medium">Last found</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-zinc-100">
+            {stats.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-3 text-zinc-400">
+                  No jobs yet. Run the pipeline from the Dashboard.
+                </td>
+              </tr>
+            )}
+            {stats.map((s) => {
+              const info = SOURCE_INFO[s.source];
+              return (
+                <tr key={s.source} className="align-top">
+                  <td className="py-2 pr-3">
+                    <div className="font-medium">{info?.label ?? s.source}</div>
+                    {info && <div className="max-w-sm text-xs text-zinc-500">{info.how}</div>}
+                  </td>
+                  <td className="py-2 pr-3 tabular-nums">{s.jobs}</td>
+                  <td className="py-2 pr-3 tabular-nums">
+                    {s.skipped} <span className="text-xs text-zinc-400">({Math.round((s.skipped / s.jobs) * 100)}%)</span>
+                  </td>
+                  <td className="py-2 pr-3 tabular-nums">{s.scored}</td>
+                  <td className="py-2 pr-3 tabular-nums">{s.scored ? `${s.avgScore} / ${s.maxScore}` : "—"}</td>
+                  <td className={`py-2 pr-3 tabular-nums ${s.good ? "font-semibold text-emerald-700" : "text-zinc-400"}`}>{s.good}</td>
+                  <td className="py-2 text-xs text-zinc-500">{s.lastSeen ? new Date(s.lastSeen).toLocaleDateString() : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

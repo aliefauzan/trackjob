@@ -1,0 +1,22 @@
+project_id = "fccknactegckkhkrqbgx"
+
+[auth]
+site_url = "https://tj.umarmuhdhor.com"
+additional_redirect_urls = [
+  "http://127.0.0.1:*/auth/callback**",
+  "http://localhost:*/auth/callback**",
+  "https://tj.umarmuhdhor.com/auth/callback",
+]
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[auth.email]
+enable_signup = false
+double_confirm_changes = true
+enable_confirmations = true
+secure_password_change = false
+max_frequency = "1m"
+otp_length = 8
+otp_expiry = 3600

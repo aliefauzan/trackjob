@@ -10,8 +10,8 @@ const TONE: Record<string, string> = {
   cancelled: "bg-zinc-100 text-zinc-400",
 };
 
-export default function ActivityPage() {
-  const tasks = repo.listTasks(100);
+export default async function ActivityPage() {
+  const tasks = await repo.listTasks(100);
   return (
     <>
       <PageHeader title="Activity" subtitle="Background work run by the worker. If tasks stay queued, make sure `pnpm dev` (or `pnpm worker`) is running." />

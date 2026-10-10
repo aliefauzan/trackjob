@@ -1,0 +1,98 @@
+import { SENIORITY_LABEL, type SearchConfig } from "./config";
+import * as repo from "./repo";
+import { getConfig } from "./settings";
+import type { JobRow } from "./types";
+
+// ---------------------------------------------------------------------------
+// Filters
+// ---------------------------------------------------------------------------
+
+function containsWord(haystack: string, needle: string) {
+  const n = needle.trim();
+  if (!n) return false;
+  const esc = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, "iu").test(haystack);
+}
+
+const YEARS_RE = /(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to|s\.?\s?d\.?|sampai)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?|tahun)\b/gi;
+/** Words near the number that make it an experience requirement… */
+const YEARS_CONTEXT = /experien|pengalaman|working|hands-on|professional|commercial|industry|relevant|minimal|minimum|at least|track record/i;
+/** …and words that make it something else (age limits, company history, nice-to-haves). */
+const YEARS_NOT = /usia|umur|\bage\b|old\b|founded|berdiri|since|sejak|prefer|nice to have|bonus|advantage|diutamakan|nilai tambah|contract|kontrak/i;
+
+/** Highest "N years of experience" a posting asks for (lower bound of a range), with the phrase that says so. */
+export function requiredYears(text: string): { years: number; snippet: string } | null {
+  let best: { years: number; snippet: string } | null = null;
+  for (const m of text.matchAll(YEARS_RE)) {
+    const years = Number(m[1]);
+    if (!years || years > 15) continue;
+    const at = m.index ?? 0;
+    const sentence = text.slice(Math.max(0, at - 50), at + m[0].length + 60);
+    if (!YEARS_CONTEXT.test(sentence) || YEARS_NOT.test(sentence)) continue;
+    if (!best || years > best.years) best = { years, snippet: sentence.replace(/\s+/g, " ").trim() };
+  }
+  return best;
+}
+
+export function filterReason(
+  job: { title: string; company: string; description_text?: string | null; seniority?: string | null },
+  cfg: SearchConfig,
+): string | null {
+  const t = cfg.excludeTitleKeywords.find((k) => containsWord(job.title, k));
+  if (t) return `title contains "${t}"`;
+  const c = cfg.excludeCompanies.find((k) => job.company.toLowerCase().includes(k.trim().toLowerCase()) && k.trim());
+  if (c) return `excluded company "${c}"`;
+  const s = job.seniority?.trim().toLowerCase();
+  const senior = s ? cfg.excludeSeniority.find((k) => SENIORITY_LABEL[k].toLowerCase() === s) : undefined;
+  if (senior) return `seniority "${SENIORITY_LABEL[senior]}"`;
+  const desc = job.description_text ?? "";
+  const d = cfg.excludeDescriptionKeywords.find((k) => containsWord(desc, k));
+  if (d) return `description contains "${d}"`;
+  if (cfg.maxYearsRequired > 0) {
+    const req = requiredYears(desc);
+    if (req && req.years > cfg.maxYearsRequired) return `asks for ${req.years}+ years ("…${req.snippet.slice(0, 90)}…")`;
+  }
+  if (cfg.requireAnyKeywords.length && !cfg.requireAnyKeywords.some((k) => containsWord(`${job.title}\n${desc}`, k))) {
+    return `none of the required keywords found`;
+  }
+  return null;
+}
+
+/**
+ * Run the current filters over jobs still in "new" (scraped before the rule existed).
+ * Never touches jobs you've moved yourself. dryRun = only count.
+ */
+export async function refilterJobs(dryRun: boolean): Promise<{ skipped: number; examples: string[] }> {
+  const [cfg, jobs] = await Promise.all([getConfig("search"), repo.listJobs({ stages: ["new"], limit: 2000 })]);
+  const hits = jobs
+    .map((j) => ({ j, reason: filterReason(j, cfg) }))
+    .filter((x): x is { j: JobRow; reason: string } => !!x.reason);
+  if (!dryRun) {
+    for (const { j, reason } of hits) {
+      await repo.updateJob(j.id, { filter_reason: reason });
+      await repo.setStage(j.id, "skipped", `Re-filter: ${reason}`);
+    }
+  }
+  return { skipped: hits.length, examples: hits.slice(0, 5).map(({ j, reason }) => `${j.title} @ ${j.company}: ${reason}`) };
+}
+
+/** Age of a posting in days: posted date when known, else when we first saw it. */
+export function ageDays(job: { posted_at: string | null; scraped_at: string }): number {
+  const raw = job.posted_at ?? job.scraped_at;
+  const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw.replace(" ", "T") + (raw.includes("T") ? "" : "Z"));
+  return Number.isNaN(t) ? 0 : (Date.now() - t) / 86_400_000;
+}
+
+/** Older than maxJobAgeDays → Skipped. Only New/Shortlisted; anything you've moved further stays. */
+export async function expireStaleJobs(): Promise<number> {
+  const days = (await getConfig("search")).maxJobAgeDays;
+  if (!days) return 0;
+  // Posted dates are day-precision, so allow the rest of the last day.
+  const stale = (await repo.listJobs({ stages: ["new", "shortlisted"], limit: 5000 })).filter((j) => !j.starred && ageDays(j) > days + 1);
+  for (const j of stale) {
+    const reason = `posted more than ${days} days ago`;
+    await repo.updateJob(j.id, { filter_reason: reason });
+    await repo.setStage(j.id, "skipped", `Expired: ${reason}`);
+  }
+  return stale.length;
+}

@@ -2,14 +2,13 @@ import { saveMasterCv } from "@/app/actions";
 import { CvEditor } from "@/components/cv-editor";
 import { Card, PageHeader, timeAgo } from "@/components/ui";
 import { renderCvHtml } from "@/lib/cv/render";
-import { getDb } from "@/lib/db";
+import * as repo from "@/lib/repo";
 import { getConfig, getProfile } from "@/lib/settings";
 import { ApplicantForm, CvUpload } from "./forms";
 
-export default function ProfilePage() {
-  const profile = getProfile();
-  const applicant = getConfig("applicant");
-  const parsing = getDb().prepare("SELECT 1 FROM tasks WHERE type = 'parse_cv' AND status IN ('queued','running')").get();
+export default async function ProfilePage() {
+  const [profile, applicant, tasks] = await Promise.all([getProfile(), getConfig("applicant"), repo.listTasks(100)]);
+  const parsing = tasks.some((task) => task.type === "parse_cv" && ["queued", "running"].includes(task.status));
 
   return (
     <>
@@ -20,7 +19,7 @@ export default function ProfilePage() {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
           <Card title={profile.cv ? "Replace master CV" : "Add your master CV"}>
-            <CvUpload parsing={!!parsing} />
+            <CvUpload parsing={parsing} />
           </Card>
           {profile.cv && (
             <>
