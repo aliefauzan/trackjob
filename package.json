@@ -39,6 +39,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "tunnel:setup": "bash scripts/setup-tunnel.sh",
+    "service": "bash scripts/service.sh",
     "tunnel": "cloudflared tunnel --config ~/.cloudflared/trackjob.yml run trackjob",
     "online": "next build && concurrently -k -n web,worker,tunnel,awake \"next start -H 127.0.0.1 -p 3210\" \"tsx src/worker/index.ts\" \"pnpm tunnel\" \"caffeinate -i\""
   },
