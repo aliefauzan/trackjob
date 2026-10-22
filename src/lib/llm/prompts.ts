@@ -3,6 +3,15 @@ import { getConfig } from "../settings";
 import { cvSchema, matchSchema, prepSchema, tailorSchema, type Cv, type JobRow, type Match } from "../types";
 import { cv2Schema, requirementSpecSchema, type CheckResult, type Cv2, type RequirementSpec } from "../cv/cv2";
 import { BASE_EXAMPLES, declaredSkillsBlock, type PortfolioAssets } from "../cv/portfolio";
+import {
+  CONNECT_NOTE_MAX,
+  OUTREACH_STEPS,
+  outreachDraftSchema,
+  RELATIONS,
+  type OutreachStep,
+  type Relation,
+  type ThreadMessage,
+} from "../outreach";
 import { runLightweight } from "./lightweight";
 import { runWriting } from "./writing";
 
@@ -332,6 +341,61 @@ export async function writeMessage(job: JobRow, cv: Cv, kind: MessageKind, conte
     prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<candidate>\n${cv.name} — ${cv.headline}\n${cv.summary}\n</candidate>\n\n<context_from_candidate>\n${context || "(none)"}\n</context_from_candidate>${
       job.contact_name ? `\n\nRecipient: ${job.contact_name}` : ""
     }`,
+    timeoutMs: 180_000,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 6. Networking small talk with HR and leaders at the company
+// ---------------------------------------------------------------------------
+
+const MAX_PROFILE_CHARS = 8_000;
+
+const STEP_GUIDE: Record<OutreachStep, string> = {
+  connect: `A LinkedIn connection request note, at most ${CONNECT_NOTE_MAX} characters including spaces. One specific, genuine hook from their profile and a light reason to connect. No job ask, no CV, no links.`,
+  opener:
+    "The first message after they accepted. Thank them briefly, then open real small talk: a sincere question or observation about something specific in their profile, posts, team or company. 2–4 short sentences. Do not ask for a job, a referral or a call yet.",
+  reply:
+    "A reply to their latest message. Answer what they said or asked first, keep the small talk going naturally, and only steer toward the open role once there is some rapport (they replied warmly, or the topic is already work). When it fits, mention the role lightly and ask for their perspective on the team. Keep it short, like a chat message.",
+  follow_up:
+    "A gentle follow-up after they haven't replied. One short, low-pressure message that adds something of value (a thought on their post, a relevant question) instead of 'just checking in'. Never guilt-trip.",
+};
+
+const RELATION_GUIDE: Record<Relation, string> = {
+  hr: "They work in hiring, so mentioning the role is normal once the conversation opens up. Still lead with them as a person, not as a gate.",
+  leader:
+    "They lead the team or company, so their time is scarce. Lead with genuine curiosity about their work, product, team or something they posted. Ask about the team's challenges before ever mentioning yourself, and never ask them for a job directly.",
+  peer: "They do similar work. Talk shop as a fellow practitioner; ask what working there is like before mentioning the opening.",
+};
+
+export async function writeOutreach(input: {
+  job: JobRow;
+  cv: Cv;
+  match: Match | null;
+  contact: { name: string; title: string | null; relation: Relation; profileText: string | null };
+  thread: ThreadMessage[];
+  step: OutreachStep;
+  context: string;
+}) {
+  const { job, cv, contact, thread, step } = input;
+  const [language, extra] = await Promise.all([languageRule(input.match), extraInstructions()]);
+  const transcript = thread.length
+    ? thread.map((m) => `${m.from === "me" ? cv.name : contact.name}: ${m.text}`).join("\n\n")
+    : "(no messages yet)";
+  return runLightweight({
+    schema: outreachDraftSchema,
+    system: [
+      `You help a job seeker network on LinkedIn with people at a company that has an open role. Write ${OUTREACH_STEPS[step]} options to ${contact.name}.`,
+      `The recipient is ${RELATIONS[contact.relation]}. ${RELATION_GUIDE[contact.relation]}`,
+      `What to write: ${STEP_GUIDE[step]}`,
+      "Give 2–3 options, each with a different small-talk angle. Sound like a thoughtful person, not a template: no flattery, no buzzwords, no 'I hope this message finds you well', no placeholders like [Name].",
+      "Honesty: only mention things that appear in the recipient's profile text or the conversation, and only true facts about the candidate from their CV. Never invent shared connections, schools, events or experiences.",
+      "Don't guess the recipient's gender from their name: in angles and the tip, refer to them by name or as they/them.",
+      `Language: if the recipient has written in the conversation, use the language of their latest message. Otherwise: ${language}`,
+    ].join("\n") + extra,
+    prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<candidate>\n${cvToText(cv)}\n</candidate>\n\n<recipient>\nName: ${contact.name}${
+      contact.title ? `\nTitle: ${contact.title}` : ""
+    }\nProfile (pasted by the candidate):\n${(contact.profileText ?? "").slice(0, MAX_PROFILE_CHARS) || "(not provided)"}\n</recipient>\n\n<conversation>\n${transcript}\n</conversation>\n\n<context_from_candidate>\n${input.context || "(none)"}\n</context_from_candidate>`,
     timeoutMs: 180_000,
   });
 }

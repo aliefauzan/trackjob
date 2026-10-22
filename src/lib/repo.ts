@@ -5,6 +5,7 @@ import {
   ACTIVE_STAGES,
   STAGES,
   type AnswerRow,
+  type ContactRow,
   type DocumentRow,
   type EventRow,
   type JobRow,
@@ -220,6 +221,50 @@ export async function findDocumentByPdfPath(pdfPath: string): Promise<DocumentRo
     select * from documents where owner_id = ${ownerId} and pdf_path = ${pdfPath} limit 1
   `;
   return row;
+}
+
+export async function listContacts(jobId: number): Promise<ContactRow[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<ContactRow[]>`select * from contacts where owner_id = ${ownerId} and job_id = ${jobId} order by id`;
+}
+
+export async function getContact(id: number): Promise<ContactRow | undefined> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<ContactRow[]>`select * from contacts where owner_id = ${ownerId} and id = ${id}`;
+  return row;
+}
+
+export async function addContact(c: {
+  job_id: number;
+  name: string;
+  title?: string | null;
+  relation: string;
+  linkedin_url?: string | null;
+  profile_text?: string | null;
+}): Promise<number> {
+  const ownerId = await currentOwnerId();
+  const [inserted] = await getDb()<{ id: number }[]>`
+    insert into contacts (owner_id, job_id, name, title, relation, linkedin_url, profile_text)
+    values (${ownerId}, ${c.job_id}, ${c.name}, ${c.title ?? null}, ${c.relation}, ${c.linkedin_url ?? null}, ${c.profile_text ?? null})
+    returning id
+  `;
+  return inserted.id;
+}
+
+export async function updateContact(
+  id: number,
+  patch: Partial<Pick<ContactRow, "name" | "title" | "relation" | "linkedin_url" | "profile_text" | "thread_json" | "suggestions_json">>,
+): Promise<void> {
+  const ownerId = await currentOwnerId();
+  const keys = Object.keys(patch) as (keyof typeof patch)[];
+  if (!keys.length) return;
+  const sql = getDb();
+  await sql`update contacts set ${sql(patch, ...keys)}, updated_at = now() where owner_id = ${ownerId} and id = ${id}`;
+}
+
+export async function deleteContact(id: number): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`delete from contacts where owner_id = ${ownerId} and id = ${id}`;
 }
 
 export async function addEvent(jobId: number, type: EventRow["type"], message: string): Promise<void> {

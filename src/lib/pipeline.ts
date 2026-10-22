@@ -7,7 +7,8 @@ import { checkCv2, cv2Schema, isCv2, readCv2Report, renderCv2Html, type CheckRes
 import { cvFileName, htmlToPdf, pdfPageCount } from "./cv/pdf";
 import { loadPortfolio, portfolioEvidence, type PortfolioAssets } from "./cv/portfolio";
 import { renderCoverLetterHtml, renderCvHtml } from "./cv/render";
-import { buildPrepPack, cvToText, parseCv, reviseCv2, scoreJob, tailorCv2, tailorForJob, writeMessage, type MessageKind } from "./llm/prompts";
+import { buildPrepPack, cvToText, parseCv, reviseCv2, scoreJob, tailorCv2, tailorForJob, writeMessage, writeOutreach, type MessageKind } from "./llm/prompts";
+import { asRelation, CONNECT_NOTE_MAX, nextStep, readThread, type OutreachStep, type StoredSuggestions } from "./outreach";
 import * as repo from "./repo";
 import { fetchDetail, politeDelay, RateLimitedError, searchPage } from "./scraper/linkedin";
 import { fetchRemoteBoards, matchesKeywords, openToRegion, withinWindow } from "./scraper/remote";
@@ -473,4 +474,33 @@ export async function message(jobId: number, kind: MessageKind, context: string)
     content: msg.subject ? `Subject: ${msg.subject}\n\n${msg.body}` : msg.body,
   });
   return { docId: id };
+}
+
+// ---------------------------------------------------------------------------
+// Networking small talk
+// ---------------------------------------------------------------------------
+
+export async function outreach(contactId: number, step: OutreachStep | null, context: string) {
+  const cv = await requireCv();
+  const contact = await repo.getContact(contactId);
+  if (!contact) throw new Error(`Contact ${contactId} not found`);
+  const job = await repo.getJob(contact.job_id);
+  if (!job) throw new Error(`Job ${contact.job_id} not found`);
+  const thread = readThread(contact);
+  const chosen = step ?? nextStep(thread);
+  const draft = await writeOutreach({
+    job,
+    cv,
+    match: repo.getMatch(job),
+    contact: { name: contact.name, title: contact.title, relation: asRelation(contact.relation), profileText: contact.profile_text },
+    thread,
+    step: chosen,
+    context,
+  });
+  // LinkedIn rejects longer invitation notes; keep the ones that fit when any do.
+  const fitting = draft.options.filter((o) => o.text.length <= CONNECT_NOTE_MAX);
+  const options = chosen === "connect" && fitting.length ? fitting : draft.options;
+  const stored: StoredSuggestions = { ...draft, options, step: chosen, at: new Date().toISOString() };
+  await repo.updateContact(contactId, { suggestions_json: JSON.stringify(stored) });
+  return { contactId, step: chosen, options: options.length };
 }

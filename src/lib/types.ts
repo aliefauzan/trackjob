@@ -240,6 +240,20 @@ export interface DocumentRow {
   updated_at: string;
 }
 
+export interface ContactRow {
+  id: number;
+  job_id: number;
+  name: string;
+  title: string | null;
+  relation: string;
+  linkedin_url: string | null;
+  profile_text: string | null;
+  thread_json: string;
+  suggestions_json: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface EventRow {
   id: number;
   job_id: number;
@@ -268,7 +282,8 @@ export type TaskType =
   | "prep"
   | "apply"
   | "parse_cv"
-  | "message";
+  | "message"
+  | "outreach";
 
 export interface TaskRow {
   id: number;

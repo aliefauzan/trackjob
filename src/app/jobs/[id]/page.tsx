@@ -13,6 +13,7 @@ import { renderCvHtml } from "@/lib/cv/render";
 import { MESSAGE_KINDS } from "@/lib/llm/prompts";
 import * as repo from "@/lib/repo";
 import { safeJson } from "@/lib/settings";
+import { People } from "./people";
 import { cvSchema, STAGE_LABEL, type DocumentRow } from "@/lib/types";
 
 const TABS = [
@@ -20,6 +21,7 @@ const TABS = [
   { key: "documents", label: "CV & Cover letter" },
   { key: "prep", label: "Interview prep" },
   { key: "messages", label: "Messages" },
+  { key: "people", label: "People" },
 ] as const;
 
 export default async function JobPage({ params, searchParams }: PageProps<"/jobs/[id]">) {
@@ -35,6 +37,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   ]);
   const busy = (type: string) => tasks.some((t) => t.type === type);
   const messages = documents.filter((d) => d.kind === "message");
+  const contacts = tab === "people" ? await repo.listContacts(job.id) : [];
+  const drafting = tasks.filter((t) => t.type === "outreach").map((t) => Number((safeJson(t.payload) as { contactId?: number } | null)?.contactId));
   const toLocalInput = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
 
   return (
@@ -175,6 +179,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             ))}
 
           {tab === "messages" && <Messages jobId={job.id} messages={messages} />}
+          {tab === "people" && <People job={job} contacts={contacts} drafting={drafting} />}
         </div>
 
         {/* Sidebar */}

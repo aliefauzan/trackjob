@@ -9,6 +9,7 @@ import * as repo from "../lib/repo";
 import { safeJson } from "../lib/settings";
 import type { TaskRow, TaskType } from "../lib/types";
 import type { MessageKind } from "../lib/llm/prompts";
+import { asStep } from "../lib/outreach";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -50,6 +51,8 @@ async function execute(task: TaskRow) {
       return pipeline.importCv(p, progress);
     case "message":
       return pipeline.message(p.jobId, p.kind as MessageKind, p.context ?? "");
+    case "outreach":
+      return pipeline.outreach(p.contactId, asStep(p.step), p.context ?? "");
     default:
       throw new Error(`Unknown task type ${task.type}`);
   }

@@ -22,6 +22,7 @@ import { cvSchema, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/
 import { refilterJobs } from "@/lib/filters";
 import { saveAnswerSeeds } from "@/lib/answer-seeds";
 import { findTelegramChatId, sendTelegram } from "@/lib/notify";
+import { appendMessage, asRelation, cleanProfileUrl, readThread } from "@/lib/outreach";
 import { runLightweight } from "@/lib/llm/lightweight";
 import { runWriting } from "@/lib/llm/writing";
 
@@ -104,7 +105,7 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
       return { ok: false as const, error: `Daily apply limit (${limit}) reached. Change it in Settings → Automation.` };
     }
   }
-  if (["tailor", "score", "prep", "message", "pipeline"].includes(type) && !(await getProfile()).cv) {
+  if (["tailor", "score", "prep", "message", "outreach", "pipeline"].includes(type) && !(await getProfile()).cv) {
     return { ok: false as const, error: "Add your master CV on the Profile page first." };
   }
   const id = await repo.enqueueTask(type, payload);
@@ -312,6 +313,53 @@ export async function saveAnswer(formData: FormData) {
 
 export async function removeAnswer(id: number) {
   await repo.deleteAnswer(id);
+  refresh();
+}
+
+// --- People (networking small talk) ------------------------------------------
+
+function contactFields(formData: FormData) {
+  return {
+    name: String(formData.get("name") ?? "").trim(),
+    title: String(formData.get("title") ?? "").trim() || null,
+    relation: asRelation(formData.get("relation")),
+    linkedin_url: cleanProfileUrl(String(formData.get("linkedin_url") ?? "")),
+    profile_text: String(formData.get("profile_text") ?? "").trim() || null,
+  };
+}
+
+export async function addContact(jobId: number, formData: FormData) {
+  const fields = contactFields(formData);
+  if (!fields.name) return;
+  await repo.addContact({ job_id: jobId, ...fields });
+  refresh();
+}
+
+export async function updateContactDetails(contactId: number, formData: FormData) {
+  const fields = contactFields(formData);
+  if (!fields.name) return;
+  await repo.updateContact(contactId, fields);
+  refresh();
+}
+
+/** Log a message you sent or one they sent you. Old suggestions no longer fit, so they go. */
+export async function logContactMessage(contactId: number, from: "me" | "them", text: string) {
+  const contact = await repo.getContact(contactId);
+  if (!contact || !text.trim()) return;
+  const thread = appendMessage(readThread(contact), from, text);
+  await repo.updateContact(contactId, { thread_json: JSON.stringify(thread), suggestions_json: null });
+  refresh();
+}
+
+export async function undoContactMessage(contactId: number) {
+  const contact = await repo.getContact(contactId);
+  if (!contact) return;
+  await repo.updateContact(contactId, { thread_json: JSON.stringify(readThread(contact).slice(0, -1)) });
+  refresh();
+}
+
+export async function removeContact(contactId: number) {
+  await repo.deleteContact(contactId);
   refresh();
 }
 
