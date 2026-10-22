@@ -36,6 +36,8 @@
     "test:e2e-live": "tsx src/scripts/e2e-live.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "tunnel:setup": "bash scripts/setup-tunnel.sh",
     "tunnel": "cloudflared tunnel --config ~/.cloudflared/trackjob.yml run trackjob",
     "online": "next build && concurrently -k -n web,worker,tunnel,awake \"next start -H 127.0.0.1 -p 3210\" \"tsx src/worker/index.ts\" \"pnpm tunnel\" \"caffeinate -i\""
@@ -65,6 +67,7 @@
     "eslint-config-next": "16.3.8",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.0.3"
   }
 }

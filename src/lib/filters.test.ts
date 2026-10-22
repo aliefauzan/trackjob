@@ -1,0 +1,112 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { searchConfigSchema, type SearchConfig } from "./config";
+import { ageDays, filterReason, requiredYears } from "./filters";
+
+// filters.ts also exposes DB-backed helpers; keep those dependencies out of unit tests.
+vi.mock("./repo", () => ({}));
+vi.mock("./settings", () => ({ getConfig: vi.fn() }));
+
+const cfg = (over: Partial<SearchConfig> = {}): SearchConfig => searchConfigSchema.parse(over);
+
+describe("requiredYears", () => {
+  it("reads '3+ years of experience'", () => {
+    const r = requiredYears("We need 3+ years of experience building iOS apps.");
+    expect(r?.years).toBe(3);
+    expect(r?.snippet).toContain("3+ years of experience");
+  });
+
+  it("reads Indonesian 'minimal 3 tahun pengalaman'", () => {
+    expect(requiredYears("Minimal 3 tahun pengalaman di bidang mobile development")?.years).toBe(3);
+  });
+
+  it("uses the lower bound of a range", () => {
+    expect(requiredYears("2-4 years of professional experience with Flutter")?.years).toBe(2);
+    expect(requiredYears("3 to 5 years of relevant experience")?.years).toBe(3);
+  });
+
+  it("keeps the highest requirement when several are listed", () => {
+    expect(requiredYears("1+ years of experience with Swift. 4 years of professional experience in iOS.")?.years).toBe(4);
+  });
+
+  it("ignores numbers that are not about experience", () => {
+    expect(requiredYears("The migration took 2 years to complete")).toBeNull();
+    expect(requiredYears("Nice to have: 5 years of experience with Go")).toBeNull();
+    expect(requiredYears("Applicants must be at least 21 years old")).toBeNull();
+    expect(requiredYears("Our company was founded 12 years ago and has deep industry experience")).toBeNull();
+  });
+
+  it("ignores implausible values", () => {
+    expect(requiredYears("20 years of experience required")).toBeNull();
+  });
+});
+
+describe("filterReason", () => {
+  const job = { title: "iOS Developer", company: "Acme", description_text: "Swift and SwiftUI. 1 year of experience.", seniority: "Entry level" };
+
+  it("passes a job that matches no rule", () => {
+    expect(filterReason(job, cfg())).toBeNull();
+  });
+
+  it("excludes by title keyword on word boundaries", () => {
+    const c = cfg({ excludeTitleKeywords: ["Senior"] });
+    expect(filterReason({ ...job, title: "Senior iOS Developer" }, c)).toBe('title contains "Senior"');
+    expect(filterReason({ ...job, title: "Seniority Analyst" }, c)).toBeNull();
+  });
+
+  it("excludes companies by case-insensitive substring", () => {
+    expect(filterReason({ ...job, company: "BairesDev LLC" }, cfg({ excludeCompanies: ["bairesdev"] }))).toBe('excluded company "bairesdev"');
+  });
+
+  it("excludes by LinkedIn seniority label", () => {
+    const c = cfg({ excludeSeniority: ["mid_senior"] });
+    expect(filterReason({ ...job, seniority: "Mid-Senior level" }, c)).toBe('seniority "Mid-Senior level"');
+    expect(filterReason({ ...job, seniority: "mid-senior LEVEL" }, c)).toBe('seniority "Mid-Senior level"');
+    expect(filterReason(job, c)).toBeNull();
+  });
+
+  it("excludes by description keyword", () => {
+    const c = cfg({ excludeDescriptionKeywords: ["clearance"] });
+    expect(filterReason({ ...job, description_text: "Requires an active security clearance" }, c)).toBe('description contains "clearance"');
+  });
+
+  it("drops postings that ask for more years than allowed", () => {
+    const c = cfg({ maxYearsRequired: 2 });
+    expect(filterReason({ ...job, description_text: "5+ years of experience in Swift" }, c)).toMatch(/^asks for 5\+ years/);
+    expect(filterReason({ ...job, description_text: "2 years of experience in Swift" }, c)).toBeNull();
+  });
+
+  it("requires at least one keyword when configured", () => {
+    const c = cfg({ requireAnyKeywords: ["Swift", "Flutter"] });
+    expect(filterReason({ ...job, title: "Backend Developer", description_text: "Java and Spring" }, c)).toBe("none of the required keywords found");
+    expect(filterReason({ ...job, title: "Backend Developer", description_text: "We also use Swift" }, c)).toBeNull();
+  });
+
+  it("reports the first matching rule (title before company)", () => {
+    const c = cfg({ excludeTitleKeywords: ["Lead"], excludeCompanies: ["Acme"] });
+    expect(filterReason({ ...job, title: "Lead iOS Developer" }, c)).toBe('title contains "Lead"');
+  });
+});
+
+describe("ageDays", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("measures from the posted date when known", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-12T12:00:00Z"));
+    // Day-precision dates are read as local midnight, so allow for any time zone.
+    const days = ageDays({ posted_at: "2026-10-10", scraped_at: "2026-10-12T00:00:00Z" });
+    expect(days).toBeGreaterThan(2);
+    expect(days).toBeLessThan(3.5);
+  });
+
+  it("falls back to the scrape time", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-12T12:00:00Z"));
+    expect(ageDays({ posted_at: null, scraped_at: "2026-10-11 12:00:00" })).toBeCloseTo(1, 5);
+    expect(ageDays({ posted_at: null, scraped_at: "2026-10-12T00:00:00.000Z" })).toBeCloseTo(0.5, 5);
+  });
+
+  it("treats unparseable dates as fresh", () => {
+    expect(ageDays({ posted_at: "not a date", scraped_at: "" })).toBe(0);
+  });
+});
