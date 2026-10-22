@@ -1,8 +1,30 @@
 {
   "name": "trackjob",
   "version": "0.1.0",
+  "description": "Self-hosted, human-in-the-loop job search workspace: scrape postings, score them against your CV, generate evidence-grounded CVs and cover letters, assist with applications, track the funnel, and prep for interviews.",
   "private": true,
+  "license": "MIT",
+  "author": "Umar Muhdhor",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/umarmuhdhor/trackjob.git"
+  },
+  "keywords": [
+    "job-search",
+    "nextjs",
+    "supabase",
+    "playwright",
+    "llm",
+    "claude",
+    "career",
+    "ats",
+    "cv"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "type": "module",
+  "packageManager": "pnpm@11.15.1",
   "scripts": {
     "dev": "concurrently -k -n web,worker -c blue,magenta \"next dev -H 127.0.0.1\" \"pnpm worker\"",
     "web": "next dev -H 127.0.0.1",
@@ -44,6 +66,5 @@
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"
-  },
-  "packageManager": "pnpm@11.15.1"
+  }
 }

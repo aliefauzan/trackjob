@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["better-sqlite3", "playwright", "unpdf"],
+  serverExternalPackages: ["playwright", "unpdf"],
   experimental: {
     serverActions: { bodySizeLimit: "10mb" },
   },
