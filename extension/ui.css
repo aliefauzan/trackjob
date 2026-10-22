@@ -1,0 +1,49 @@
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #0f172a;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --field: #f8fafc;
+  --accent: #2563eb;
+  --ok: #16a34a;
+  --warn: #b45309;
+  --error: #dc2626;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f172a;
+    --fg: #e2e8f0;
+    --muted: #94a3b8;
+    --border: #334155;
+    --field: #1e293b;
+    --accent: #3b82f6;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --error: #f87171;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.5 system-ui, -apple-system, sans-serif; }
+body.popup { width: 340px; padding: 12px 14px; }
+body.options { max-width: 620px; margin: 32px auto; padding: 0 16px; font-size: 14px; }
+header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+h1 { font-size: 20px; margin: 0 0 8px; }
+h2 { font-size: 15px; margin: 24px 0 4px; }
+a { color: var(--accent); }
+label { display: block; font-weight: 600; margin: 8px 0 4px; }
+label.check { font-weight: 400; display: flex; gap: 8px; align-items: center; }
+select, input[type=url] { width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--field); color: var(--fg); font: inherit; }
+button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--field); color: var(--fg); cursor: pointer; width: 100%; margin-top: 8px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button:disabled { opacity: .6; cursor: progress; }
+.inline { display: flex; gap: 8px; align-items: center; }
+.inline button { width: auto; margin: 0; white-space: nowrap; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; margin: 4px 0; }
+.ok { color: var(--ok); margin: 2px 0; }
+.warn { color: var(--warn); margin: 6px 0 2px; }
+.error { color: var(--error); }
+ul { margin: 2px 0 6px; padding-left: 18px; }
+#result { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 6px; }
+kbd { border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 11px; }

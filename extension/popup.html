@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TrackJob Autofill</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="popup">
+  <header>
+    <strong>TrackJob Autofill</strong>
+    <a id="settings" href="#" title="Settings">Settings</a>
+  </header>
+
+  <p id="status" class="muted">Connecting to TrackJob…</p>
+
+  <section id="main" hidden>
+    <label for="job">Job (for the CV and cover letter PDFs)</label>
+    <select id="job"></select>
+    <p id="match" class="muted small"></p>
+    <button id="fill" class="primary">Fill this page</button>
+    <p class="muted small">Shortcut: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>. Only empty fields are filled. You click Submit.</p>
+  </section>
+
+  <section id="result" hidden></section>
+
+  <section id="actions" hidden>
+    <button id="applied">I submitted it: mark as Applied</button>
+    <a id="bank" target="_blank" rel="noopener" hidden>Answer new questions in the Answer Bank →</a>
+  </section>
+
+  <script src="popup.js" type="module"></script>
+</body>
+</html>

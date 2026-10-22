@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TrackJob Autofill settings</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="options">
+  <h1>TrackJob Autofill</h1>
+  <p class="muted">The extension reads your Applicant details, Answer Bank and tailored PDFs from your own TrackJob, using the login you already have in this browser. Nothing is stored by the extension except the URL below.</p>
+
+  <label for="url">TrackJob URL</label>
+  <div class="inline">
+    <input id="url" type="url" placeholder="http://127.0.0.1:3210" spellcheck="false">
+    <button id="save" class="primary">Save and test</button>
+  </div>
+  <p id="status" class="muted"></p>
+
+  <h2>Company career sites</h2>
+  <p class="muted">The page you're on always works (you click the button). Some companies embed the form in an iframe from another domain. Common ATS domains (Greenhouse, Lever, Ashby, Workday, …) are covered already. Allow all sites if a form on another domain isn't filled.</p>
+  <label class="check"><input id="all" type="checkbox"> Allow filling embedded forms on any site</label>
+
+  <script src="options.js" type="module"></script>
+</body>
+</html>

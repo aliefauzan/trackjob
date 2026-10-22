@@ -202,6 +202,18 @@ export async function getDocument(id: number): Promise<DocumentRow | undefined> 
   return row;
 }
 
+/** Newest PDF per (job, kind) for many jobs in one query. */
+export async function latestPdfs(jobIds: number[]): Promise<Pick<DocumentRow, "job_id" | "kind" | "pdf_path">[]> {
+  if (!jobIds.length) return [];
+  const ownerId = await currentOwnerId();
+  const sql = getDb();
+  return sql<Pick<DocumentRow, "job_id" | "kind" | "pdf_path">[]>`
+    select distinct on (job_id, kind) job_id, kind, pdf_path from documents
+    where owner_id = ${ownerId} and job_id in ${sql(jobIds)} and kind in ('cv', 'cover_letter') and pdf_path is not null
+    order by job_id, kind, id desc
+  `;
+}
+
 export async function findDocumentByPdfPath(pdfPath: string): Promise<DocumentRow | undefined> {
   const ownerId = await currentOwnerId();
   const [row] = await getDb()<DocumentRow[]>`

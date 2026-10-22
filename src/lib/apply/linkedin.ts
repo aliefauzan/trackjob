@@ -3,11 +3,12 @@ import path from "node:path";
 import { chromium, type BrowserContext, type Locator, type Page } from "playwright";
 import { currentOwnerId } from "../auth";
 import { BROWSER_PROFILE_DIR } from "../db";
-import { getConfig } from "../settings";
-import { listAnswers, upsertAnswer } from "../repo";
+import { answerFor, loadAnswerSources, norm, rememberUnanswered } from "./answers";
 import type { ApplicantConfig } from "../config";
-import type { AnswerRow, JobRow } from "../types";
+import type { AnswerRow, Cv, JobRow } from "../types";
 import { sleep } from "../scraper/linkedin";
+
+export { answerFor };
 
 /**
  * Semi-automatic apply assistant.
@@ -62,7 +63,7 @@ export async function runApplyAssistant(
   files: { cvPdf: string | null; coverLetterPdf: string | null },
   progress: Progress,
 ): Promise<ApplyOutcome> {
-  const [applicant, answers] = await Promise.all([getConfig("applicant"), listAnswers()]);
+  const { applicant, bank: answers, cv } = await loadAnswerSources();
   const ctx = await openProfileContext();
   const page = ctx.pages()[0] ?? (await ctx.newPage());
   const unknownQuestions: string[] = [];
@@ -103,7 +104,7 @@ export async function runApplyAssistant(
     for (let step = 1; step <= 15; step++) {
       await sleep(1200);
       progress(`Filling Easy Apply step ${step}…`);
-      await fillStep(dialog, files, unknownQuestions, applicant, answers);
+      await fillStep(dialog, files, unknownQuestions, applicant, answers, cv);
 
       const submit = dialog.getByRole("button", { name: /submit application|kirim lamaran/i });
       if (await submit.isVisible().catch(() => false)) {
@@ -134,10 +135,7 @@ export async function runApplyAssistant(
     return await waitForUser(page, ctx, progress, "handed_off", unknownQuestions);
   } finally {
     // Remember new screening questions so you can answer them once in the Answer Bank.
-    const known = new Set(answers.map((answer) => norm(answer.question)));
-    for (const question of new Set(unknownQuestions)) {
-      if (!known.has(norm(question))) await upsertAnswer({ question, answer: "", tags: "linkedin,unanswered" });
-    }
+    await rememberUnanswered(unknownQuestions, "linkedin,unanswered", answers);
     await ctx.close().catch(() => {});
   }
 }
@@ -170,55 +168,6 @@ async function waitForUser(
 // Field filling
 // ---------------------------------------------------------------------------
 
-function norm(s: string) {
-  return s.toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
-}
-
-function similarity(a: string, b: string) {
-  const A = new Set(norm(a).split(" ").filter((w) => w.length > 2));
-  const B = new Set(norm(b).split(" ").filter((w) => w.length > 2));
-  if (!A.size || !B.size) return 0;
-  let hit = 0;
-  for (const w of A) if (B.has(w)) hit++;
-  return hit / Math.max(A.size, B.size);
-}
-
-function answerFor(question: string, a: ApplicantConfig, answers: AnswerRow[]): string | null {
-  const q = norm(question);
-  const builtin: [RegExp, string][] = [
-    // Before the city rule: "willing to relocate to another location?" is a Yes/No question.
-    [/(relocat|pindah domisili|bersedia ditempatkan|penempatan)/, a.willingToRelocate ? "Yes" : ""],
-    [/(english|bahasa inggris)/, a.englishLevel],
-    [/(when can you start|earliest start|available to start|start date|kapan bisa mulai)/, a.availableFrom || a.noticePeriod],
-    [/(mobile|phone|telepon|nomor hp|whatsapp)/, a.phone],
-    [/^(email|e mail)/, a.email],
-    [/(city|kota|location|lokasi)/, a.city],
-    [/linkedin/, a.linkedinUrl],
-    [/github/, a.githubUrl],
-    [/(portfolio|website|personal site)/, a.portfolioUrl],
-    [/(salary|gaji|compensation|ctc)/, a.expectedSalary],
-    [/(notice period|masa pemberitahuan|start date|available to start)/, a.noticePeriod],
-    [/^(first name|nama depan)/, a.fullName.split(" ")[0] ?? ""],
-    [/^(last name|nama belakang)/, a.fullName.split(" ").slice(1).join(" ")],
-    [/^(full name|nama lengkap|name)$/, a.fullName],
-  ];
-  // First matching rule owns the question; an empty value falls through to the Answer Bank, not to a later rule.
-  const rule = builtin.find(([re]) => re.test(q));
-  if (rule?.[1]) return rule[1];
-
-  let best: { score: number; answer: string } | null = null;
-  for (const row of answers) {
-    if (!row.answer.trim()) continue;
-    const s = similarity(question, row.question);
-    if (s >= 0.6 && (!best || s > best.score)) best = { score: s, answer: row.answer };
-  }
-  if (best) return best.answer;
-
-  // "How many years of experience do you have with X?" with no specific answer → overall years.
-  if (/years? of (work )?experience|berapa tahun/.test(q) && a.yearsOfExperience) return a.yearsOfExperience;
-  return null;
-}
-
 async function labelFor(field: Locator): Promise<string> {
   return field.evaluate((el) => {
     const id = el.getAttribute("id");
@@ -239,6 +188,7 @@ async function fillStep(
   unknown: string[],
   applicant: ApplicantConfig,
   answers: AnswerRow[],
+  cv: Cv | null,
 ) {
   // File uploads: résumé and (if asked) cover letter.
   const fileInputs = dialog.locator("input[type=file]");
@@ -257,7 +207,7 @@ async function fillStep(
     if (!(await f.isVisible().catch(() => false))) continue;
     if ((await f.inputValue().catch(() => "")).trim()) continue;
     const q = await labelFor(f);
-    const ans = q ? answerFor(q, applicant, answers) : null;
+    const ans = q ? answerFor(q, applicant, answers, cv) : null;
     if (ans) {
       const numeric = (await f.getAttribute("type")) === "number" || /years|tahun|number|angka/i.test(q);
       await f.fill(numeric ? (ans.match(/\d+(\.\d+)?/)?.[0] ?? ans) : ans);
@@ -278,7 +228,7 @@ async function fillStep(
     const firstIsPlaceholder = await s.evaluate((el) => /select|pilih/i.test((el as HTMLSelectElement).options[0]?.text ?? ""));
     if (current > 0 || (current === 0 && !firstIsPlaceholder)) continue;
     const q = await labelFor(s);
-    const ans = q ? answerFor(q, applicant, answers) : null;
+    const ans = q ? answerFor(q, applicant, answers, cv) : null;
     if (!ans) {
       if (q) unknown.push(q);
       continue;
@@ -296,7 +246,7 @@ async function fillStep(
     if (!(await fs_.locator("input[type=radio]").count())) continue;
     if (await fs_.locator("input[type=radio]:checked").count()) continue;
     const q = ((await fs_.locator("legend").first().innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
-    const ans = q ? answerFor(q, applicant, answers) : null;
+    const ans = q ? answerFor(q, applicant, answers, cv) : null;
     if (!ans) {
       if (q) unknown.push(q);
       continue;
