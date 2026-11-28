@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { requestOrigin } from "@/lib/request-origin";
 import { createClient } from "@/lib/supabase/server";
+import { safeNext } from "@/lib/safe-next";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const origin = requestOrigin(request);
   const code = url.searchParams.get("code");
-  const next = url.searchParams.get("next")?.startsWith("/") ? url.searchParams.get("next")! : "/";
+  const next = safeNext(url.searchParams.get("next"));
   if (!code) return NextResponse.redirect(new URL("/login?error=missing_code", origin));
 
   const supabase = await createClient();

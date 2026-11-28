@@ -1,10 +1,11 @@
 import { BriefcaseBusiness, Globe2, ShieldCheck } from "lucide-react";
+import { safeNext } from "@/lib/safe-next";
 
 export const metadata = { title: "Sign in" };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
-  const next = typeof params.next === "string" && params.next.startsWith("/") ? params.next : "/";
+  const next = safeNext(params.next);
   const error = typeof params.error === "string" ? params.error : null;
   const linkedinEnabled = process.env.NEXT_PUBLIC_LINKEDIN_LOGIN_ENABLED === "true";
 

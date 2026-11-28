@@ -2,6 +2,7 @@ import type { Provider } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { requestOrigin } from "@/lib/request-origin";
 import { createClient } from "@/lib/supabase/server";
+import { safeNext } from "@/lib/safe-next";
 
 const PROVIDERS = new Set<Provider>(["google", "linkedin_oidc"]);
 
@@ -9,7 +10,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const origin = requestOrigin(request);
   const provider = url.searchParams.get("provider") as Provider | null;
-  const next = url.searchParams.get("next")?.startsWith("/") ? url.searchParams.get("next")! : "/";
+  const next = safeNext(url.searchParams.get("next"));
   if (!provider || !PROVIDERS.has(provider) || (provider === "linkedin_oidc" && process.env.NEXT_PUBLIC_LINKEDIN_LOGIN_ENABLED !== "true")) {
     return NextResponse.redirect(new URL("/login?error=provider", origin));
   }
