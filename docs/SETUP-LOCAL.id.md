@@ -310,3 +310,9 @@ cd ~/trackjob-local && supabase db reset
 ```
 
 Setelah reset, ulangi langkah 4 (buat akun) dan perbarui `TRACKJOB_OWNER_ID` di `.env.local`.
+
+---
+
+## 12. Lanjut: bikin CV per lowongan
+
+CV khusus tiap lowongan dibuat di Google Docs dengan format CV General kamu sendiri: [CV-GOOGLE-DOCS.id.md](CV-GOOGLE-DOCS.id.md).

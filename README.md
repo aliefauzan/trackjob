@@ -11,6 +11,8 @@
 > Bahasa Indonesia: panduan pemakaian lengkap ada di [docs/README.id.md](docs/README.id.md).
 >
 > Setup lokal dari nol (Supabase lokal di Docker, tanpa akun cloud): [docs/SETUP-LOCAL.id.md](docs/SETUP-LOCAL.id.md).
+>
+> CV per lowongan di Google Docs (format CV General sendiri): [docs/CV-GOOGLE-DOCS.id.md](docs/CV-GOOGLE-DOCS.id.md).
 
 ```
 Scrape ─► Filter (your rules, no AI) ─► Score vs CV ─► Shortlist
