@@ -1,6 +1,6 @@
 /** Settings sidebar. Shared by the server page (?section=) and the client form. */
 export const SECTIONS = [
-  { key: "sources", label: "Job sources", hint: "LinkedIn, remote boards, queries" },
+  { key: "sources", label: "Job sources", hint: "LinkedIn, boards, Glints, Threads, web" },
   { key: "filters", label: "Filters", hint: "What gets skipped" },
   { key: "automation", label: "Automation", hint: "Schedule & thresholds" },
   { key: "ai", label: "AI models", hint: "API, models & instructions" },

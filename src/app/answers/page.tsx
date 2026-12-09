@@ -5,6 +5,9 @@ import { answerSeeds } from "@/lib/answer-seeds";
 import { ActionButton } from "@/components/client";
 import { Card, PageHeader } from "@/components/ui";
 import * as repo from "@/lib/repo";
+import { plural } from "@/lib/plural";
+
+export const metadata = { title: "Answer bank" };
 
 const STARTERS = [
   "Are you legally authorized to work in Indonesia?",
@@ -65,7 +68,7 @@ export default async function AnswersPage() {
                 ))}
               </ul>
               <ActionButton action={fillAnswersFromProfile} className="btn btn-primary btn-sm">
-                Save {seeds.length} answers
+                Save {plural(seeds.length, "answer")}
               </ActionButton>
             </Card>
           )}
@@ -98,14 +101,14 @@ function AnswerForm({ id, question, answer, tags, highlight, compact }: { id?: n
           <div className="mb-1.5 text-sm font-medium">{question}</div>
         </>
       ) : (
-        <input name="question" defaultValue={question} placeholder="Question" className="input mb-2 font-medium" required />
+        <input name="question" aria-label="Question" defaultValue={question} placeholder="Question" className="input mb-2 font-medium" required />
       )}
-      <textarea name="answer" defaultValue={answer} rows={compact ? 1 : 2} placeholder="Your answer (for Yes/No questions write exactly Yes or No)" className="input" />
-      <div className="mt-2 flex items-center gap-2">
-        {!compact && <input name="tags" defaultValue={tags} placeholder="tags" className="input w-40 text-xs" />}
+      <textarea name="answer" aria-label={question ? `Answer: ${question}` : "Answer"} defaultValue={answer} rows={compact ? 2 : 3} placeholder="Your answer (for Yes/No questions write exactly Yes or No)" className="input" />
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {!compact && <input name="tags" aria-label="Tags" defaultValue={tags} placeholder="tags" className="input w-40 min-w-0 flex-1 text-xs sm:flex-none" />}
         <div className="flex-1" />
         {id && (
-          <ActionButton action={removeAnswer.bind(null, id)} className="btn btn-ghost btn-sm">
+          <ActionButton action={removeAnswer.bind(null, id)} className="btn btn-ghost btn-sm" label="Delete answer">
             <Trash2 className="size-3" />
           </ActionButton>
         )}

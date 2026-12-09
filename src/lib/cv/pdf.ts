@@ -6,7 +6,10 @@ import { CV_DIR } from "../db";
 let browser: Browser | null = null;
 
 async function getBrowser() {
-  if (!browser || !browser.isConnected()) browser = await chromium.launch({ headless: true });
+  // Playwright's bundled Chromium first; installed Chrome when that isn't downloaded yet.
+  if (!browser || !browser.isConnected()) {
+    browser = await chromium.launch({ headless: true }).catch(() => chromium.launch({ headless: true, channel: "chrome" }));
+  }
   return browser;
 }
 

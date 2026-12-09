@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { searchConfigSchema, type SearchConfig } from "./config";
-import { ageDays, filterReason, requiredYears } from "./filters";
+import { ageDays, filterReason, looksRemote, requiredYears } from "./filters";
 
 // filters.ts also exposes DB-backed helpers; keep those dependencies out of unit tests.
 vi.mock("./repo", () => ({}));
@@ -108,5 +108,23 @@ describe("ageDays", () => {
 
   it("treats unparseable dates as fresh", () => {
     expect(ageDays({ posted_at: "not a date", scraped_at: "" })).toBe(0);
+  });
+});
+
+describe("looksRemote", () => {
+  it("keeps postings that say remote or WFH", () => {
+    expect(looksRemote({ title: "Backend Engineer", location: "Indonesia (Remote)" })).toBe(true);
+    expect(looksRemote({ title: "Dev", location: "Jakarta", description_text: "Fully WFH, flexible hours" })).toBe(true);
+  });
+  it("drops onsite postings", () => {
+    expect(looksRemote({ title: "DevOps Engineer", location: "Warsaw, Poland", description_text: "Office in Warsaw." })).toBe(false);
+    expect(looksRemote({ title: "Software Engineer II (Onsite)", location: "Aurora, CO", description_text: "remote not available" })).toBe(false);
+  });
+});
+
+
+describe("requiredYears: decimals", () => {
+  it("reads 2.5 years as 2.5, not 5", () => {
+    expect(requiredYears("About You • Minimum 2.5 years of experience as an iOS developer.")?.years).toBe(2.5);
   });
 });

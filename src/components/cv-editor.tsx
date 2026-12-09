@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import type { Cv } from "@/lib/types";
+import { useUnsaved } from "./use-unsaved";
 
 /**
  * Friendly CV editor: bullets are one-per-line textareas, skills are
@@ -21,6 +22,7 @@ export function CvEditor({
   const [raw, setRaw] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
+  const { dirty, markSaved } = useUnsaved(raw ?? JSON.stringify(cv));
 
   const set = <K extends keyof Cv>(k: K, v: Cv[K]) => setCv((c) => ({ ...c, [k]: v }));
   const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -31,16 +33,19 @@ export function CvEditor({
       const res = await onSave(json);
       setMsg(res.ok ? { ok: true, text: "Saved." } : { ok: false, text: res.error ?? "Failed" });
       if (res.ok && raw) {
-        setCv(JSON.parse(raw));
+        const next = JSON.parse(raw) as Cv;
+        setCv(next);
         setRaw(null);
-      }
+        markSaved(JSON.stringify(next));
+      } else if (res.ok) markSaved(json);
     });
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      {/* Sticky so Save stays in reach while editing a long CV. */}
+      <div className="sticky top-12 z-10 -mx-1 flex flex-wrap items-center justify-between gap-2 bg-card px-1 py-2">
         <div className="flex gap-1 rounded-lg bg-zinc-100 p-1 text-xs">
-          <button className={`rounded-md px-2.5 py-1 ${raw === null ? "bg-white font-medium shadow-xs" : ""}`} 
+          <button aria-pressed={raw === null} className={`rounded-md px-2.5 py-1 ${raw === null ? "bg-white font-medium shadow-xs" : ""}`} 
             onClick={() => {
               if (raw === null) return;
               try {
@@ -53,12 +58,14 @@ export function CvEditor({
           >
             Form
           </button>
-          <button className={`rounded-md px-2.5 py-1 ${raw !== null ? "bg-white font-medium shadow-xs" : ""}`} onClick={() => setRaw(JSON.stringify(cv, null, 2))}>
+          <button aria-pressed={raw !== null} className={`rounded-md px-2.5 py-1 ${raw !== null ? "bg-white font-medium shadow-xs" : ""}`} onClick={() => setRaw(JSON.stringify(cv, null, 2))}>
             Raw JSON
           </button>
         </div>
         <div className="flex items-center gap-3">
-          {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
+          <span role="status" className={`text-xs ${dirty && !pending ? "font-medium text-amber-800" : msg?.ok ? "text-emerald-700" : "text-red-700"}`}>
+            {dirty && !pending ? "Unsaved changes" : msg?.text}
+          </span>
           <button className="btn btn-primary" onClick={save} disabled={pending}>
             {pending && <Loader2 className="size-3.5 animate-spin" />} {saveLabel}
           </button>
@@ -70,10 +77,10 @@ export function CvEditor({
       ) : (
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Name" value={cv.name} onChange={(v) => set("name", v)} />
+            <Field label="Name" autoComplete="name" value={cv.name} onChange={(v) => set("name", v)} />
             <Field label="Headline" value={cv.headline} onChange={(v) => set("headline", v)} />
-            <Field label="Email" value={cv.contact.email} onChange={(v) => set("contact", { ...cv.contact, email: v })} />
-            <Field label="Phone" value={cv.contact.phone} onChange={(v) => set("contact", { ...cv.contact, phone: v })} />
+            <Field label="Email" type="email" autoComplete="email" value={cv.contact.email} onChange={(v) => set("contact", { ...cv.contact, email: v })} />
+            <Field label="Phone" type="tel" autoComplete="tel" value={cv.contact.phone} onChange={(v) => set("contact", { ...cv.contact, phone: v })} />
             <Field label="Location" value={cv.contact.location} onChange={(v) => set("contact", { ...cv.contact, location: v })} />
             <Field
               label="Links (label | url, one per line)"
@@ -101,8 +108,9 @@ export function CvEditor({
                   <div className="mb-2 text-sm font-medium">
                     {e.title} · {e.company} <span className="font-normal text-zinc-500">({e.start} – {e.end})</span>
                   </div>
-                  <Field
+                  <LinesField
                     label="Bullets (one per line)"
+                    name={`Bullets (one per line) for ${e.title} at ${e.company}`}
                     textarea
                     rows={Math.max(3, e.bullets.length + 1)}
                     value={e.bullets.join("\n")}
@@ -120,8 +128,9 @@ export function CvEditor({
                 {cv.projects.map((p, i) => (
                   <div key={i} className="rounded-lg border border-zinc-200 p-3">
                     <div className="mb-2 text-sm font-medium">{p.name}</div>
-                    <Field
+                    <LinesField
                       label="Bullets (one per line)"
+                      name={`Bullets (one per line) for ${p.name}`}
                       textarea
                       rows={Math.max(2, p.bullets.length + 1)}
                       value={p.bullets.join("\n")}
@@ -133,7 +142,7 @@ export function CvEditor({
             </div>
           )}
 
-          <Field
+          <LinesField
             label="Skills (Category: a, b, c — one group per line)"
             textarea
             rows={Math.max(3, cv.skills.length + 1)}
@@ -151,9 +160,9 @@ export function CvEditor({
             }
           />
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Certifications (one per line)" textarea rows={3} value={cv.certifications.join("\n")} onChange={(v) => set("certifications", lines(v))} />
-            <Field label="Achievements (one per line)" textarea rows={3} value={cv.achievements.join("\n")} onChange={(v) => set("achievements", lines(v))} />
-            <Field label="Languages (one per line)" textarea rows={3} value={cv.languages.join("\n")} onChange={(v) => set("languages", lines(v))} />
+            <LinesField label="Certifications (one per line)" textarea rows={3} value={cv.certifications.join("\n")} onChange={(v) => set("certifications", lines(v))} />
+            <LinesField label="Achievements (one per line)" textarea rows={3} value={cv.achievements.join("\n")} onChange={(v) => set("achievements", lines(v))} />
+            <LinesField label="Languages (one per line)" textarea rows={3} value={cv.languages.join("\n")} onChange={(v) => set("languages", lines(v))} />
           </div>
           <p className="text-xs text-zinc-500">Edit roles, dates, education and project details in Raw JSON.</p>
         </div>
@@ -162,14 +171,39 @@ export function CvEditor({
   );
 }
 
+/**
+ * A textarea parsed into a list (bullets, skills…). It keeps what you type as is and only
+ * parses it for the CV, so a trailing space or a new empty line is not removed mid-typing.
+ */
+function LinesField(props: Parameters<typeof Field>[0]) {
+  const [text, setText] = useState(props.value);
+  return (
+    <Field
+      {...props}
+      value={text}
+      onChange={(v) => {
+        setText(v);
+        props.onChange(v);
+      }}
+    />
+  );
+}
+
 function Field({
   label,
+  name,
   value,
   onChange,
   textarea,
   rows = 3,
+  type,
+  autoComplete,
 }: {
   label: string;
+  type?: string;
+  autoComplete?: string;
+  /** Accessible name when the visible label repeats (e.g. one "Bullets" box per role). */
+  name?: string;
   value: string;
   onChange: (v: string) => void;
   textarea?: boolean;
@@ -179,9 +213,9 @@ function Field({
     <div>
       <label className="label">{label}</label>
       {textarea ? (
-        <textarea className="input text-sm" rows={rows} value={value} onChange={(e) => onChange(e.target.value)} />
+        <textarea aria-label={name ?? label} className="input field-sizing-content max-w-full min-w-0 text-sm [overflow-wrap:anywhere]" rows={rows} value={value} onChange={(e) => onChange(e.target.value)} />
       ) : (
-        <input className="input" value={value} onChange={(e) => onChange(e.target.value)} />
+        <input aria-label={name ?? label} type={type} autoComplete={autoComplete} className="input" value={value} onChange={(e) => onChange(e.target.value)} />
       )}
     </div>
   );
@@ -195,7 +229,7 @@ export function TextDocEditor({ initial, onSave }: { initial: string; onSave: (t
     <div className="space-y-2">
       <textarea className="input min-h-[320px] text-sm leading-relaxed" value={text} onChange={(e) => setText(e.target.value)} />
       <div className="flex items-center justify-end gap-3">
-        {msg && <span className="text-xs text-zinc-500">{msg}</span>}
+        <span role="status" className="text-xs text-zinc-500">{msg}</span>
         <CopyButton text={text} />
         <button
           className="btn btn-primary"
@@ -250,7 +284,7 @@ export function Checklist({ items, done, onChange }: { items: string[]; done: nu
                 start(() => onChange([...next]));
               }}
             />
-            <span className={state.has(i) ? "text-zinc-400 line-through" : ""}>{item}</span>
+            <span className={state.has(i) ? "text-zinc-500 line-through" : ""}>{item}</span>
           </label>
         </li>
       ))}

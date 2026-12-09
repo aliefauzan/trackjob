@@ -14,7 +14,7 @@ function containsWord(haystack: string, needle: string) {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, "iu").test(haystack);
 }
 
-const YEARS_RE = /(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to|s\.?\s?d\.?|sampai)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?|tahun)\b/gi;
+const YEARS_RE = /(?<![\d.,])(\d{1,2}(?:[.,]5)?)\s*(?:\+|plus)?\s*(?:(?:-|–|to|s\.?\s?d\.?|sampai)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?|tahun)\b/gi;
 /** Words near the number that make it an experience requirement… */
 const YEARS_CONTEXT = /experien|pengalaman|working|hands-on|professional|commercial|industry|relevant|minimal|minimum|at least|track record/i;
 /** …and words that make it something else (age limits, company history, nice-to-haves). */
@@ -24,7 +24,7 @@ const YEARS_NOT = /usia|umur|\bage\b|old\b|founded|berdiri|since|sejak|prefer|ni
 export function requiredYears(text: string): { years: number; snippet: string } | null {
   let best: { years: number; snippet: string } | null = null;
   for (const m of text.matchAll(YEARS_RE)) {
-    const years = Number(m[1]);
+    const years = Number(m[1].replace(",", "."));
     if (!years || years > 15) continue;
     const at = m.index ?? 0;
     const sentence = text.slice(Math.max(0, at - 50), at + m[0].length + 60);
@@ -77,6 +77,16 @@ export async function refilterJobs(dryRun: boolean): Promise<{ skipped: number; 
 }
 
 /** Age of a posting in days: posted date when known, else when we first saw it. */
+/**
+ * LinkedIn's guest search ignores f_WT=2 at times and returns onsite jobs for a
+ * remote query. Keep a remote-query result only when the posting itself says remote.
+ */
+export function looksRemote(job: { title?: string | null; location?: string | null; description_text?: string | null }): boolean {
+  if (/\(\s*on-?site\s*\)/i.test(job.title ?? "")) return false;
+  const text = `${job.title ?? ""} ${job.location ?? ""} ${job.description_text ?? ""}`;
+  return /\bremote\b|\bwfh\b|work from home|work from anywhere|\bremoto\b|télétravail/i.test(text);
+}
+
 export function ageDays(job: { posted_at: string | null; scraped_at: string }): number {
   const raw = job.posted_at ?? job.scraped_at;
   const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw.replace(" ", "T") + (raw.includes("T") ? "" : "Z"));

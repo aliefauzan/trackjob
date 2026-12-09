@@ -8,6 +8,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const next = safeNext(params.next);
   const error = typeof params.error === "string" ? params.error : null;
   const linkedinEnabled = process.env.NEXT_PUBLIC_LINKEDIN_LOGIN_ENABLED === "true";
+  const devEmailLogin = process.env.TRACKJOB_DEV_EMAIL_LOGIN === "true";
 
   return (
     <main className="grid min-h-screen bg-[#f5f7f4] lg:grid-cols-[1.1fr_0.9fr]">
@@ -48,7 +49,17 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             )}
           </div>
 
-          <p className="mt-6 text-center text-xs leading-5 text-zinc-400">By continuing, you agree to the <a href="/terms" className="underline hover:text-zinc-600">Terms of Service</a> and <a href="/privacy" className="underline hover:text-zinc-600">Privacy Policy</a>.</p>
+          {devEmailLogin && (
+            <form action="/auth/dev-sign-in" method="post" className="mt-6 space-y-3 border-t border-black/[0.07] pt-6">
+              <p className="text-xs font-semibold tracking-[0.14em] text-zinc-500 uppercase">Local dev login</p>
+              <input type="hidden" name="next" value={next} />
+              <input name="email" type="email" autoComplete="username" required placeholder="Email" className="h-11 w-full rounded-xl border border-black/10 px-3 text-sm" />
+              <input name="password" type="password" autoComplete="current-password" required placeholder="Password" className="h-11 w-full rounded-xl border border-black/10 px-3 text-sm" />
+              <button type="submit" className="btn flex h-11 w-full justify-center text-sm font-semibold">Sign in with email</button>
+            </form>
+          )}
+
+          <p className="mt-6 text-center text-xs leading-5 text-zinc-500">By continuing, you agree to the <a href="/terms" className="underline hover:text-zinc-600">Terms of Service</a> and <a href="/privacy" className="underline hover:text-zinc-600">Privacy Policy</a>.</p>
         </div>
       </section>
     </main>

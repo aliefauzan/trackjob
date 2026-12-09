@@ -1,0 +1,45 @@
+/**
+ * Turn a task's progress text ("Scored 12/79") and start time into what the task toast shows:
+ * how far along it is, how long it has run, and roughly when it will finish.
+ */
+
+export interface TaskProgressView {
+  done: number | null;
+  total: number | null;
+  /** 0–100, or null when the progress text has no "n/m" count. */
+  percent: number | null;
+  elapsedMs: number;
+  /** Estimated time left from the average pace so far; null until at least one item is done. */
+  etaMs: number | null;
+}
+
+export function taskProgress(progress: string | null, startedAt: string | null, now = Date.now()): TaskProgressView {
+  const start = startedAt ? Date.parse(startedAt) : NaN;
+  const elapsedMs = Number.isNaN(start) ? 0 : Math.max(0, now - start);
+  // The last "n/m" in the text: "page 2/3" style counts earlier in a message are less useful.
+  const counts = [...(progress ?? "").matchAll(/(\d+)\s*\/\s*(\d+)/g)].at(-1);
+  if (!counts) return { done: null, total: null, percent: null, elapsedMs, etaMs: null };
+  const done = Number(counts[1]);
+  const total = Number(counts[2]);
+  if (!total || done > total) return { done: null, total: null, percent: null, elapsedMs, etaMs: null };
+  const percent = Math.round((done / total) * 100);
+  const etaMs = done > 0 && elapsedMs > 0 ? Math.round((elapsedMs / done) * (total - done)) : null;
+  return { done, total, percent, elapsedMs, etaMs };
+}
+
+/** 75_000 -> "1m 15s"; 3_900_000 -> "1h 5m"; under a minute -> "45s". */
+export function formatDuration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ${s % 60}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+/** Clock time the task should finish, e.g. "13:52". */
+export function finishClock(etaMs: number, now = Date.now()): string {
+  return new Date(now + etaMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+/** A queued task that has waited this long with nothing running means the worker is not picking tasks up. */
+export const STUCK_QUEUE_MS = 20_000;

@@ -1,6 +1,7 @@
 import * as cheerio from "cheerio";
 import { BOARD_LABEL, REMOTE_BOARDS, type RemoteBoard, type RemoteBoardsConfig, type SearchConfig } from "../config";
 import { htmlToText } from "./linkedin";
+import { fixMojibake } from "../text-repair";
 
 /**
  * International remote job boards with public APIs / RSS feeds. No login, one
@@ -45,6 +46,8 @@ const money = (min: unknown, max: unknown, cur = "USD") => {
   const a = Number(min) || 0;
   const b = Number(max) || 0;
   if (!a && !b) return null;
+  // Posters sometimes type rupiah into a USD field: no job pays USD 3M+ a year.
+  if (cur === "USD" && Math.max(a, b) >= 3_000_000) cur = "IDR";
   const f = (x: number) => x.toLocaleString("en-US");
   return a && b ? `${cur} ${f(a)}–${f(b)}` : `${cur} ${f(a || b)}`;
 };
@@ -80,15 +83,17 @@ async function remoteok(): Promise<RemoteJob[]> {
       source: "remoteok",
       external_id: str(j.id),
       url: str(j.url) || `https://remoteok.com/remote-jobs/${str(j.slug)}`,
-      title: str(j.position),
-      company: str(j.company),
+      // Remote OK's API sends UTF-8 text decoded as Latin-1 ("thatâs"): repair it.
+      title: fixMojibake(str(j.position)),
+      company: fixMojibake(str(j.company)),
       company_logo: str(j.company_logo || j.logo) || null,
-      region: str(j.location),
+      region: fixMojibake(str(j.location)),
       employment_type: null,
-      description_html: str(j.description),
-      description_text: htmlToText(str(j.description)),
+      description_html: fixMojibake(str(j.description)),
+      description_text: htmlToText(fixMojibake(str(j.description))),
       posted_at: iso(j.date ?? j.epoch),
-      salary: money(j.salary_min, j.salary_max),
+      // Remote OK's salary fields are yearly.
+      salary: money(j.salary_min, j.salary_max)?.concat(" /year") ?? null,
       tags: Array.isArray(j.tags) ? j.tags.map(str) : [],
     }));
 }
@@ -184,7 +189,9 @@ const WINDOW_MS = { day: 86_400_000, week: 7 * 86_400_000, month: 30 * 86_400_00
 
 export function withinWindow(postedAt: string | null, window: SearchConfig["postedWithin"]): boolean {
   if (!postedAt || window === "any") return true;
-  return Date.now() - new Date(postedAt).getTime() <= WINDOW_MS[window];
+  const t = new Date(postedAt).getTime();
+  // An unreadable date is unknown, not old: keep the job.
+  return Number.isNaN(t) || Date.now() - t <= WINDOW_MS[window];
 }
 
 /** Fetch every enabled board; a failing board is reported, not fatal. */

@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requestOrigin } from "@/lib/request-origin";
 import { updateSession } from "@/lib/supabase/proxy";
 
-const PUBLIC_PATHS = ["/login", "/auth/callback", "/auth/sign-in", "/privacy", "/terms"];
+const PUBLIC_PATHS = ["/login", "/auth/callback", "/auth/sign-in", "/auth/dev-sign-in", "/privacy", "/terms"];
 
 export async function proxy(request: NextRequest) {
   const { response, user } = await updateSession(request);
@@ -16,7 +16,12 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(login);
   }
 
-  if (user && pathname === "/login") return NextResponse.redirect(new URL("/", requestOrigin(request)));
+  if (user && pathname === "/login") {
+    // Carry the session cookies just set (refresh or local auto-login) onto the redirect.
+    const redirect = NextResponse.redirect(new URL("/", requestOrigin(request)));
+    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+    return redirect;
+  }
   return response;
 }
 

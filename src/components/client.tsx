@@ -6,23 +6,30 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { cancelTask, runTask, setJobStage } from "@/app/actions";
 import { STAGE_LABEL, STAGES, type Stage, type TaskRow, type TaskType } from "@/lib/types";
+import { ageLabel, toDate } from "./ui";
+import { finishClock, formatDuration, STUCK_QUEUE_MS, taskProgress } from "@/lib/task-progress";
 
 // ---------------------------------------------------------------------------
 // Sidebar nav link with active state
 // ---------------------------------------------------------------------------
 
-export function NavLink({ href, children, variant = "side" }: { href: string; children: ReactNode; variant?: "side" | "top" | "menu" | "bottom" }) {
+export function NavLink({ href, children, count, variant = "side" }: { href: string; children: ReactNode; count?: number; variant?: "side" | "menu" | "tab" }) {
   const path = usePathname();
-  const active = href === "/" ? path === "/" : path.startsWith(href);
+  // Job detail pages (/jobs/123) can belong to any step, so "/jobs" only matches its own list.
+  const active = href === "/" ? path === "/" : href === "/jobs" ? path === "/jobs" || path === "/jobs/new" : path === href || path.startsWith(`${href}/`);
   const classes = {
-    side: `flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition ${active ? "bg-zinc-900 font-medium text-white" : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"}`,
-    top: `flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium transition ${active ? "bg-emerald-50 text-emerald-900 shadow-[inset_0_0_0_1px_rgba(13,118,110,0.08)]" : "text-zinc-600 hover:bg-black/[0.035] hover:text-zinc-950"}`,
-    menu: `flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? "bg-emerald-50 text-emerald-900" : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950"}`,
-    bottom: `flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[10px] font-medium transition ${active ? "text-emerald-800" : "text-zinc-500"}`,
+    side: `flex h-8 items-center gap-2 rounded-lg px-2 text-[14px] transition-colors ${active ? "bg-nav-active font-semibold text-foreground" : "text-foreground/80 hover:bg-hover hover:text-foreground"}`,
+    menu: `flex items-center gap-2 rounded-md px-2 py-1.5 text-[14px] transition-colors ${active ? "bg-nav-active font-semibold" : "text-foreground hover:bg-hover"}`,
+    tab: `flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[11px] font-medium ${active ? "text-foreground" : "text-muted-foreground"}`,
   };
+
+
   return (
     <Link href={href} className={classes[variant]} aria-current={active ? "page" : undefined}>
       {children}
+      {count != null && count > 0 && variant !== "tab" && (
+        <span className="ml-auto font-mono text-[12px] text-muted-foreground tabular-nums">{count}</span>
+      )}
     </Link>
   );
 }
@@ -48,34 +55,50 @@ export function TaskWatcher() {
   const router = useRouter();
   const [active, setActive] = useState<TaskRow[]>([]);
   const [failed, setFailed] = useState<{ id: number; type: TaskType; error: string | null }[]>([]);
-  const last = useRef<number | null>(null);
+  /** Finished task ids already seen; null until the first poll, so old tasks don't count as new. */
+  const seen = useRef<Set<number> | null>(null);
+  // Clock for elapsed time and estimates, advanced on every poll (render must stay pure).
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     let stop = false;
-    const poll = async () => {
+    const poll = async (): Promise<boolean> => {
       try {
         const res = await fetch("/api/tasks", { cache: "no-store" });
         const data = (await res.json()) as {
           active: TaskRow[];
-          lastFinishedId: number;
           recent: { id: number; type: TaskType; status: string; error: string | null }[];
         };
-        if (stop) return;
+        if (stop) return false;
         setActive(data.active);
-        if (last.current !== null && data.lastFinishedId !== last.current) {
+        setNow(Date.now());
+        const fresh = seen.current ? data.recent.filter((r) => !seen.current!.has(r.id)) : [];
+        if (fresh.length) {
           router.refresh();
-          setFailed(data.recent.filter((r) => r.status === "failed" && r.id > (last.current ?? 0)).map((r) => ({ id: r.id, type: r.type, error: r.error })));
+          const newFailures = fresh.filter((r) => r.status === "failed").map((r) => ({ id: r.id, type: r.type, error: r.error }));
+          // Keep failures you have not dismissed yet; add the new ones.
+          if (newFailures.length) setFailed((x) => [...x.filter((f) => !newFailures.some((n) => n.id === f.id)), ...newFailures]);
         }
-        last.current = data.lastFinishedId;
+        seen.current = new Set([...(seen.current ?? []), ...data.recent.map((r) => r.id)]);
+        return data.active.length > 0;
       } catch {
         /* dev server restarting */
+        return false;
       }
     };
-    poll();
-    const t = setInterval(poll, 2000);
+    // Every 2 s while something runs, every 10 s when idle; a task you start polls at once.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = async () => {
+      clearTimeout(timer);
+      const busy = await poll();
+      if (!stop) timer = setTimeout(run, busy ? 2000 : 10_000);
+    };
+    void run();
+    addEventListener("trackjob:tasks", run);
     return () => {
       stop = true;
-      clearInterval(t);
+      clearTimeout(timer);
+      removeEventListener("trackjob:tasks", run);
     };
   }, [router]);
 
@@ -90,22 +113,56 @@ export function TaskWatcher() {
           <div className="mt-0.5 line-clamp-4 break-words">{f.error}</div>
         </div>
       ))}
-      {active.map((t) => (
-        <div key={t.id} className="rounded-lg border border-zinc-200 bg-white p-2 text-xs">
-          <div className="flex items-center justify-between gap-2 font-medium text-zinc-800">
-            <span className="flex items-center gap-1.5">
-              {t.status === "running" ? <Loader2 className="size-3 animate-spin" /> : <span className="size-1.5 rounded-full bg-zinc-300" />}
-              {TASK_LABEL[t.type] ?? t.type}
-            </span>
-            {t.status === "queued" && (
-              <button className="text-zinc-400 hover:text-zinc-700" onClick={() => cancelTask(t.id)}>
-                cancel
-              </button>
+      {active.map((t) => {
+        const view = taskProgress(t.progress, t.started_at, now);
+        const queuedMs = Math.max(0, now - Date.parse(t.created_at));
+        const anyRunning = active.some((a) => a.status === "running");
+        return (
+          <div key={t.id} className="rounded-lg border border-zinc-200 bg-white p-2 text-xs">
+            <div className="flex items-center justify-between gap-2 font-medium text-zinc-800">
+              <span className="flex items-center gap-1.5">
+                {t.status === "running" ? <Loader2 aria-hidden className="size-3 animate-spin" /> : <span aria-hidden className="size-1.5 rounded-full bg-zinc-300" />}
+                {TASK_LABEL[t.type] ?? t.type}
+              </span>
+              {t.status === "queued" && (
+                <button className="text-zinc-500 hover:text-zinc-700" onClick={() => cancelTask(t.id)}>
+                  cancel
+                </button>
+              )}
+            </div>
+            {t.status === "running" && view.percent !== null && (
+              <div
+                role="progressbar"
+                aria-label={`${TASK_LABEL[t.type] ?? t.type} progress`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={view.percent}
+                className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-100"
+              >
+                <div className="h-full rounded-full bg-blue-600 transition-[width] duration-500" style={{ width: `${view.percent}%` }} />
+              </div>
             )}
+            {t.status === "running" && (
+              <div className="mt-1 flex flex-wrap justify-between gap-x-2 tabular-nums text-zinc-600">
+                <span>{view.total !== null ? `${view.done}/${view.total} · ${view.percent}%` : `Running ${formatDuration(view.elapsedMs)}`}</span>
+                {view.total !== null && (
+                  <span>{view.etaMs !== null ? `~${formatDuration(view.etaMs)} left · done ${finishClock(view.etaMs, now)}` : "Estimating…"}</span>
+                )}
+              </div>
+            )}
+            {t.status === "queued" && (
+              <div className={`mt-0.5 ${!anyRunning && queuedMs > STUCK_QUEUE_MS ? "text-amber-700" : "text-zinc-500"}`}>
+                {anyRunning
+                  ? `Waiting for the task above to finish · ${formatDuration(queuedMs)}`
+                  : queuedMs > STUCK_QUEUE_MS
+                    ? `Not started after ${formatDuration(queuedMs)}. The worker may be down: check Docker is running and restart pnpm dev.`
+                    : "Starting…"}
+              </div>
+            )}
+            {t.progress && view.total === null && <div className="mt-0.5 line-clamp-3 text-zinc-500">{t.progress}</div>}
           </div>
-          {t.progress && <div className="mt-0.5 line-clamp-3 text-zinc-500">{t.progress}</div>}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -120,20 +177,25 @@ export function TaskButton({
   children,
   className = "btn",
   confirm,
+  label,
 }: {
   type: TaskType;
   payload?: Record<string, unknown>;
   children: ReactNode;
   className?: string;
   confirm?: string;
+  /** Accessible name when the visible text repeats on the page ("Tailor" on every row). */
+  label?: string;
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [started, setStarted] = useState(false);
   return (
     <span className="inline-flex flex-col">
       <button
         type="button"
         className={className}
+        aria-label={label}
         disabled={pending}
         onClick={() => {
           if (confirm && !window.confirm(confirm)) return;
@@ -141,13 +203,18 @@ export function TaskButton({
           start(async () => {
             const res = await runTask(type, payload);
             if (!res.ok) setError(res.error);
+            else {
+              setStarted(true);
+              dispatchEvent(new Event("trackjob:tasks"));
+            }
           });
         }}
       >
         {pending && <Loader2 className="size-3.5 animate-spin" />}
         {children}
       </button>
-      {error && <span className="mt-1 max-w-xs text-xs text-red-600">{error}</span>}
+      {error && <span role="alert" className="mt-1 max-w-xs text-xs text-red-700">{error}</span>}
+      <span role="status" className="sr-only">{pending ? "Starting…" : started ? "Started. Progress shows in Activity." : ""}</span>
     </span>
   );
 }
@@ -156,6 +223,7 @@ export function StageSelect({ jobId, stage, compact }: { jobId: number; stage: S
   const [pending, start] = useTransition();
   return (
     <select
+      aria-label="Status"
       className={`input ${compact ? "w-auto py-1 text-xs" : "w-auto"}`}
       value={stage}
       disabled={pending}
@@ -173,22 +241,90 @@ export function StageSelect({ jobId, stage, compact }: { jobId: number; stage: S
   );
 }
 
+/** Status picker that looks like a pill but is a native select (keyboard + screen reader friendly). */
+export function StatusSelect({ jobId, stage, options, dot, label = "Change status" }: { jobId: number; stage: Stage; options: Stage[]; dot: string; label?: string }) {
+  const [pending, start] = useTransition();
+  const [value, setValue] = useState(stage);
+  const [saved, setSaved] = useState(false);
+  return (
+    <span className={`relative inline-flex h-7 max-w-full items-center rounded-md bg-card shadow-[0_0_0_1px_var(--border)] hover:bg-muted ${pending ? "opacity-60" : ""}`}>
+      <span aria-hidden className={`pointer-events-none absolute left-2 size-1.5 rounded-full ${dot}`} />
+      <select
+        aria-label={label}
+        className="h-full max-w-full min-w-0 cursor-pointer appearance-none truncate rounded-md bg-transparent pr-6 pl-5 text-[12.5px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        value={value}
+        disabled={pending}
+        onChange={(e) => {
+          const next = e.target.value as Stage;
+          setValue(next);
+          setSaved(false);
+          start(async () => {
+            await setJobStage(jobId, next);
+            setSaved(true);
+          });
+        }}
+      >
+        {(options.includes(stage) ? options : [stage, ...options]).map((s) => (
+          <option key={s} value={s}>
+            {STAGE_LABEL[s]}
+          </option>
+        ))}
+      </select>
+      <svg aria-hidden viewBox="0 0 12 12" className="pointer-events-none absolute right-2 size-2.5 text-muted-foreground"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      <span role="status" className="sr-only">{pending ? "Saving status…" : saved ? "Status saved" : ""}</span>
+    </span>
+  );
+}
+
+/** Page title in the top bar, from the route. */
+const TITLES: [RegExp, string][] = [
+  [/^\/$/, "Today"],
+  [/^\/jobs\/new/, "Add a job"],
+  [/^\/jobs\/\d+/, "Job details"],
+  [/^\/jobs/, "Find jobs"],
+  [/^\/queue/, "Apply"],
+  [/^\/tracker/, "Track"],
+  [/^\/prep/, "Interview prep"],
+  [/^\/answers/, "Answer bank"],
+  [/^\/profile/, "Profile & CV"],
+  [/^\/activity/, "Activity"],
+  [/^\/settings/, "Settings"],
+];
+
+export function TopbarTitle() {
+  const path = usePathname();
+  const title = TITLES.find(([re]) => re.test(path))?.[1] ?? "TrackJob";
+  const cls = "min-w-0 flex-1 truncate text-[18px] leading-6 font-semibold lg:text-[20px] lg:leading-7";
+  // A job page has its own h1 (the job title); keep one h1 per page.
+  if (/^\/jobs\/\d+/.test(path)) return <p className={cls}>{title}</p>;
+  return <h1 className={cls}>{title}</h1>;
+}
+
 export function ActionButton({
   action,
   children,
   className = "btn",
   confirm,
+  label,
+  pressed,
 }: {
   action: () => Promise<unknown>;
   children: ReactNode;
   className?: string;
   confirm?: string;
+  /** Accessible name for icon-only buttons. */
+  label?: string;
+  /** For toggles (star): exposes aria-pressed. */
+  pressed?: boolean;
 }) {
   const [pending, start] = useTransition();
   return (
     <button
       type="button"
       className={className}
+      aria-label={label}
+      title={label}
+      aria-pressed={pressed}
       disabled={pending}
       onClick={() => {
         if (confirm && !window.confirm(confirm)) return;
@@ -200,5 +336,20 @@ export function ActionButton({
       {pending && <Loader2 className="size-3.5 animate-spin" />}
       {children}
     </button>
+  );
+}
+
+/** "17s ago" that keeps counting: every second for the first minute, then every 30s. */
+export function PostedAgo({ iso, className }: { iso: string; className?: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  const fresh = now - toDate(iso).getTime() < 60_000;
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), fresh ? 1_000 : 30_000);
+    return () => clearInterval(id);
+  }, [fresh]);
+  return (
+    <span className={className} suppressHydrationWarning title={toDate(iso).toLocaleString()}>
+      {ageLabel(iso, now)}
+    </span>
   );
 }

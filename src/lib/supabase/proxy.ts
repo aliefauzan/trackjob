@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { localAutoLoginCredentials } from "@/lib/local-auto-login";
 
 export async function updateSession(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -18,6 +19,19 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  const { data: { user } } = await supabase.auth.getUser();
+  let { data: { user } } = await supabase.auth.getUser();
+
+  // Running on your own machine: sign in as the dev user so there is no login page.
+  if (!user) {
+    const creds = localAutoLoginCredentials(process.env, {
+      host: request.headers.get("host"),
+      forwardedHost: request.headers.get("x-forwarded-host"),
+    });
+    if (creds) {
+      const { data, error } = await supabase.auth.signInWithPassword(creds);
+      if (error) console.warn(`[auth] local auto-login failed: ${error.message}`);
+      else user = data.user;
+    }
+  }
   return { response, user };
 }

@@ -55,7 +55,7 @@ export function PrepView({ row }: { row: PrepRow }) {
                       <a href={n.url} target="_blank" rel="noreferrer" className="font-medium hover:underline">
                         {n.title}
                       </a>{" "}
-                      <span className="text-xs text-zinc-400">{n.date}</span>
+                      <span className="text-xs text-zinc-500">{n.date}</span>
                       <div className="text-xs text-zinc-500">{n.why}</div>
                     </li>
                   ))}
@@ -125,7 +125,7 @@ export function PrepView({ row }: { row: PrepRow }) {
               <summary className="flex cursor-pointer list-none items-start gap-3">
                 <span className={`badge mt-0.5 ${CATEGORY_TONE[q.category] ?? ""}`}>{q.category}</span>
                 <span className="flex-1 text-sm font-medium">{q.question}</span>
-                <span className="text-xs text-zinc-400 group-open:hidden">show answer</span>
+                <span className="text-xs text-zinc-500 group-open:hidden">show answer</span>
               </summary>
               <div className="mt-3 space-y-2 pl-1 text-sm text-zinc-700">
                 <div className="text-xs text-zinc-500">Why they ask: {q.whyTheyAsk}</div>

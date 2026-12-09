@@ -35,6 +35,70 @@ export const remoteBoardsSchema = z.object({
     .default(["Worldwide", "Anywhere", "Global", "Remote", "Asia", "APAC", "Indonesia", "Southeast Asia", "GMT+7", "UTC+7", "GMT+8", "UTC+8"]),
 });
 
+/**
+ * Extra sources beyond LinkedIn and the remote boards. Indonesian boards use
+ * public search APIs (free, no login). Glints and Threads go through the
+ * Firecrawl CLI (paid credits, `firecrawl login` once). Web search goes
+ * through the agent-reach CLI (Exa, no login).
+ */
+export const EXTRA_SOURCES = ["kalibrr", "jobstreet", "glints", "threads", "firecrawl", "agentreach", "linkedinpost", "reddit", "n8n"] as const;
+export type ExtraSource = (typeof EXTRA_SOURCES)[number];
+export const EXTRA_SOURCE_LABEL: Record<ExtraSource, string> = {
+  kalibrr: "Kalibrr",
+  jobstreet: "JobStreet",
+  glints: "Glints",
+  threads: "Threads",
+  firecrawl: "Web (Firecrawl)",
+  agentreach: "Web search",
+  linkedinpost: "LinkedIn post",
+  reddit: "Reddit",
+  n8n: "n8n community",
+};
+
+export const firecrawlSourceSchema = z.object({
+  /** Glints search page per keyword, rendered by Firecrawl: 1 credit each. */
+  glints: z.boolean().default(false),
+  /** Firecrawl web search on threads.com per keyword, past week: 2 credits each. */
+  threads: z.boolean().default(false),
+  /** Extra Firecrawl web searches, past week, e.g. 'site:kalibrr.id "junior backend"'. 2 credits each. */
+  webQueries: z.array(z.string()).default([]),
+  /** Results per search (Firecrawl bills 2 credits per 10). */
+  resultsPerSearch: z.number().int().min(1).max(20).default(10),
+  /** Stop calling Firecrawl in a run once this many credits are spent. */
+  maxCreditsPerRun: z.number().int().min(0).max(500).default(30),
+  cliPath: z.string().default("firecrawl"),
+});
+
+export const agentReachSourceSchema = z.object({
+  /** agent-reach `web search` (Exa). No login. Twitter/Reddit are left out on purpose: they need a burner login first. */
+  enabled: z.boolean().default(false),
+  /** Free-form searches. Empty = "<keyword> job opening Indonesia <year>" per keyword. */
+  queries: z.array(z.string()).default([]),
+  limit: z.number().int().min(1).max(30).default(10),
+  cliPath: z.string().default("agent-reach"),
+  /** General web searches ("queries" above). Off = Threads searches only. */
+  web: z.boolean().default(true),
+  /** Also search threads.com posts per keyword through the same free web search (no login). */
+  threads: z.boolean().default(false),
+});
+
+export const extraSourcesSchema = z.object({
+  kalibrr: z.boolean().default(false),
+  jobstreet: z.boolean().default(false),
+  /** Glints search pages opened in headless Chrome on this machine. Free, slower (a few seconds per keyword). */
+  glintsBrowser: z.boolean().default(false),
+  /** Keywords for these sources. Empty = the keywords of your enabled search queries. */
+  keywords: z.array(z.string()).default([]),
+  firecrawl: firecrawlSourceSchema.default(firecrawlSourceSchema.parse({})),
+  agentReach: agentReachSourceSchema.default(agentReachSourceSchema.parse({})),
+  /**
+   * "Looking for a developer, comment or message me" posts from founders and
+   * clients: LinkedIn posts and Reddit [Hiring] posts (free web search), and the
+   * n8n community's job board (public JSON). Mostly freelance and contract work.
+   */
+  gigs: z.boolean().default(false),
+});
+
 /** LinkedIn's "Seniority level" values, keyed like experienceLevels. */
 export const SENIORITY_LABEL = {
   internship: "Internship",
@@ -53,6 +117,8 @@ export const searchConfigSchema = z.object({
   ]),
   /** LinkedIn f_TPR window. */
   postedWithin: z.enum(["day", "week", "month", "any"]).default("week"),
+  /** LinkedIn f_TPR in hours (1, 6, 12…). When set, it replaces postedWithin for LinkedIn. */
+  postedWithinHours: z.number().int().positive().optional(),
   /** LinkedIn f_WT: onsite=1, remote=2, hybrid=3. Empty = all. */
   workplace: z.array(z.enum(["onsite", "remote", "hybrid"])).default([]),
   /** LinkedIn f_E. Empty = all. */
@@ -85,6 +151,7 @@ export const searchConfigSchema = z.object({
   /** Job is dropped when the posting's seniority is one of these. LinkedIn's own filter lets many through. */
   excludeSeniority: z.array(z.enum(SENIORITY_KEYS)).default([]),
   remoteBoards: remoteBoardsSchema.default(remoteBoardsSchema.parse({})),
+  extraSources: extraSourcesSchema.default(extraSourcesSchema.parse({})),
 });
 
 export const automationConfigSchema = z.object({
@@ -203,6 +270,17 @@ export const configSchemas = {
 export type SearchConfig = z.infer<typeof searchConfigSchema>;
 export type RemoteBoardsConfig = z.infer<typeof remoteBoardsSchema>;
 export type RemoteBoard = (typeof REMOTE_BOARDS)[number];
+export type ExtraSourcesConfig = z.infer<typeof extraSourcesSchema>;
+
+/** Display name for a job's `source` column. */
+export function sourceLabel(source: string): string {
+  if (source === "linkedin") return "LinkedIn";
+  return (
+    (BOARD_LABEL as Record<string, string>)[source] ??
+    (EXTRA_SOURCE_LABEL as Record<string, string>)[source] ??
+    source.charAt(0).toUpperCase() + source.slice(1)
+  );
+}
 export type AutomationConfig = z.infer<typeof automationConfigSchema>;
 export type LlmConfig = z.infer<typeof llmConfigSchema>;
 export type ApplicantConfig = z.infer<typeof applicantConfigSchema>;

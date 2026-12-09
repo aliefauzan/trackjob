@@ -9,6 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 > Bahasa Indonesia: panduan pemakaian lengkap ada di [docs/README.id.md](docs/README.id.md).
+>
+> Setup lokal dari nol (Supabase lokal di Docker, tanpa akun cloud): [docs/SETUP-LOCAL.id.md](docs/SETUP-LOCAL.id.md).
 
 ```
 Scrape ─► Filter (your rules, no AI) ─► Score vs CV ─► Shortlist

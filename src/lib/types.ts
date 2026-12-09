@@ -22,13 +22,14 @@ export const STAGES = [
 ] as const;
 export type Stage = (typeof STAGES)[number];
 
+/** One name per status, used everywhere (badges, menus, board columns, timeline). */
 export const STAGE_LABEL: Record<Stage, string> = {
   new: "New",
   shortlisted: "Shortlisted",
-  ready: "Ready to apply",
-  applied: "Applied",
+  ready: "Not sent yet",
+  applied: "Waiting for reply",
   screening: "Screening",
-  assessment: "Test / Assessment",
+  assessment: "Assessment",
   interview_hr: "HR Interview",
   interview_user: "User Interview",
   interview_final: "Final Interview",
@@ -88,6 +89,7 @@ export const educationSchema = z.object({
   school: z.string(),
   degree: z.string().default(""),
   field: z.string().default(""),
+  location: z.string().default(""),
   start: z.string().default(""),
   end: z.string().default(""),
   details: z.array(z.string()).default([]),
@@ -221,6 +223,9 @@ export interface JobRow {
   interview_at: string | null;
   next_action_at: string | null;
   next_action_note: string | null;
+  /** Link to the job's CV tab in the CV Google Doc: the CV that was actually sent. */
+  cv_doc_url: string | null;
+  cv_doc_label: string | null;
   notes: string | null;
   contact_name: string | null;
   contact_email: string | null;

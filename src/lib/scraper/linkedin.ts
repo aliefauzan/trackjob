@@ -25,7 +25,10 @@ export interface JobCard {
   companyUrl: string | null;
   companyLogo: string | null;
   location: string | null;
+  /** Exact posting time worked out from "5 minutes ago" (ISO), else the card's date. */
   postedAt: string | null;
+  /** "5 minutes ago" as shown on the card. */
+  postedAgo: string | null;
   salary: string | null;
 }
 
@@ -42,13 +45,22 @@ export interface JobDetail {
   industries: string | null;
   applicants: string | null;
   applyType: "easy_apply" | "external" | "unknown";
+  /** "2 weeks ago" / "Reposted 3 days ago" as shown on the posting. */
+  postedAgo: string | null;
+  /** Posting time worked out from postedAgo (ISO timestamp), or null. */
+  postedAt: string | null;
+  /** Pay shown in the posting's compensation box, if any. */
+  salary: string | null;
+  /** LinkedIn shows "No longer accepting applications". */
+  closed: boolean;
 }
 
 export class RateLimitedError extends Error {}
 
 export function buildSearchUrl(keywords: string, location: string, cfg: SearchConfig, start: number, remoteOnly = false): string {
   const p = new URLSearchParams({ keywords, location, start: String(start) });
-  if (TPR[cfg.postedWithin]) p.set("f_TPR", TPR[cfg.postedWithin]);
+  if (cfg.postedWithinHours) p.set("f_TPR", `r${cfg.postedWithinHours * 3600}`);
+  else if (TPR[cfg.postedWithin]) p.set("f_TPR", TPR[cfg.postedWithin]);
   if (remoteOnly) p.set("f_WT", WT.remote);
   else if (cfg.workplace.length) p.set("f_WT", cfg.workplace.map((w) => WT[w]).join(","));
   if (cfg.experienceLevels.length) p.set("f_E", cfg.experienceLevels.map((e) => EXP[e]).join(","));
@@ -79,6 +91,7 @@ export async function searchPage(keywords: string, location: string, cfg: Search
     const id = card.attr("data-entity-urn")?.split(":").pop();
     if (!id) return;
     const href = card.find("a.base-card__full-link").attr("href") ?? "";
+    const postedAgo = clean(card.find("time").text()) || null;
     cards.push({
       externalId: id,
       url: href ? href.split("?")[0] : `https://www.linkedin.com/jobs/view/${id}`,
@@ -87,7 +100,8 @@ export async function searchPage(keywords: string, location: string, cfg: Search
       companyUrl: card.find(".base-search-card__subtitle a").attr("href")?.split("?")[0] ?? null,
       companyLogo: card.find("img").attr("data-delayed-url") ?? null,
       location: clean(card.find(".job-search-card__location").text()) || null,
-      postedAt: card.find("time").attr("datetime") ?? null,
+      postedAt: (postedAgo && agoToTimestamp(postedAgo)) || (card.find("time").attr("datetime") ?? null),
+      postedAgo,
       salary: clean(card.find(".job-search-card__salary-info").text()) || null,
     });
   });
@@ -109,6 +123,7 @@ export async function fetchDetail(externalId: string): Promise<JobDetail | null>
   const descriptionHtml = (descEl.html() ?? "").trim();
   const descriptionText = htmlToText(descriptionHtml);
 
+  const postedAgo = clean($(".posted-time-ago__text").first().text()) || null;
   const applyType = html.includes("apply-link-onsite")
     ? "easy_apply"
     : html.includes("apply-link-offsite")
@@ -128,7 +143,48 @@ export async function fetchDetail(externalId: string): Promise<JobDetail | null>
     industries: criteria["industries"] ?? null,
     applicants: clean($(".num-applicants__caption").text()) || null,
     applyType,
+    postedAgo,
+    postedAt: postedAgo ? agoToTimestamp(postedAgo) : null,
+    salary: clean($(".compensation__salary, .salary.compensation__salary").first().text()) || null,
+    closed: /no longer accepting applications/i.test(html),
   };
+}
+
+const AGO_UNIT_DAYS: Record<string, number> = { minute: 0, hour: 0, day: 1, week: 7, month: 30, year: 365 };
+
+/**
+ * "3 days ago", "Reposted 2 weeks ago", "an hour ago", "30+ days ago" → the
+ * calendar date that many days before `now` (YYYY-MM-DD). Null if unparseable.
+ */
+export function agoToDate(text: string, now: Date = new Date()): string | null {
+  const m = text.toLowerCase().match(/(\d+|an?|one)\+?\s*(minute|hour|day|week|month|year)s?\s+ago/);
+  if (!m) return null;
+  const n = /^\d+$/.test(m[1]) ? Number(m[1]) : 1;
+  const days = n * AGO_UNIT_DAYS[m[2]];
+  const d = new Date(now.getTime() - days * 86_400_000);
+  return d.toISOString().slice(0, 10);
+}
+
+const AGO_UNIT_SECONDS: Record<string, number> = {
+  second: 1, sec: 1, minute: 60, min: 60, hour: 3_600, hr: 3_600, day: 86_400, week: 604_800, month: 2_592_000, year: 31_536_000,
+  detik: 1, menit: 60, jam: 3_600, hari: 86_400, minggu: 604_800, bulan: 2_592_000, tahun: 31_536_000,
+};
+
+/**
+ * "17 seconds ago", "5 minutes ago", "Reposted 2 hours ago", "3 days ago",
+ * "2 jam yang lalu", "Just now" → the moment that long before `now` (ISO).
+ * Exact to the second for seconds/minutes/hours; days and up are approximate.
+ */
+export function agoToTimestamp(text: string, now: Date = new Date()): string | null {
+  const t = text.toLowerCase();
+  if (/\bjust now\b|\bbaru saja\b/.test(t)) return now.toISOString();
+  const m = t.match(/\b(\d+|an?|one|se)\+?\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|months?|years?|detik|menit|jam|hari|minggu|bulan|tahun)\b(?:\s+yang)?\s+(?:ago|lalu)/);
+  if (!m) return null;
+  const n = /^\d+$/.test(m[1]) ? Number(m[1]) : 1;
+  const unit = m[2].replace(/s$/, "");
+  const seconds = AGO_UNIT_SECONDS[unit];
+  if (seconds === undefined) return null;
+  return new Date(now.getTime() - n * seconds * 1000).toISOString();
 }
 
 /** Turn block-level tags into newlines so the plain text keeps its structure for the LLM. */

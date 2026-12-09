@@ -1,7 +1,8 @@
 "use client";
 
 import { Loader2, Plus, Trash2 } from "lucide-react";
-import { useState, useTransition, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode, useId } from "react";
+import { useUnsaved } from "@/components/use-unsaved";
 import { lookupTelegramChatId, refilterExisting, saveConfig, saveLlmConfig, testLightweightAi, testTelegram, testWritingAi } from "@/app/actions";
 import {
   BOARD_LABEL,
@@ -66,16 +67,17 @@ export function SettingsForm(props: Props) {
 
   return (
     <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-8">
-      <nav className="flex gap-1 overflow-x-auto rounded-xl bg-black/[0.025] p-1 lg:sticky lg:top-24 lg:w-52 lg:shrink-0 lg:flex-col lg:rounded-2xl lg:border lg:border-black/[0.055] lg:bg-white/55 lg:p-2 lg:shadow-[0_8px_28px_rgba(23,32,29,0.025)]">
+      <nav aria-label="Settings sections" className="flex flex-wrap gap-1 rounded-xl bg-black/[0.025] p-1 lg:sticky lg:top-24 lg:w-52 lg:shrink-0 lg:flex-col lg:rounded-2xl lg:border lg:border-black/[0.055] lg:bg-white/55 lg:p-2 lg:shadow-[0_8px_28px_rgba(23,32,29,0.025)]">
         {SECTIONS.map(({ key, label, hint }) => (
           <button
             key={key}
             type="button"
             onClick={() => pick(key)}
+            aria-current={active === key ? "page" : undefined}
             className={`shrink-0 rounded-xl px-3 py-2.5 text-left text-sm transition ${active === key ? "bg-white font-medium text-emerald-900 shadow-sm ring-1 ring-black/[0.055] lg:bg-emerald-50 lg:shadow-none lg:ring-0" : "text-zinc-600 hover:bg-white/70 hover:text-zinc-950"}`}
           >
             <span className="font-medium">{label}</span>
-            <span className={`hidden text-xs lg:block ${active === key ? "text-emerald-700/70" : "text-zinc-400"}`}>{hint}</span>
+            <span className={`hidden text-xs lg:block ${active === key ? "text-emerald-800" : "text-zinc-600"}`}>{hint}</span>
           </button>
         ))}
       </nav>
@@ -89,14 +91,14 @@ export function SettingsForm(props: Props) {
             {search.queries.map((q, i) => (
               <div key={i}>
               <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                <input type="checkbox" checked={q.enabled} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)) })} />
-                <input className="input" placeholder="Keywords, e.g. Frontend Developer" value={q.keywords} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, keywords: e.target.value } : x)) })} />
-                <input className="input w-56" placeholder="Location" value={q.location} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, location: e.target.value } : x)) })} />
+                <input type="checkbox" aria-label={`Search ${q.keywords || "this query"} @ ${q.location || "any location"}`} checked={q.enabled} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)) })} />
+                <input className="input" aria-label={`Keywords for query ${i + 1}`} placeholder="Keywords, e.g. Frontend Developer" value={q.keywords} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, keywords: e.target.value } : x)) })} />
+                <input className="input w-56" aria-label={`Location for query ${i + 1}`} placeholder="Location" value={q.location} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, location: e.target.value } : x)) })} />
                 <label className="flex shrink-0 items-center gap-1 text-xs text-zinc-600" title="Only remote roles for this query">
                   <input type="checkbox" checked={q.remoteOnly} onChange={(e) => setSearch({ ...search, queries: search.queries.map((x, j) => (j === i ? { ...x, remoteOnly: e.target.checked } : x)) })} />
                   Remote only
                 </label>
-                <button className="btn btn-ghost btn-sm" onClick={() => setSearch({ ...search, queries: search.queries.filter((_, j) => j !== i) })}>
+                <button className="btn btn-ghost btn-sm" aria-label={`Remove query ${q.keywords || i + 1}`} title="Remove query" onClick={() => setSearch({ ...search, queries: search.queries.filter((_, j) => j !== i) })}>
                   <Trash2 className="size-3.5" />
                 </button>
               </div>
@@ -162,10 +164,12 @@ export function SettingsForm(props: Props) {
           )}
         </div>
 
+        <ExtraSources search={search} setSearch={setSearch} />
+
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label className="label">Posted within</label>
-            <select className="input" value={search.postedWithin} onChange={(e) => setSearch({ ...search, postedWithin: e.target.value as SearchConfig["postedWithin"] })}>
+            <select aria-label="Posted within" className="input" value={search.postedWithin} onChange={(e) => setSearch({ ...search, postedWithin: e.target.value as SearchConfig["postedWithin"] })}>
               <option value="day">Past 24 hours</option>
               <option value="week">Past week</option>
               <option value="month">Past month</option>
@@ -174,7 +178,7 @@ export function SettingsForm(props: Props) {
           </div>
           <div>
             <label className="label">Pages per query (10 jobs each)</label>
-            <input type="number" min={1} max={10} className="input" value={search.maxPagesPerQuery} onChange={(e) => setSearch({ ...search, maxPagesPerQuery: Number(e.target.value) })} />
+            <input aria-label="Pages per query (10 jobs each)" type="number" min={1} max={10} className="input" value={search.maxPagesPerQuery} onChange={(e) => setSearch({ ...search, maxPagesPerQuery: Number(e.target.value) })} />
           </div>
           <label className="mt-5 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={search.easyApplyOnly} onChange={(e) => setSearch({ ...search, easyApplyOnly: e.target.checked })} /> Easy Apply only
@@ -204,7 +208,7 @@ export function SettingsForm(props: Props) {
       )}
 
       {active === "filters" && (
-      <Section title="Filters" subtitle="Rules that drop a job before the AI model scores it. Saves quota and keeps Discover realistic." configKey="search" value={search}>
+      <Section title="Filters" subtitle="Rules that drop a job before the AI model scores it. Saves quota and keeps Find jobs realistic." configKey="search" value={search}>
         <div className="grid gap-4 sm:grid-cols-2">
           <ListInput label="Skip if title contains" hint="e.g. Senior, Lead, Manager, Intern" value={search.excludeTitleKeywords} onChange={(v) => setSearch({ ...search, excludeTitleKeywords: v })} />
           <ListInput label="Skip these companies" value={search.excludeCompanies} onChange={(v) => setSearch({ ...search, excludeCompanies: v })} />
@@ -215,7 +219,7 @@ export function SettingsForm(props: Props) {
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <Num label="Only keep jobs posted in the last N days (0 = keep all)" value={search.maxJobAgeDays} onChange={(v) => setSearch({ ...search, maxJobAgeDays: v })} />
-            <p className="mt-1 text-xs text-zinc-500">Older New/Shortlisted jobs move to Skipped at the start of every run, so Discover only shows fresh postings. Starred jobs are kept.</p>
+            <p className="mt-1 text-xs text-zinc-500">Older New/Shortlisted jobs move to Skipped at the start of every run, so Find jobs only shows fresh postings. Starred jobs are kept.</p>
           </div>
           <div>
             <Num label="Skip if posting asks for more than N years (0 = off)" value={search.maxYearsRequired} onChange={(v) => setSearch({ ...search, maxYearsRequired: v })} />
@@ -241,14 +245,14 @@ export function SettingsForm(props: Props) {
           </label>
           <div>
             <label className="label">Schedule (cron)</label>
-            <input className="input w-48 font-mono" value={automation.cron} onChange={(e) => setAutomation({ ...automation, cron: e.target.value })} />
+            <input aria-label="Schedule (cron)" className="input w-48 font-mono" value={automation.cron} onChange={(e) => setAutomation({ ...automation, cron: e.target.value })} />
           </div>
           <div className="text-xs text-zinc-500">
             <code>0 8,13,19 * * *</code> = 08:00, 13:00, 19:00 daily · <code>0 */4 * * *</code> = every 4h
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-3">
-          <Num label="Shortlist when score ≥" value={automation.shortlistMinScore} onChange={(v) => setAutomation({ ...automation, shortlistMinScore: v })} />
+          <Num label="Best match when AI score ≥ (instant estimate needs +10)" value={automation.shortlistMinScore} onChange={(v) => setAutomation({ ...automation, shortlistMinScore: v })} />
           <Num label="Auto-tailor when score ≥" value={automation.autoTailorMinScore} onChange={(v) => setAutomation({ ...automation, autoTailorMinScore: v })} />
           <Num label="Max auto-tailors per run" value={automation.maxTailorPerRun} onChange={(v) => setAutomation({ ...automation, maxTailorPerRun: v })} />
           <Num label="Daily assisted-apply limit" value={automation.dailyApplyLimit} onChange={(v) => setAutomation({ ...automation, dailyApplyLimit: v })} />
@@ -276,7 +280,7 @@ export function SettingsForm(props: Props) {
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label className="label">Provider</label>
-              <select className="input" value={llm.lightweightProvider} onChange={(e) => setLlm({ ...llm, lightweightProvider: e.target.value as LlmConfig["lightweightProvider"] })}>
+              <select aria-label="Provider" className="input" value={llm.lightweightProvider} onChange={(e) => setLlm({ ...llm, lightweightProvider: e.target.value as LlmConfig["lightweightProvider"] })}>
                 <option value="claude">Claude CLI</option>
                 <option value="openai_compatible">API (OpenAI-compatible)</option>
               </select>
@@ -284,17 +288,17 @@ export function SettingsForm(props: Props) {
             {llm.lightweightProvider === "claude" ? (
               <div>
                 <label className="label">Claude scoring model</label>
-                <input className="input" value={llm.scoringModel} onChange={(e) => setLlm({ ...llm, scoringModel: e.target.value })} />
+                <input aria-label="Claude scoring model" className="input" value={llm.scoringModel} onChange={(e) => setLlm({ ...llm, scoringModel: e.target.value })} />
               </div>
             ) : (
               <>
                 <div>
                   <label className="label">API base URL</label>
-                  <input className="input font-mono" value={llm.lightweightApiBaseUrl} onChange={(e) => setLlm({ ...llm, lightweightApiBaseUrl: e.target.value })} />
+                  <input aria-label="API base URL" className="input font-mono" value={llm.lightweightApiBaseUrl} onChange={(e) => setLlm({ ...llm, lightweightApiBaseUrl: e.target.value })} />
                 </div>
                 <div>
                   <label className="label">Model ID</label>
-                  <input className="input font-mono" placeholder="gpt-5-nano" value={llm.lightweightApiModel} onChange={(e) => setLlm({ ...llm, lightweightApiModel: e.target.value })} />
+                  <input aria-label="Model ID" className="input font-mono" placeholder="gpt-5-nano" value={llm.lightweightApiModel} onChange={(e) => setLlm({ ...llm, lightweightApiModel: e.target.value })} />
                 </div>
               </>
             )}
@@ -302,7 +306,7 @@ export function SettingsForm(props: Props) {
           {llm.lightweightProvider === "openai_compatible" && (
             <div className="max-w-xl">
               <label className="label">Lightweight API key</label>
-              <input
+              <input aria-label="Lightweight API key"
                 type="password"
                 autoComplete="off"
                 className="input font-mono"
@@ -336,7 +340,7 @@ export function SettingsForm(props: Props) {
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
               <label className="label">Provider</label>
-              <select
+              <select aria-label="Provider"
                 className="input"
                 value={llm.writingProvider}
                 onChange={(e) => {
@@ -357,23 +361,23 @@ export function SettingsForm(props: Props) {
             {llm.writingProvider === "claude" ? (
               <div>
                 <label className="label">Claude model</label>
-                <input className="input font-mono" value={llm.writingModel} onChange={(e) => setLlm({ ...llm, writingModel: e.target.value })} />
+                <input aria-label="Claude model" className="input font-mono" value={llm.writingModel} onChange={(e) => setLlm({ ...llm, writingModel: e.target.value })} />
               </div>
             ) : (
               <>
                 <div>
                   <label className="label">Writing model ID</label>
-                  <input className="input font-mono" placeholder="gpt-5.2" value={llm.writingApiModel} onChange={(e) => setLlm({ ...llm, writingApiModel: e.target.value })} />
+                  <input aria-label="Writing model ID" className="input font-mono" placeholder="gpt-5.2" value={llm.writingApiModel} onChange={(e) => setLlm({ ...llm, writingApiModel: e.target.value })} />
                 </div>
                 <div>
                   <label className="label">API base URL</label>
-                  <input className="input font-mono" value={llm.writingApiBaseUrl} onChange={(e) => setLlm({ ...llm, writingApiBaseUrl: e.target.value })} />
+                  <input aria-label="API base URL" className="input font-mono" value={llm.writingApiBaseUrl} onChange={(e) => setLlm({ ...llm, writingApiBaseUrl: e.target.value })} />
                 </div>
               </>
             )}
             <div>
               <label className="label">Document language</label>
-              <select className="input" value={llm.documentLanguage} onChange={(e) => setLlm({ ...llm, documentLanguage: e.target.value as LlmConfig["documentLanguage"] })}>
+              <select aria-label="Document language" className="input" value={llm.documentLanguage} onChange={(e) => setLlm({ ...llm, documentLanguage: e.target.value as LlmConfig["documentLanguage"] })}>
                 <option value="auto">Match the job posting</option>
                 <option value="en">Always English</option>
                 <option value="id">Always Bahasa Indonesia</option>
@@ -391,7 +395,7 @@ export function SettingsForm(props: Props) {
               ) : (
                 <>
                   <label className="label">Shared API key</label>
-                  <input
+                  <input aria-label="Shared API key"
                     type="password"
                     autoComplete="off"
                     className="input font-mono"
@@ -412,7 +416,7 @@ export function SettingsForm(props: Props) {
           )}
           <div>
             <label className="label">Standing instructions for every CV / letter / prep pack</label>
-            <textarea
+            <textarea aria-label="Standing instructions for every CV / letter / prep pack"
               className="input"
               rows={3}
               placeholder="e.g. Always mention I'm open to relocating to Singapore. Keep the CV to one page. Tone: confident but humble."
@@ -424,7 +428,7 @@ export function SettingsForm(props: Props) {
             <>
               <div className="max-w-xs">
                 <label className="label">Claude CLI path</label>
-                <input className="input font-mono" value={llm.cliPath} onChange={(e) => setLlm({ ...llm, cliPath: e.target.value })} />
+                <input aria-label="Claude CLI path" className="input font-mono" value={llm.cliPath} onChange={(e) => setLlm({ ...llm, cliPath: e.target.value })} />
               </div>
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-0.5" checked={llm.ignoreUserSettings} onChange={(e) => setLlm({ ...llm, ignoreUserSettings: e.target.checked })} />
@@ -459,18 +463,18 @@ export function SettingsForm(props: Props) {
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="label">Bot token</label>
-            <input type="password" className="input font-mono" value={notify.telegramBotToken} onChange={(e) => setNotify({ ...notify, telegramBotToken: e.target.value })} />
+            <input aria-label="Bot token" type="password" className="input font-mono" value={notify.telegramBotToken} onChange={(e) => setNotify({ ...notify, telegramBotToken: e.target.value })} />
           </div>
           <div>
             <label className="label">Chat id</label>
             <div className="flex gap-2">
-              <input className="input font-mono" value={notify.telegramChatId} onChange={(e) => setNotify({ ...notify, telegramChatId: e.target.value })} />
+              <input aria-label="Chat id" className="input font-mono" value={notify.telegramChatId} onChange={(e) => setNotify({ ...notify, telegramChatId: e.target.value })} />
               <ChatIdButton token={notify.telegramBotToken} onFound={(id) => setNotify({ ...notify, telegramChatId: id })} />
             </div>
           </div>
           <div className="sm:col-span-2">
             <label className="label">Link base URL (where you open TrackJob from your phone)</label>
-            <input className="input font-mono" placeholder="https://tj.example.com" value={notify.publicUrl} onChange={(e) => setNotify({ ...notify, publicUrl: e.target.value })} />
+            <input aria-label="Link base URL (where you open TrackJob from your phone)" className="input font-mono" placeholder="https://tj.example.com" value={notify.publicUrl} onChange={(e) => setNotify({ ...notify, publicUrl: e.target.value })} />
           </div>
         </div>
         <TestTelegram />
@@ -486,7 +490,7 @@ export function SettingsForm(props: Props) {
       >
         <div>
           <label className="label">Portfolio folder (holds .claude/skills/job-apply-cv and src/data)</label>
-          <input
+          <input aria-label="Portfolio folder (holds .claude/skills/job-apply-cv and src/data)"
             className="input font-mono"
             placeholder="/Users/you/Project/PORTO/Portfolio_V3"
             value={tailoring.portfolioDir}
@@ -510,21 +514,28 @@ type SaveResult = { ok: true; apiKeyConfigured?: boolean } | { ok: false; error:
 function Section({ title, subtitle, configKey, value, onSave, children }: { title: string; subtitle: string; configKey: ConfigKey; value: unknown; onSave?: () => Promise<SaveResult>; children: ReactNode }) {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const current = JSON.stringify(value);
+  const { dirty, markSaved } = useUnsaved(current);
   return (
     <section className="card">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.055] px-5 py-4 sm:px-6">
+      {/* Sticky so Save stays in reach on long sections. */}
+      <div className="sticky top-12 z-10 flex flex-wrap items-center justify-between gap-3 rounded-t-lg border-b border-black/[0.055] bg-card px-5 py-4 sm:px-6">
         <div>
           <h2 className="h-section">{title}</h2>
           <p className="mt-0.5 max-w-2xl text-xs leading-5 text-zinc-500">{subtitle}</p>
         </div>
         <div className="flex items-center gap-3">
-          {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
+          <span role="status" className={`text-xs ${dirty && !pending ? "font-medium text-amber-800" : msg?.ok ? "text-emerald-700" : "text-red-700"}`}>
+            {dirty && !pending ? "Unsaved changes" : msg?.text}
+          </span>
           <button
             className="btn btn-primary"
             disabled={pending}
             onClick={() =>
               start(async () => {
+                const snapshot = current;
                 const res = onSave ? await onSave() : await saveConfig(configKey, value);
+                if (res.ok) markSaved(snapshot);
                 setMsg(res.ok ? { ok: true, text: "Saved" } : { ok: false, text: res.error.slice(0, 200) });
               })
             }
@@ -557,7 +568,7 @@ function TestLightweight() {
         {pending && <Loader2 className="size-3 animate-spin" />} Test saved model
       </button>
       <span className="text-xs text-zinc-500">Save first.</span>
-      {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
+      <span role="status" className={`text-xs ${msg?.ok ? "text-emerald-700" : "text-red-700"}`}>{msg?.text}</span>
     </div>
   );
 }
@@ -581,7 +592,7 @@ function TestWriting() {
         {pending && <Loader2 className="size-3 animate-spin" />} Test writing model
       </button>
       <span className="text-xs text-zinc-500">Save first.</span>
-      {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
+      <span role="status" className={`text-xs ${msg?.ok ? "text-emerald-700" : "text-red-700"}`}>{msg?.text}</span>
     </div>
   );
 }
@@ -598,7 +609,8 @@ function SkillPicker({ options, value, onChange }: { options: SkillOptions; valu
       key={n}
       type="button"
       onClick={() => toggle(n)}
-      className={`rounded-full border px-3 py-1 text-xs ${has(n) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400"}`}
+      aria-pressed={has(n)}
+      className={`rounded-full border px-3 py-1 text-xs max-md:min-h-10 ${has(n) ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400"}`}
     >
       {n}
       {suffix}
@@ -613,7 +625,7 @@ function SkillPicker({ options, value, onChange }: { options: SkillOptions; valu
       {options.requested.length > 0 && (
         <div>
           <div className="mb-1 text-xs font-medium text-zinc-500">Asked for by your jobs (× = how many jobs listed it as missing)</div>
-          <div className="flex flex-wrap gap-2">{options.requested.map((r) => chip(r.name, <span className="ml-1 opacity-60">×{r.count}</span>))}</div>
+          <div className="flex flex-wrap gap-2">{options.requested.map((r) => chip(r.name, <span className="ml-1 opacity-80"><span aria-hidden>×{r.count}</span><span className="sr-only">, asked in {r.count} jobs</span></span>))}</div>
         </div>
       )}
       <div>
@@ -629,6 +641,7 @@ function SkillPicker({ options, value, onChange }: { options: SkillOptions; valu
       <div className="flex max-w-sm gap-2">
         <input
           className="input"
+          aria-label="Add another skill"
           placeholder="Other skill…"
           value={custom}
           onChange={(e) => setCustom(e.target.value)}
@@ -656,14 +669,16 @@ function SkillPicker({ options, value, onChange }: { options: SkillOptions; valu
 }
 
 function Checks({ label, options, value, onChange, noneHint = "none = all" }: { label: string; options: [string, string][]; value: string[]; onChange: (v: string[]) => void; noneHint?: string }) {
+  const id = useId();
   return (
     <div>
-      <div className="label">{label} <span className="font-normal text-zinc-400">({noneHint})</span></div>
-      <div className="flex flex-wrap gap-2">
+      <div id={id} className="label">{label} <span className="font-normal text-zinc-600">({noneHint})</span></div>
+      <div role="group" aria-labelledby={id} className="flex flex-wrap gap-2">
         {options.map(([k, l]) => {
           const on = value.includes(k);
           return (
-            <button key={k} type="button" onClick={() => onChange(on ? value.filter((x) => x !== k) : [...value, k])} className={`rounded-full border px-3 py-1 text-xs ${on ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400"}`}>
+            <button key={k} type="button" aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== k) : [...value, k])} className={`rounded-full border px-3 py-1 text-xs max-md:min-h-10 ${on ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400"}`}>
+              {on && <span aria-hidden>✓ </span>}
               {l}
             </button>
           );
@@ -678,7 +693,7 @@ function ListInput({ label, hint, value, onChange }: { label: string; hint?: str
   return (
     <div>
       <label className="label">{label}</label>
-      <input
+      <input aria-label={label}
         className="input"
         placeholder={hint ?? "comma-separated"}
         value={text}
@@ -695,13 +710,13 @@ function Num({ label, value, onChange }: { label: string; value: number; onChang
   return (
     <div>
       <label className="label">{label}</label>
-      <input type="number" className="input" value={value} onChange={(e) => onChange(Number(e.target.value))} />
+      <input aria-label={label} type="number" className="input" value={value} onChange={(e) => onChange(Number(e.target.value))} />
     </div>
   );
 }
 
 function QueryStatLine({ stat, shortlistMinScore }: { stat?: QueryStat; shortlistMinScore: number }) {
-  if (!stat) return <p className="mt-1 pl-6 text-xs text-zinc-400">No jobs from this query yet.</p>;
+  if (!stat) return <p className="mt-1 pl-6 text-xs text-zinc-500">No jobs from this query yet.</p>;
   const weak = stat.scored >= 8 && stat.good === 0 && (stat.avgScore ?? 0) < 35;
   return (
     <p className={`mt-1 pl-6 text-xs ${weak ? "text-amber-700" : "text-zinc-500"}`}>
@@ -724,7 +739,7 @@ function Refilter() {
   return (
     <div className="rounded-lg border border-zinc-200 p-4 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">Apply saved filters to jobs already in Discover</span>
+        <span className="font-medium">Apply saved filters to jobs already in Find jobs</span>
         <span className="text-xs text-zinc-500">(only jobs still &quot;New&quot;; save first)</span>
         <div className="flex-1" />
         <button type="button" className="btn btn-sm" disabled={pending} onClick={() => run(true)}>
@@ -796,7 +811,7 @@ function TestTelegram() {
       >
         {pending && <Loader2 className="size-3 animate-spin" />} Send test (uses saved settings)
       </button>
-      {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
+      <span role="status" className={`text-xs ${msg?.ok ? "text-emerald-700" : "text-red-700"}`}>{msg?.text}</span>
     </div>
   );
 }
@@ -810,7 +825,23 @@ const SOURCE_INFO: Record<string, { label: string; how: string }> = {
   remoteok: { label: "Remote OK", how: "Public JSON API, one request." },
   himalayas: { label: "Himalayas", how: "Public search API, one request per keyword." },
   weworkremotely: { label: "We Work Remotely", how: "Public RSS feeds (programming categories)." },
-  manual: { label: "Manual", how: "Jobs you added yourself in Discover → Add job." },
+  kalibrr: { label: "Kalibrr", how: "Public search API, one request per keyword. Indonesian jobs only; full description included." },
+  jobstreet: { label: "JobStreet", how: "SEEK search API, or the search page in headless Chrome when the API refuses (free). New jobs then get the full ad and employer questions from their job page." },
+  glints: { label: "Glints", how: "Glints blocks plain requests: its search page is opened in headless Chrome (free) or rendered by Firecrawl (1 credit per keyword). Date = last updated. New jobs then get the full ad from their job page." },
+  threads: { label: "Threads", how: "Free web search (Exa) on threads.com, or Firecrawl (2 credits per search) when it is on. Posts often list several roles: open the post." },
+  firecrawl: { label: "Web (Firecrawl)", how: "Your own Firecrawl web searches, past week (2 credits per search)." },
+  agentreach: { label: "Web (agent-reach)", how: "agent-reach web search (Exa), free and no login. Exa also returns older pages: check the date on the posting." },
+  linkedinpost: { label: "LinkedIn post", how: "Hiring posts by founders and recruiters (not LinkedIn Jobs), found by free web search. Do what the post asks: comment or message with the details it lists." },
+  reddit: { label: "Reddit", how: "[Hiring] posts found by free web search; no Reddit login." },
+  n8n: { label: "n8n community", how: "[HIRING] topics in the n8n forum's job board (public JSON). Freelance automation work." },
+  manual: { label: "Manual", how: "Jobs you added yourself in Find jobs → Add a job." },
+  web: { label: "Web", how: "Found by an early web search." },
+  greenhouse: { label: "Greenhouse", how: "Company job boards on Greenhouse, added by hand." },
+  ashby: { label: "Ashby", how: "Company job boards on Ashby, added by hand." },
+  tokyodev: { label: "TokyoDev", how: "Added by hand." },
+  jobicy: { label: "Jobicy", how: "Added by hand." },
+  bytedance: { label: "ByteDance", how: "Added by hand." },
+  mycareersfuture: { label: "MyCareersFuture", how: "Added by hand." },
 };
 
 /** Per-source numbers so you can see which sources are worth keeping on. */
@@ -819,10 +850,11 @@ function SourceOverview({ stats, shortlistMinScore }: { stats: SourceStat[]; sho
     <div className="space-y-3">
       <div className="rounded-lg bg-zinc-50 p-3 text-xs text-zinc-600">
         <span className="font-medium text-zinc-800">How a run works:</span> search every enabled query (and remote board) → drop jobs your Filters reject
-        (no AI) → your selected lightweight model scores the rest against your portfolio → score ≥ {shortlistMinScore} is shortlisted and your writing model builds a tailored CV → Approval Queue.
+        (no AI) → your selected lightweight model scores the rest against your portfolio → AI score ≥ {shortlistMinScore} goes to Best matches (unrated jobs get there with an instant estimate ≥ {shortlistMinScore + 10}) and your writing model builds a tailored CV → Apply.
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
+        <table className="stack-table w-full text-left text-sm">
+          <caption className="sr-only">Jobs found per source</caption>
           <thead className="text-xs text-zinc-500">
             <tr>
               <th className="py-1.5 pr-3 font-medium">Source</th>
@@ -837,8 +869,8 @@ function SourceOverview({ stats, shortlistMinScore }: { stats: SourceStat[]; sho
           <tbody className="divide-y divide-zinc-100">
             {stats.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-3 text-zinc-400">
-                  No jobs yet. Run the pipeline from the Dashboard.
+                <td colSpan={7} className="py-3 text-zinc-500">
+                  No jobs yet. Press Search now on Find jobs.
                 </td>
               </tr>
             )}
@@ -848,21 +880,90 @@ function SourceOverview({ stats, shortlistMinScore }: { stats: SourceStat[]; sho
                 <tr key={s.source} className="align-top">
                   <td className="py-2 pr-3">
                     <div className="font-medium">{info?.label ?? s.source}</div>
-                    {info && <div className="max-w-sm text-xs text-zinc-500">{info.how}</div>}
+                    {info && <div className="max-w-sm min-w-48 text-xs text-zinc-500 max-[1099px]:max-w-none">{info.how}</div>}
                   </td>
-                  <td className="py-2 pr-3 tabular-nums">{s.jobs}</td>
-                  <td className="py-2 pr-3 tabular-nums">
-                    {s.skipped} <span className="text-xs text-zinc-400">({Math.round((s.skipped / s.jobs) * 100)}%)</span>
+                  <td data-label="Jobs" className="py-2 pr-3 tabular-nums">{s.jobs}</td>
+                  <td data-label="Filtered" className="py-2 pr-3 tabular-nums">
+                    {s.skipped} <span className="text-xs text-zinc-500">({Math.round((s.skipped / s.jobs) * 100)}%)</span>
                   </td>
-                  <td className="py-2 pr-3 tabular-nums">{s.scored}</td>
-                  <td className="py-2 pr-3 tabular-nums">{s.scored ? `${s.avgScore} / ${s.maxScore}` : "—"}</td>
-                  <td className={`py-2 pr-3 tabular-nums ${s.good ? "font-semibold text-emerald-700" : "text-zinc-400"}`}>{s.good}</td>
-                  <td className="py-2 text-xs text-zinc-500">{s.lastSeen ? new Date(s.lastSeen).toLocaleDateString() : "—"}</td>
+                  <td data-label="Scored" className="py-2 pr-3 tabular-nums">{s.scored}</td>
+                  <td data-label="Avg / best" className="py-2 pr-3 whitespace-nowrap tabular-nums">{s.scored ? `${s.avgScore} / ${s.maxScore}` : "—"}</td>
+                  <td data-label={`≥ ${shortlistMinScore}`} className={`py-2 pr-3 tabular-nums ${s.good ? "font-semibold text-emerald-700" : "text-zinc-500"}`}>{s.good}</td>
+                  <td data-label="Last found" className="py-2 text-xs whitespace-nowrap text-zinc-500">{s.lastSeen ? new Date(s.lastSeen).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—"}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+      </div>
+    </div>
+  );
+}
+
+/** Kalibrr, JobStreet, Glints, Threads and web search. */
+function ExtraSources({ search, setSearch }: { search: SearchConfig; setSearch: (s: SearchConfig) => void }) {
+  const xs = search.extraSources;
+  const set = (patch: Partial<SearchConfig["extraSources"]>) => setSearch({ ...search, extraSources: { ...xs, ...patch } });
+  const fc = (patch: Partial<SearchConfig["extraSources"]["firecrawl"]>) => set({ firecrawl: { ...xs.firecrawl, ...patch } });
+  const ar = (patch: Partial<SearchConfig["extraSources"]["agentReach"]>) => set({ agentReach: { ...xs.agentReach, ...patch } });
+  const box = (checked: boolean, onChange: (v: boolean) => void, title: string, hint: string) => (
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" className="mt-0.5" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        <span className="font-medium">{title}</span>
+        <span className="block text-xs text-zinc-500">{hint}</span>
+      </span>
+    </label>
+  );
+  return (
+    <div className="space-y-4 rounded-lg border border-zinc-200 p-4">
+      <div>
+        <div className="font-medium text-sm">More sources</div>
+        <p className="text-xs text-zinc-500">Same title/company/description filters as above. Search now runs every source that is ticked.</p>
+      </div>
+      {box(xs.kalibrr, (v) => set({ kalibrr: v }), "Kalibrr", "Indonesian jobs, public API, free.")}
+      {box(xs.jobstreet, (v) => set({ jobstreet: v }), "JobStreet Indonesia", "Public API, free. Short teaser only; open the posting for the full ad.")}
+      {box(xs.glintsBrowser, (v) => set({ glintsBrowser: v }), "Glints (browser)", "Free. Opens the Glints search page in headless Chrome on this machine, a few seconds per keyword.")}
+      <ListInput
+        label="Keywords for these sources (empty = the keywords of your search queries)"
+        hint="e.g. Backend Engineer, iOS Developer, DevOps"
+        value={xs.keywords}
+        onChange={(v) => set({ keywords: v })}
+      />
+      <div className="space-y-3 border-t border-zinc-200 pt-4">
+        <div className="text-xs text-zinc-500">
+          Firecrawl (paid credits). Needs the <code>firecrawl</code> CLI logged in on this machine: run <code>firecrawl login</code> once.
+        </div>
+        {box(xs.firecrawl.glints, (v) => fc({ glints: v }), "Glints", "1 credit per keyword. Firecrawl renders the search page, which blocks plain requests.")}
+        {box(xs.firecrawl.threads, (v) => fc({ threads: v }), "Threads posts", "2 credits per keyword. Searches threads.com for loker / hiring posts from the past week.")}
+        <ListInput
+          label="Extra Firecrawl web searches"
+          hint={'e.g. site:jobs.lever.co "Indonesia" backend'}
+          value={xs.firecrawl.webQueries}
+          onChange={(v) => fc({ webQueries: v })}
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label">Results per search</label>
+            <input aria-label="Results per search" type="number" min={1} max={20} className="input" value={xs.firecrawl.resultsPerSearch} onChange={(e) => fc({ resultsPerSearch: Math.max(1, Math.min(20, Number(e.target.value) || 10)) })} />
+          </div>
+          <div>
+            <label className="label">Max credits per run</label>
+            <input aria-label="Max credits per run" type="number" min={0} max={500} className="input" value={xs.firecrawl.maxCreditsPerRun} onChange={(e) => fc({ maxCreditsPerRun: Math.max(0, Math.min(500, Number(e.target.value) || 0)) })} />
+          </div>
+        </div>
+      </div>
+      <div className="space-y-3 border-t border-zinc-200 pt-4">
+        {box(xs.agentReach.enabled, (v) => ar({ enabled: v }), "Web search (agent-reach)", "Free, no login. Uses the agent-reach CLI's web search (Exa). X and Reddit are not used: they need a burner login first.")}
+        {box(xs.gigs, (v) => set({ gigs: v }), "Hiring posts (gigs)", "Free, no login. Founders' \"looking for a developer, comment or message me\" posts on LinkedIn and Reddit, plus the n8n forum's job board.")}
+        {xs.agentReach.enabled && (
+          <ListInput
+            label="Searches (empty = one per keyword)"
+            hint="e.g. junior backend engineer remote Indonesia 2026"
+            value={xs.agentReach.queries}
+            onChange={(v) => ar({ queries: v })}
+          />
+        )}
       </div>
     </div>
   );

@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
-import { BOARD_LABEL, type SearchConfig } from "./config";
-import { ageDays, expireStaleJobs, filterReason } from "./filters";
+import { BOARD_LABEL, EXTRA_SOURCE_LABEL, type SearchConfig } from "./config";
+import { ageDays, expireStaleJobs, filterReason, looksRemote } from "./filters";
 import { checkCv2, cv2Schema, isCv2, readCv2Report, renderCv2Html, type CheckResult, type Cv2Report } from "./cv/cv2";
 import { cvFileName, htmlToPdf, pdfPageCount } from "./cv/pdf";
 import { loadPortfolio, portfolioEvidence, type PortfolioAssets } from "./cv/portfolio";
@@ -12,10 +12,12 @@ import { asRelation, CONNECT_NOTE_MAX, nextStep, readThread, type OutreachStep, 
 import * as repo from "./repo";
 import { fetchDetail, politeDelay, RateLimitedError, searchPage } from "./scraper/linkedin";
 import { fetchRemoteBoards, matchesKeywords, openToRegion, withinWindow } from "./scraper/remote";
+import { fetchExtraSources } from "./scraper/sources";
 import { getConfig, getProfile, setProfile, safeJson } from "./settings";
 import { cvSchema, type Cv, type JobRow } from "./types";
 import { runApplyAssistant } from "./apply/linkedin";
 import { notifyQueue } from "./notify";
+import { enrichFullAds, FULL_AD_SOURCES, type FullAdJob } from "./scraper/full-ads";
 
 type Progress = (msg: string) => void;
 
@@ -23,12 +25,28 @@ type Progress = (msg: string) => void;
 // Scrape
 // ---------------------------------------------------------------------------
 
-export async function scrape(progress: Progress) {
-  const [cfg, automation] = await Promise.all([getConfig("search"), getConfig("automation")]);
+export interface ScrapeOverrides {
+  /** Search LinkedIn only: skip remote boards and extra sources. */
+  linkedinOnly?: boolean;
+  /** Skip LinkedIn: remote boards and extra sources only. */
+  skipLinkedin?: boolean;
+  /** Replace saved search settings for this run only (e.g. postedWithin, queries). */
+  search?: Partial<SearchConfig>;
+}
+
+export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}) {
+  const [saved, automation] = await Promise.all([getConfig("search"), getConfig("automation")]);
+  const cfg: SearchConfig = { ...saved, ...overrides.search };
+  if (overrides.linkedinOnly) {
+    cfg.remoteBoards = { ...cfg.remoteBoards, enabled: false };
+    cfg.extraSources = { ...cfg.extraSources, kalibrr: false, jobstreet: false, glintsBrowser: false, firecrawl: { ...cfg.extraSources.firecrawl, glints: false, threads: false, webQueries: [] }, agentReach: { ...cfg.extraSources.agentReach, enabled: false }, gigs: false };
+  }
   const { requestDelayMs } = automation;
   const stats: ScrapeStats = { seen: 0, inserted: 0, filtered: 0, duplicates: 0, errors: 0 };
-  const queries = cfg.queries.filter((q) => q.enabled);
-  if (!queries.length && !cfg.remoteBoards.enabled) throw new Error("No enabled search queries. Add one in Settings.");
+  const queries = overrides.skipLinkedin ? [] : cfg.queries.filter((q) => q.enabled);
+  const xs = cfg.extraSources;
+  const anyExtra = xs.kalibrr || xs.jobstreet || xs.glintsBrowser || xs.firecrawl.glints || xs.firecrawl.threads || xs.firecrawl.webQueries.length > 0 || xs.agentReach.enabled || xs.gigs;
+  if (!queries.length && !cfg.remoteBoards.enabled && !anyExtra && !overrides.skipLinkedin) throw new Error("No enabled search queries. Add one in Settings.");
 
   for (const q of queries) {
     for (let page = 0; page < cfg.maxPagesPerQuery; page++) {
@@ -83,12 +101,12 @@ export async function scrape(progress: Progress) {
           job_function: detail?.jobFunction ?? null,
           description_html: detail?.descriptionHtml ?? null,
           description_text: detail?.descriptionText ?? null,
-          posted_at: card.postedAt,
+          posted_at: card.postedAt ?? detail?.postedAt ?? null,
           applicants: detail?.applicants ?? null,
-          salary: card.salary,
-          search_query: `${q.keywords} @ ${q.location}${q.remoteOnly ? " (remote)" : ""}`,
+          salary: card.salary ?? detail?.salary ?? null,
+          search_query: `${q.keywords} @ ${q.location}${q.remoteOnly ? " (remote)" : ""}${cfg.postedWithinHours ? ` · past ${cfg.postedWithinHours}h` : ""}`,
         };
-        const reason = early ?? filterReason(job, cfg);
+        const reason = early ?? (detail?.closed ? "no longer accepting applications" : null) ?? filterReason(job, cfg) ?? (q.remoteOnly && detail && !looksRemote(job) ? "not remote (LinkedIn ignored the remote filter)" : null);
         const id = await repo.insertJob({ ...job, filter_reason: reason });
         if (id && reason) stats.filtered++;
         else if (id) stats.inserted++;
@@ -97,6 +115,7 @@ export async function scrape(progress: Progress) {
     }
   }
   if (cfg.remoteBoards.enabled) await scrapeRemoteBoards(cfg, stats, progress);
+  await scrapeExtraSources(cfg, stats, progress);
   return stats;
 }
 
@@ -171,6 +190,82 @@ async function scrapeRemoteBoards(cfg: SearchConfig, stats: ScrapeStats, progres
   );
 }
 
+/** Sources that search by keyword: drop results whose title has none of your keywords. Social/web posts skip this. */
+const KEYWORD_CHECKED = new Set(["kalibrr", "jobstreet", "glints"]);
+
+/** Kalibrr, JobStreet, Glints, Threads and web search: same dedupe and filters as the other sources. */
+async function scrapeExtraSources(cfg: SearchConfig, stats: ScrapeStats, progress: Progress) {
+  const xs = cfg.extraSources;
+  const keywords = [...new Set((xs.keywords.length ? xs.keywords : cfg.queries.filter((q) => q.enabled).map((q) => q.keywords)).map((k) => k.trim()).filter(Boolean))];
+  const { jobs, errors } = await fetchExtraSources(xs, keywords, cfg.postedWithin, progress);
+  if (!jobs.length && !errors.length) return;
+  stats.errors += errors.length;
+  for (const err of errors) progress(`Source failed — ${err}`);
+  const boards = (stats.boards ??= {});
+  const needFullAd: FullAdJob[] = [];
+  for (const j of jobs) {
+    const b = (boards[j.source] ??= { fetched: 0, matched: 0, inserted: 0, skipped: 0 });
+    b.fetched++;
+    if (KEYWORD_CHECKED.has(j.source) && !matchesKeywords(j, keywords)) continue;
+    if (!withinWindow(j.posted_at, cfg.postedWithin)) continue;
+    if (cfg.maxJobAgeDays && j.posted_at && ageDays({ posted_at: j.posted_at, scraped_at: "" }) > cfg.maxJobAgeDays + 1) continue;
+    b.matched++;
+    stats.seen++;
+    if (await repo.jobExists(j.source, j.external_id)) continue;
+    if (j.company && (await repo.findDuplicate(j.company, j.title))) {
+      stats.duplicates++;
+      continue;
+    }
+    const job = {
+      source: j.source,
+      external_id: j.external_id,
+      url: j.url,
+      apply_type: "external" as const,
+      title: j.title,
+      company: j.company || EXTRA_SOURCE_LABEL[j.source],
+      company_url: null,
+      company_logo: j.company_logo,
+      location: j.location,
+      employment_type: j.employment_type,
+      seniority: null,
+      industries: null,
+      job_function: null,
+      description_html: j.description_html,
+      description_text: j.description_text,
+      posted_at: j.posted_at,
+      applicants: null,
+      salary: j.salary,
+      search_query: j.query,
+    };
+    const reason = filterReason(job, cfg);
+    const id = await repo.insertJob({ ...job, filter_reason: reason });
+    if (id && reason) {
+      stats.filtered++;
+      b.skipped++;
+    } else if (id) {
+      stats.inserted++;
+      b.inserted++;
+      if ((FULL_AD_SOURCES as readonly string[]).includes(j.source)) needFullAd.push({ id, source: j.source, stage: "new", external_id: j.external_id, url: j.url, employment_type: j.employment_type, salary: j.salary, job_function: null });
+    }
+  }
+  // JobStreet and Glints search cards only have a teaser: fetch the full ad for the new jobs.
+  if (needFullAd.length) {
+    try {
+      const r = await enrichFullAds(needFullAd, progress);
+      if (r.failed || r.closed) progress(`Full job ads: ${r.updated} fetched, ${r.closed} closed (skipped), ${r.failed} failed (teaser kept)`);
+    } catch (e) {
+      stats.errors++;
+      progress(`Full job ads failed — ${(e as Error).message.slice(0, 200)}`);
+    }
+  }
+  progress(
+    `Extra sources: ${Object.entries(boards)
+      .filter(([k]) => k in EXTRA_SOURCE_LABEL)
+      .map(([k, v]) => `${EXTRA_SOURCE_LABEL[k as keyof typeof EXTRA_SOURCE_LABEL]} ${v.fetched}→${v.matched}→${v.inserted} new (${v.skipped} filtered)`)
+      .join(" · ")}`,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Score
 // ---------------------------------------------------------------------------
@@ -196,10 +291,19 @@ export async function scoreJobs(progress: Progress, jobIds?: number[]) {
 
   let done = 0;
   let failed = 0;
+  let lastError = "";
   const queue = [...jobs];
+  progress(`Scored 0/${jobs.length}`);
+  // Another run (the worker, or `pnpm hunt`) may rate the same jobs meanwhile: skip any it already did.
+  const startedAt = Date.now();
   const workers = Array.from({ length: 3 }, async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       try {
+        const latest = await repo.getJob(job.id);
+        if (latest?.scored_at && Date.parse(latest.scored_at) >= startedAt) {
+          progress(`Scored ${++done}/${jobs.length}`);
+          continue;
+        }
         const match = await scoreJob(job, evidence);
         await repo.saveMatch(job.id, match);
         const fresh = await repo.getJob(job.id);
@@ -208,12 +312,15 @@ export async function scoreJobs(progress: Progress, jobIds?: number[]) {
         }
       } catch (e) {
         failed++;
-        await repo.addEvent(job.id, "system", `Scoring failed: ${(e as Error).message.slice(0, 300)}`);
+        lastError = (e as Error).message;
+        await repo.addEvent(job.id, "system", `Scoring failed: ${lastError.slice(0, 300)}`);
       }
       progress(`Scored ${++done}/${jobs.length}`);
     }
   });
   await Promise.all(workers);
+  // Every call failing (e.g. the Claude CLI is logged out) is a failed task, not a "done" one.
+  if (jobs.length > 0 && failed === jobs.length) throw new Error(`All ${failed} scoring calls failed: ${lastError.slice(0, 300)}`);
   return { scored: done - failed, failed };
 }
 

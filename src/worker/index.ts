@@ -87,7 +87,7 @@ async function tick() {
       } finally {
         running.delete(task.id);
       }
-    });
+    }).catch((error) => log(`#${task.id} ${task.type}: could not record the result: ${(error as Error).message}`));
   }
   } finally {
     ticking = false;
@@ -130,8 +130,19 @@ async function syncSchedules() {
 
 // --- Main ------------------------------------------------------------------
 
-await repo.requeueStaleTasks();
-await syncSchedules();
+// The database may still be starting (Docker just opened): wait for it instead of crashing,
+// otherwise `tsx watch` sits dead until a file changes and every task stays queued.
+for (let attempt = 1; ; attempt++) {
+  try {
+    await repo.requeueStaleTasks();
+    await syncSchedules();
+    break;
+  } catch (error) {
+    const wait = Math.min(30, attempt * 5);
+    log(`Database not reachable (${(error as Error).message}). Retrying in ${wait}s. Is Docker running?`);
+    await new Promise((r) => setTimeout(r, wait * 1000));
+  }
+}
 log("TrackJob Supabase worker ready");
 setInterval(() => void tick().catch((error) => log(`Worker tick failed: ${(error as Error).message}`)), 1500);
 setInterval(() => void syncSchedules().catch((error) => log(`Scheduler sync failed: ${(error as Error).message}`)), 30_000);

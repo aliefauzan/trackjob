@@ -60,18 +60,18 @@ function ContactFields({ contact }: { contact?: ContactRow }) {
   return (
     <div className="space-y-2">
       <div className="grid gap-2 sm:grid-cols-2">
-        <input name="name" defaultValue={contact?.name} placeholder="Name" className="input" required />
-        <input name="title" defaultValue={contact?.title ?? ""} placeholder="Title, e.g. Head of Engineering" className="input" />
-        <select name="relation" defaultValue={contact ? asRelation(contact.relation) : "hr"} className="input">
+        <input name="name" aria-label="Name" defaultValue={contact?.name} placeholder="Name" className="input" required />
+        <input name="title" aria-label="Job title" defaultValue={contact?.title ?? ""} placeholder="Title, e.g. Head of Engineering" className="input" />
+        <select name="relation" aria-label="Relation to this job" defaultValue={contact ? asRelation(contact.relation) : "hr"} className="input">
           {Object.entries(RELATIONS).map(([k, desc]) => (
             <option key={k} value={k}>
               {desc}
             </option>
           ))}
         </select>
-        <input name="linkedin_url" defaultValue={contact?.linkedin_url ?? ""} placeholder="LinkedIn profile URL" className="input" />
+        <input name="linkedin_url" aria-label="LinkedIn profile URL" defaultValue={contact?.linkedin_url ?? ""} placeholder="LinkedIn profile URL" className="input" />
       </div>
-      <textarea
+      <textarea aria-label="About this person"
         name="profile_text"
         defaultValue={contact?.profile_text ?? ""}
         rows={5}
@@ -121,7 +121,7 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
                 }`}
               >
                 {m.text}
-                <div className="mt-1 text-[10px] text-zinc-400">
+                <div className="mt-1 text-[10px] text-zinc-500">
                   {m.from === "me" ? "You" : contact.name} · {timeAgo(m.at)}
                 </div>
               </div>
@@ -152,7 +152,7 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <span className="text-xs text-zinc-500">{o.angle}</span>
                     {suggestions.step === "connect" && (
-                      <span className={`text-xs ${tooLong ? "text-red-600" : "text-zinc-400"}`}>
+                      <span className={`text-xs ${tooLong ? "text-red-600" : "text-zinc-500"}`}>
                         {o.text.length}/{CONNECT_NOTE_MAX}
                       </span>
                     )}

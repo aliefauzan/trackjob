@@ -72,3 +72,10 @@ describe("withinWindow", () => {
     expect(withinWindow("2026-09-20T10:00:00Z", "month")).toBe(true);
   });
 });
+
+describe("withinWindow with a bad date", () => {
+  it("keeps a job whose date cannot be read", async () => {
+    const { withinWindow } = await import("./remote");
+    expect(withinWindow("not a date", "day")).toBe(true);
+  });
+});

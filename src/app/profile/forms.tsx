@@ -1,9 +1,33 @@
 "use client";
 
-import { Loader2, Upload } from "lucide-react";
+import { Loader2, RefreshCw, Upload } from "lucide-react";
 import { useState, useTransition } from "react";
-import { saveConfig, uploadCv } from "@/app/actions";
+import { saveConfig, syncCvFromDocs, uploadCv } from "@/app/actions";
 import type { ApplicantConfig } from "@/lib/config";
+
+/** Pull the master CV from the data file behind the CV Google Doc. */
+export function SyncFromDocs({ primary }: { primary: boolean }) {
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        className={`btn ${primary ? "btn-primary" : ""}`}
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const res = await syncCvFromDocs();
+            setMsg(res.ok ? { ok: true, text: `Synced: ${res.summary}.` } : { ok: false, text: res.error });
+          })
+        }
+      >
+        {pending ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Sync from CV docs
+      </button>
+      <span role="status" className={`text-xs ${msg?.ok ? "text-emerald-700" : "text-red-700"}`}>{msg?.text}</span>
+    </div>
+  );
+}
 
 export function CvUpload({ parsing }: { parsing: boolean }) {
   const [mode, setMode] = useState<"pdf" | "text">("pdf");
@@ -29,23 +53,23 @@ export function CvUpload({ parsing }: { parsing: boolean }) {
       className="space-y-3"
     >
       <div className="flex gap-1 rounded-lg bg-zinc-100 p-1 text-xs w-fit">
-        <button type="button" onClick={() => setMode("pdf")} className={`rounded-md px-2.5 py-1 ${mode === "pdf" ? "bg-white font-medium shadow-xs" : ""}`}>
+        <button type="button" aria-pressed={mode === "pdf"} onClick={() => setMode("pdf")} className={`rounded-md px-2.5 py-1 ${mode === "pdf" ? "bg-white font-medium shadow-xs" : ""}`}>
           Upload PDF
         </button>
-        <button type="button" onClick={() => setMode("text")} className={`rounded-md px-2.5 py-1 ${mode === "text" ? "bg-white font-medium shadow-xs" : ""}`}>
+        <button type="button" aria-pressed={mode === "text"} onClick={() => setMode("text")} className={`rounded-md px-2.5 py-1 ${mode === "text" ? "bg-white font-medium shadow-xs" : ""}`}>
           Paste text
         </button>
       </div>
       {mode === "pdf" ? (
-        <input type="file" name="file" accept="application/pdf" className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-sm file:text-white" />
+        <input type="file" aria-label="CV PDF file" name="file" accept="application/pdf" className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-sm file:text-white" />
       ) : (
         <textarea name="text" rows={10} className="input font-mono text-xs" placeholder="Paste your full CV / LinkedIn profile text here" />
       )}
       <div className="flex items-center gap-3">
-        <button className="btn btn-primary" disabled={pending}>
+        <button className="btn" disabled={pending}>
           {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />} Import CV
         </button>
-        {msg && <span className={`text-xs ${msg.ok ? "text-emerald-700" : "text-red-600"}`}>{msg.text}</span>}
+        <span role="status" className={`text-xs ${msg?.ok ? "text-emerald-700" : "text-red-700"}`}>{msg?.text}</span>
       </div>
     </form>
   );
@@ -53,19 +77,19 @@ export function CvUpload({ parsing }: { parsing: boolean }) {
 
 type TextKey = { [K in keyof ApplicantConfig]: ApplicantConfig[K] extends string ? K : never }[keyof ApplicantConfig];
 
-const FIELDS: { key: TextKey; label: string; placeholder?: string }[] = [
-  { key: "fullName", label: "Full name" },
-  { key: "email", label: "Email" },
-  { key: "phone", label: "Phone", placeholder: "+62 812…" },
-  { key: "city", label: "City you live in now", placeholder: "Jakarta" },
-  { key: "linkedinUrl", label: "LinkedIn URL" },
-  { key: "githubUrl", label: "GitHub URL" },
-  { key: "portfolioUrl", label: "Portfolio / website" },
-  { key: "yearsOfExperience", label: "Total years of experience", placeholder: "3" },
-  { key: "expectedSalary", label: "Expected salary (for forms)", placeholder: "15000000" },
-  { key: "noticePeriod", label: "Notice period", placeholder: "1 month" },
-  { key: "availableFrom", label: "Can start", placeholder: "Immediately / January 2027" },
-  { key: "englishLevel", label: "English level", placeholder: "Professional working proficiency" },
+const FIELDS: { key: TextKey; label: string; placeholder?: string; type?: string; autoComplete?: string }[] = [
+  { key: "fullName", label: "Full name", autoComplete: "name" },
+  { key: "email", label: "Email", type: "email", autoComplete: "email" },
+  { key: "phone", label: "Phone", placeholder: "e.g. +62 812…", type: "tel", autoComplete: "tel" },
+  { key: "city", label: "City you live in now", placeholder: "e.g. Jakarta", autoComplete: "address-level2" },
+  { key: "linkedinUrl", label: "LinkedIn URL", type: "url", autoComplete: "url" },
+  { key: "githubUrl", label: "GitHub URL", type: "url" },
+  { key: "portfolioUrl", label: "Portfolio / website", type: "url" },
+  { key: "yearsOfExperience", label: "Total years of experience", placeholder: "e.g. 3" },
+  { key: "expectedSalary", label: "Expected salary (for forms)", placeholder: "e.g. 15000000" },
+  { key: "noticePeriod", label: "Notice period", placeholder: "e.g. 1 month" },
+  { key: "availableFrom", label: "Can start", placeholder: "e.g. Immediately / January 2027" },
+  { key: "englishLevel", label: "English level", placeholder: "e.g. Professional working proficiency" },
 ];
 
 export function ApplicantForm({ initial }: { initial: ApplicantConfig }) {
@@ -91,13 +115,13 @@ export function ApplicantForm({ initial }: { initial: ApplicantConfig }) {
     >
       {FIELDS.map((f) => (
         <div key={f.key}>
-          <label className="label">{f.label}</label>
-          <input name={f.key} defaultValue={initial[f.key]} placeholder={f.placeholder} className="input" />
+          <label className="label" htmlFor={`applicant-${f.key}`}>{f.label}</label>
+          <input id={`applicant-${f.key}`} name={f.key} type={f.type} autoComplete={f.autoComplete} defaultValue={initial[f.key]} placeholder={f.placeholder} className="input placeholder:text-zinc-400" />
         </div>
       ))}
       <div>
-        <label className="label">Other places you&apos;d happily work (comma-separated)</label>
-        <input name="preferredLocations" defaultValue={initial.preferredLocations.join(", ")} placeholder="Bali, Bandung, Singapore" className="input" />
+        <label className="label" htmlFor="applicant-preferredLocations">Other places you&apos;d happily work (comma-separated)</label>
+        <input id="applicant-preferredLocations" name="preferredLocations" defaultValue={initial.preferredLocations.join(", ")} placeholder="e.g. Bali, Bandung, Singapore" className="input placeholder:text-zinc-400" />
       </div>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="willingToRelocate" defaultChecked={initial.willingToRelocate} className="mt-0.5" />
@@ -110,9 +134,9 @@ export function ApplicantForm({ initial }: { initial: ApplicantConfig }) {
       </label>
       <div className="flex items-center gap-3">
         <button className="btn btn-primary" disabled={pending}>
-          Save
+          Save applicant details
         </button>
-        {msg && <span className="text-xs text-zinc-500">{msg}</span>}
+        <span role="status" className="text-xs text-zinc-500">{msg}</span>
       </div>
     </form>
   );

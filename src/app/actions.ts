@@ -18,6 +18,7 @@ import {
 } from "@/lib/settings";
 import { changeStage } from "@/lib/stage-hooks";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
+import { applicantFromCv, cvFromMasterData, loadMasterData, normalizeCvDocUrl } from "@/lib/cv/master-docs";
 import { cvSchema, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
 import { refilterJobs } from "@/lib/filters";
 import { saveAnswerSeeds } from "@/lib/answer-seeds";
@@ -143,6 +144,8 @@ export async function setJobStage(jobId: number, stage: Stage, message?: string)
 }
 
 const EDITABLE_JOB_FIELDS = [
+  "url",
+  "salary",
   "notes",
   "interview_at",
   "next_action_at",
@@ -157,6 +160,8 @@ export async function updateJobDetails(jobId: number, formData: FormData) {
   for (const f of EDITABLE_JOB_FIELDS) {
     if (!formData.has(f)) continue;
     let v = String(formData.get(f) ?? "").trim();
+    // Only http(s) links may be stored as the apply link (it is rendered as an href).
+    if (f === "url" && (!v || !/^https?:\/\//i.test(v))) continue;
     // datetime-local inputs are local time; store as ISO (UTC).
     if ((f === "interview_at" || f === "next_action_at") && v) v = new Date(v).toISOString();
     (patch as Record<string, string | null>)[f] = v || null;
@@ -167,6 +172,24 @@ export async function updateJobDetails(jobId: number, formData: FormData) {
     await repo.addEvent(jobId, "interview", `Interview scheduled for ${new Date(patch.interview_at).toLocaleString()}`);
   }
   refresh();
+}
+
+/** Link the CV that was actually sent (a tab in the CV Google Doc) to a job. Empty clears it. */
+export async function setCvDoc(jobId: number, formData: FormData) {
+  const raw = String(formData.get("cv_doc_url") ?? "").trim();
+  const label = String(formData.get("cv_doc_label") ?? "").trim().slice(0, 120) || null;
+  if (!raw) {
+    await repo.updateJob(jobId, { cv_doc_url: null, cv_doc_label: null });
+    refresh();
+    return { ok: true as const };
+  }
+  const url = normalizeCvDocUrl(raw);
+  if (!url) return { ok: false as const, error: "Paste a Google Docs link or a tab id like t.ur9lqrsawbby." };
+  const before = await repo.getJob(jobId);
+  await repo.updateJob(jobId, { cv_doc_url: url, cv_doc_label: label });
+  if (before?.cv_doc_url !== url) await repo.addEvent(jobId, "system", `CV linked: ${label ?? url}`);
+  refresh();
+  return { ok: true as const };
 }
 
 export async function addNote(jobId: number, formData: FormData) {
@@ -192,6 +215,8 @@ export async function addManualJob(formData: FormData) {
   const company = String(formData.get("company") ?? "").trim();
   if (!title || !company) throw new Error("Title and company are required");
   const url = String(formData.get("url") ?? "").trim();
+  // Only web links: the URL becomes a clickable "Open posting" link.
+  if (url && !/^https?:\/\//i.test(url)) throw new Error("The job link must start with http:// or https://");
   const description = String(formData.get("description") ?? "").trim();
   const id = await repo.insertJob({
     source: "manual",
@@ -259,6 +284,21 @@ export async function saveMasterCv(json: string) {
     await setProfile({ cv, rawText: (await getProfile()).rawText });
     refresh();
     return { ok: true as const };
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message.slice(0, 500) };
+  }
+}
+
+/** Replace the master CV with the data behind the CV Google Doc, and fill blank applicant fields. */
+export async function syncCvFromDocs() {
+  try {
+    const current = await getProfile();
+    const cv = cvFromMasterData(loadMasterData(), current.cv);
+    // The old imported text no longer matches the Doc, so it is dropped rather than kept stale.
+    await setProfile({ cv, rawText: "" });
+    await setConfig("applicant", applicantFromCv(cv, await getConfig("applicant")));
+    refresh();
+    return { ok: true as const, summary: `${cv.experience.length} roles, ${cv.projects.length} projects, ${cv.skills.length} skill groups` };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message.slice(0, 500) };
   }

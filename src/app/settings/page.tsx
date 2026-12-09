@@ -5,6 +5,8 @@ import { COMMON_SKILLS, requestedSkills } from "@/lib/skill-suggestions";
 import { SECTIONS, type SectionKey } from "./sections";
 import { SettingsForm } from "./settings-form";
 
+export const metadata = { title: "Settings" };
+
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const { section } = await searchParams;
   const initialSection = SECTIONS.find((s) => s.key === section)?.key as SectionKey | undefined;

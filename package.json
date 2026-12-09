@@ -32,6 +32,7 @@
     "build": "next build",
     "start": "concurrently -k -n web,worker \"next start -H 127.0.0.1 -p 3210\" \"tsx src/worker/index.ts\"",
     "linkedin:login": "tsx src/scripts/linkedin-login.ts",
+    "enrich:linkedin": "tsx src/scripts/enrich-linkedin.ts",
     "db:migrate-local": "tsx src/scripts/migrate-sqlite-to-supabase.ts",
     "test:e2e-live": "tsx src/scripts/e2e-live.ts",
     "typecheck": "tsc --noEmit",
@@ -41,7 +42,12 @@
     "tunnel:setup": "bash scripts/setup-tunnel.sh",
     "service": "bash scripts/service.sh",
     "tunnel": "cloudflared tunnel --config ~/.cloudflared/trackjob.yml run trackjob",
-    "online": "next build && concurrently -k -n web,worker,tunnel,awake \"next start -H 127.0.0.1 -p 3210\" \"tsx src/worker/index.ts\" \"pnpm tunnel\" \"caffeinate -i\""
+    "online": "next build && concurrently -k -n web,worker,tunnel,awake \"next start -H 127.0.0.1 -p 3210\" \"tsx src/worker/index.ts\" \"pnpm tunnel\" \"caffeinate -i\"",
+    "scrape": "tsx src/scripts/scrape.ts",
+    "refilter": "tsx src/scripts/refilter.ts",
+    "hunt": "tsx src/scripts/hunt.ts",
+    "enrich:ads": "tsx src/scripts/enrich-full-ads.ts",
+    "repair:text": "tsx src/scripts/repair-job-text.ts"
   },
   "dependencies": {
     "@next/env": "16.3.8",

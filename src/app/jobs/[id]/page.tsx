@@ -1,20 +1,27 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AlertTriangle, ArrowLeft, BookOpen, Download, ExternalLink, FileText, MousePointerClick, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, BookOpen, Download, ExternalLink, FileText, MousePointerClick, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { sanitizeJobHtml } from "@/lib/sanitize-html";
+import { upgradeMarkdown } from "@/lib/markdown-html";
 import { addNote, deleteJob, runTask, saveDocument, setJobStage, updateJobDetails } from "@/app/actions";
-import { ActionButton, StageSelect, TaskButton } from "@/components/client";
+import { ActionButton, PostedAgo, StageSelect, TaskButton } from "@/components/client";
 import { CopyButton, CvEditor, TextDocEditor } from "@/components/cv-editor";
 import { PrepView } from "@/components/prep-view";
-import { Card, CompanyLogo, Empty, fmtDateTime, ScoreBadge, StageBadge, timeAgo } from "@/components/ui";
+import { Card, CompanyLogo, DUE_TONE, due, Empty, fmtDateTime, fmtPosted, ScoreBadge, StageBadge, timeAgo } from "@/components/ui";
 import { CoverageReport } from "@/components/coverage";
 import { cv2Schema, docChanges, isCv2, readCv2Report, renderCv2Html } from "@/lib/cv/cv2";
 import { fileHref } from "@/lib/cv/files";
 import { renderCvHtml } from "@/lib/cv/render";
+import { cvDocLink } from "@/lib/cv/master-docs";
+import { CvDocForm } from "@/components/cv-doc";
 import { MESSAGE_KINDS } from "@/lib/llm/prompts";
+import { sourceLabel } from "@/lib/config";
 import * as repo from "@/lib/repo";
+import { fitFor } from "@/lib/best-matches";
 import { safeJson } from "@/lib/settings";
 import { People } from "./people";
 import { cvSchema, STAGE_LABEL, type DocumentRow } from "@/lib/types";
+import { BackLink } from "@/components/list-memory";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -24,17 +31,25 @@ const TABS = [
   { key: "people", label: "People" },
 ] as const;
 
+export async function generateMetadata({ params }: PageProps<"/jobs/[id]">) {
+  const { id } = await params;
+  const job = Number.isInteger(Number(id)) ? await repo.getJob(Number(id)) : undefined;
+  return { title: job ? `${job.title} · ${job.company}` : "Job" };
+}
+
 export default async function JobPage({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
+  if (!/^\d+$/.test(id)) notFound();
   const job = await repo.getJob(Number(id));
   if (!job) notFound();
   const tab = TABS.find((t) => t.key === sp.tab)?.key ?? "overview";
   const match = repo.getMatch(job);
-  const [cvDoc, clDoc, prep, events, tasks, documents] = await Promise.all([
+  const [cvDoc, clDoc, prep, events, tasks, documents, fit] = await Promise.all([
     repo.latestDocument(job.id, "cv"), repo.latestDocument(job.id, "cover_letter"), repo.latestPrep(job.id),
-    repo.listEvents(job.id), repo.activeTasksForJob(job.id), repo.listDocuments(job.id),
+    repo.listEvents(job.id), repo.activeTasksForJob(job.id), repo.listDocuments(job.id), fitFor(),
   ]);
+  const estimate = fit(job);
   const busy = (type: string) => tasks.some((t) => t.type === type);
   const messages = documents.filter((d) => d.kind === "message");
   const contacts = tab === "people" ? await repo.listContacts(job.id) : [];
@@ -43,58 +58,92 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
   return (
     <>
-      <Link href="/jobs" className="mb-4 inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 transition hover:text-emerald-800">
-        <ArrowLeft className="size-3.5" /> Back to Discover
-      </Link>
+      {(() => {
+        const back = ["new", "shortlisted", "skipped"].includes(job.stage) ? { href: "/jobs", label: "Find jobs" } : job.stage === "ready" ? { href: "/queue", label: "Apply" } : { href: "/tracker", label: "Track" };
+        return (
+          <nav aria-label="Breadcrumb" className="mb-3 flex items-center gap-1 text-[13px] text-muted-foreground">
+            <BackLink href={back.href} label={back.label} />
+            <span aria-hidden>/</span>
+            <span className="line-clamp-1">{job.company}</span>
+          </nav>
+        );
+      })()}
+
       {/* Header */}
-      <div className="mb-6 flex flex-wrap items-start gap-4">
-        <CompanyLogo src={job.company_logo} name={job.company} size={56} />
+      <div className="mb-4 flex flex-wrap items-start gap-4">
+        <CompanyLogo src={job.company_logo} name={job.company} size={48} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.035em] text-zinc-950 sm:text-[2rem]">{job.title}</h1>
-            <ScoreBadge score={job.score} />
+            <h1 className="text-[24px] leading-tight font-bold text-foreground">{job.title}</h1>
             <StageBadge stage={job.stage} />
+            <ScoreBadge score={job.score} />
           </div>
-          <div className="mt-1 text-sm text-zinc-600">
+          <div className="mt-0.5 text-[14px] text-muted-foreground">
             {job.company_url ? (
-              <a href={job.company_url} target="_blank" rel="noreferrer" className="hover:underline">
-                {job.company}
-              </a>
+              <a href={job.company_url} target="_blank" rel="noreferrer" className="link">{job.company}</a>
             ) : (
               job.company
-            )}{" "}
-            · {job.location ?? "—"} {job.seniority && `· ${job.seniority}`} {job.employment_type && `· ${job.employment_type}`}
-          </div>
-          <div className="mt-0.5 text-xs text-zinc-400">
-            posted {timeAgo(job.posted_at)} · found {timeAgo(job.scraped_at)} · {job.applicants ?? "applicants n/a"} ·{" "}
-            {job.apply_type === "easy_apply" ? "Easy Apply" : job.apply_type === "external" ? "applies on company site" : "apply type unknown"}
+            )}
+            {job.seniority && ` · ${job.seniority}`}
+            {job.employment_type && ` · ${job.employment_type}`}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <StageSelect jobId={job.id} stage={job.stage} />
           {job.url && (
-            <a href={job.url} target="_blank" rel="noreferrer" className="btn">
-              <ExternalLink className="size-3.5" /> Open posting
+            <a href={job.url} target="_blank" rel="noreferrer" className="btn btn-primary">
+              <ExternalLink className="size-3.5" /> Open apply link
             </a>
           )}
-          <StageSelect jobId={job.id} stage={job.stage} />
         </div>
       </div>
+
+      {/* Key facts */}
+      <dl className="card mb-6 grid grid-cols-1 divide-y divide-border sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-5 lg:divide-x">
+        <Fact label="Salary">
+          {job.salary ? <span className="font-semibold text-foreground">{job.salary}</span> : <span className="text-muted-foreground">Not stated</span>}
+          {job.salary_offer && <div className="text-[12.5px] text-muted-foreground">Offered: {job.salary_offer}</div>}
+        </Fact>
+        <Fact label="Apply link">
+          {job.url ? (
+            <a href={job.url} target="_blank" rel="noreferrer" className="link inline-flex max-w-full items-center gap-1 font-medium" title={job.url}>
+              <span className="truncate">{hostOf(job.url)}</span> <ExternalLink className="size-3 shrink-0" />
+            </a>
+          ) : (
+            <span className="text-muted-foreground">None</span>
+          )}
+          <div className="text-[12.5px] text-muted-foreground">{job.apply_type === "easy_apply" ? "LinkedIn Easy Apply" : job.apply_type === "external" ? "Company site / form" : "Apply type unknown"}</div>
+        </Fact>
+        <Fact label="Location">
+          <span className="text-foreground">{job.location ?? "—"}</span>
+        </Fact>
+        <Fact label="Posted">
+          {job.posted_at ? (
+            <>
+              <span className="text-foreground" suppressHydrationWarning>{fmtPosted(job.posted_at)}</span>
+              <PostedAgo iso={job.posted_at} className="block text-[12.5px] text-muted-foreground" />
+            </>
+          ) : (
+            <span className="text-muted-foreground">Unknown</span>
+          )}
+        </Fact>
+        <Fact label={job.applied_at ? "Applied" : "Added"}>
+          <span className="text-foreground">{job.applied_at ? fmtDateTime(job.applied_at) : timeAgo(job.scraped_at)}</span>
+          <div className="text-[12.5px] text-muted-foreground">Source: {sourceLabel(job.source)}</div>
+        </Fact>
+      </dl>
 
       {/* Primary next action */}
       <NextAction job={job} hasCv={!!cvDoc} busy={busy} />
 
-      <div className="mb-6 flex max-w-full gap-1 overflow-x-auto rounded-xl border border-black/[0.055] bg-white/70 p-1.5 shadow-[0_6px_22px_rgba(23,32,29,0.025)]">
+      <nav className="tabs mb-6" aria-label="Job sections">
         {TABS.map((t) => (
-          <Link
-            key={t.key}
-            href={`/jobs/${job.id}?tab=${t.key}`}
-            className={`shrink-0 rounded-lg px-3 py-2 text-[13px] transition ${t.key === tab ? "bg-zinc-900 font-medium text-white shadow-sm" : "text-zinc-500 hover:bg-white hover:text-zinc-950"}`}
-          >
+          <Link key={t.key} href={`/jobs/${job.id}?tab=${t.key}`} aria-current={t.key === tab ? "page" : undefined}>
             {t.label}
-            {t.key === "prep" && prep && <span className="ml-1 text-emerald-600">●</span>}
+            {t.key === "prep" && prep && <span aria-label="ready" className="ml-1 text-primary">●</span>}
           </Link>
         ))}
-      </div>
+      </nav>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-2">
@@ -119,12 +168,23 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                       </ul>
                     </div>
                   )}
-                  <div className="mt-3 text-xs text-zinc-400">Seniority fit: {match.seniorityFit} · posting language: {match.language}</div>
+                  <div className="mt-3 text-xs text-zinc-500">Seniority fit: {match.seniorityFit} · posting language: {match.language}</div>
                 </Card>
               ) : (
                 <Card>
                   <div className="flex items-center justify-between gap-4">
-                    <p className="muted">Not scored yet.</p>
+                    <div>
+                      <p className="muted">
+                        No AI rating yet. Instant estimate: <strong className="font-mono">≈{estimate.score}%</strong> (title, your CV skills in the
+                        posting, seniority, location and age).
+                      </p>
+                      {(estimate.matched.length > 0 || estimate.gaps.length > 0) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {estimate.matched.map((m) => <span key={m} className="badge bg-green-50 font-normal text-green-800">{m}</span>)}
+                          {estimate.gaps.map((g) => <span key={g} className="badge bg-red-50 font-normal text-red-800"><span aria-hidden>−</span> {g}</span>)}
+                        </div>
+                      )}
+                    </div>
                     <TaskButton type="score" payload={{ jobIds: [job.id] }} className="btn">
                       Score against my CV
                     </TaskButton>
@@ -133,7 +193,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
               )}
               <Card title="Job description">
                 {job.description_html ? (
-                  <div className="prose-job" dangerouslySetInnerHTML={{ __html: job.description_html }} />
+                  <div className="prose-job" dangerouslySetInnerHTML={{ __html: sanitizeJobHtml(upgradeMarkdown(job.description_html)) }} />
                 ) : (
                   <p className="muted whitespace-pre-line">{job.description_text ?? "No description captured."}</p>
                 )}
@@ -146,7 +206,14 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             </>
           )}
 
-          {tab === "documents" && <Documents jobId={job.id} cvDoc={cvDoc} clDoc={clDoc} tailoring={busy("tailor")} />}
+          {tab === "documents" && (
+            <>
+              <Card title="CV in Google Docs" className="mb-4">
+                <CvDocForm jobId={job.id} url={job.cv_doc_url} label={job.cv_doc_label} docUrl={cvDocLink("")} />
+              </Card>
+              <Documents jobId={job.id} cvDoc={cvDoc} clDoc={clDoc} tailoring={busy("tailor")} />
+            </>
+          )}
 
           {tab === "prep" &&
             (prep ? (
@@ -168,7 +235,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
                   <p className="mt-2 text-sm text-zinc-600">
                     Company research, likely questions with STAR answers from your CV, a 60-second pitch, questions to ask, and a checklist.
                   </p>
-                  <p className="mt-1 text-xs text-zinc-400">Generated automatically when you move a job to an interview stage. Takes ~2–5 minutes (live web research).</p>
+                  <p className="mt-1 text-xs text-zinc-500">Generated automatically when you move a job to an interview stage. Takes ~2–5 minutes (live web research).</p>
                   <div className="mt-4">
                     <TaskButton type="prep" payload={{ jobId: job.id, stage: job.stage }} className="btn btn-primary">
                       {busy("prep") ? "Researching…" : "Build prep pack now"}
@@ -188,30 +255,38 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
             <form action={updateJobDetails.bind(null, job.id)} className="space-y-3">
               <div>
                 <label className="label">Interview date & time</label>
-                <input type="datetime-local" name="interview_at" defaultValue={toLocalInput(job.interview_at)} className="input" />
+                <input aria-label="Interview date & time" type="datetime-local" name="interview_at" defaultValue={toLocalInput(job.interview_at)} className="input" />
               </div>
               <div>
                 <label className="label">Next action</label>
-                <input name="next_action_note" defaultValue={job.next_action_note ?? ""} placeholder="e.g. Send portfolio to recruiter" className="input" />
-                <input type="datetime-local" name="next_action_at" defaultValue={toLocalInput(job.next_action_at)} className="input mt-1.5" />
+                <input aria-label="Next action" name="next_action_note" defaultValue={job.next_action_note ?? ""} placeholder="e.g. Send portfolio to recruiter" className="input" />
+                <input type="datetime-local" aria-label="Next action date" name="next_action_at" defaultValue={toLocalInput(job.next_action_at)} className="input mt-1.5" />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="label">Contact</label>
-                  <input name="contact_name" defaultValue={job.contact_name ?? ""} className="input" />
+                  <input aria-label="Contact" name="contact_name" defaultValue={job.contact_name ?? ""} className="input" />
                 </div>
                 <div>
                   <label className="label">Contact email</label>
-                  <input name="contact_email" defaultValue={job.contact_email ?? ""} className="input" />
+                  <input aria-label="Contact email" name="contact_email" defaultValue={job.contact_email ?? ""} className="input" />
                 </div>
               </div>
               <div>
+                <label className="label">Apply link</label>
+                <input aria-label="Apply link" name="url" type="url" defaultValue={job.url ?? ""} placeholder="https://…" className="input" />
+              </div>
+              <div>
+                <label className="label">Salary (posted / asked)</label>
+                <input aria-label="Salary (posted / asked)" name="salary" defaultValue={job.salary ?? ""} placeholder="e.g. IDR 12-15 jt/month" className="input" />
+              </div>
+              <div>
                 <label className="label">Salary offered / discussed</label>
-                <input name="salary_offer" defaultValue={job.salary_offer ?? ""} className="input" />
+                <input aria-label="Salary offered / discussed" name="salary_offer" defaultValue={job.salary_offer ?? ""} className="input" />
               </div>
               <div>
                 <label className="label">Notes</label>
-                <textarea name="notes" defaultValue={job.notes ?? ""} rows={4} className="input" />
+                <textarea aria-label="Notes" name="notes" defaultValue={job.notes ?? ""} rows={4} className="input" />
               </div>
               <button className="btn w-full">Save details</button>
             </form>
@@ -219,22 +294,22 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
           <Card title="Timeline">
             <form action={addNote.bind(null, job.id)} className="mb-4 flex gap-2">
-              <input name="note" placeholder="Add a note (e.g. HR called)" className="input" />
+              <input name="note" aria-label="Add a note" placeholder="Add a note (e.g. HR called)" className="input" />
               <button className="btn">Add</button>
             </form>
             <ol className="space-y-3 border-l border-zinc-200 pl-4">
               {events.map((e) => (
                 <li key={e.id} className="relative text-sm">
-                  <span className={`absolute top-1.5 -left-[21px] size-2.5 rounded-full border-2 border-white ${e.type === "stage" ? "bg-zinc-900" : e.type === "note" ? "bg-sky-500" : e.type === "interview" ? "bg-amber-500" : "bg-zinc-300"}`} />
+                  <span className={`absolute top-1.5 -left-[21px] size-2.5 rounded-full border-2 border-white ${e.type === "stage" ? "bg-zinc-900" : e.type === "note" ? "bg-sky-500" : e.type === "interview" ? "bg-amber-500" : /failed/i.test(e.message ?? "") ? "bg-red-500" : "bg-zinc-300"}`} />
                   {e.type === "stage" ? (
                     <span>
                       Moved to <strong>{STAGE_LABEL[e.to_stage as keyof typeof STAGE_LABEL] ?? e.to_stage}</strong>
                       {e.message && <span className="text-zinc-500"> — {e.message}</span>}
                     </span>
                   ) : (
-                    <span className={e.type === "system" ? "text-zinc-500" : ""}>{e.message}</span>
+                    <span className={e.type !== "system" ? "" : /failed/i.test(e.message ?? "") ? "text-red-700" : "text-zinc-500"}>{e.message}</span>
                   )}
-                  <div className="text-xs text-zinc-400">{fmtDateTime(e.at)}</div>
+                  <div className="text-xs text-zinc-500">{fmtDateTime(e.at)}</div>
                 </li>
               ))}
             </ol>
@@ -270,9 +345,17 @@ function NextAction({ job, hasCv, busy }: { job: NonNullable<Awaited<ReturnType<
   } else if (job.stage === "ready") {
     content = (
       <>
-        <span>
-          Documents ready. <Link href={`/jobs/${job.id}?tab=documents`} className="underline">Review them</Link>, then let the assistant open LinkedIn and fill the form — you click Submit.
-        </span>
+        {hasCv ? (
+          <span>
+            Documents ready. <Link href={`/jobs/${job.id}?tab=documents`} className="underline">Review them</Link>, then open the{" "}
+            {/linkedin\.com/i.test(job.url) ? "LinkedIn" : "application"} form and fill it in. You click Submit.
+          </span>
+        ) : (
+          <span>
+            Marked ready to apply, but there is no tailored CV yet. Generate one on the{" "}
+            <Link href={`/jobs/${job.id}?tab=documents`} className="underline">CV &amp; Cover letter</Link> tab, or mark it applied if you already sent it.
+          </span>
+        )}
         <div className="flex flex-wrap gap-2">
           <ActionButton action={setJobStage.bind(null, job.id, "applied", "Applied manually")} className="btn">
             I applied myself
@@ -283,9 +366,20 @@ function NextAction({ job, hasCv, busy }: { job: NonNullable<Awaited<ReturnType<
         </div>
       </>
     );
+  } else if (job.next_action_at || job.next_action_note) {
+    const when = due(job.next_action_at);
+    content = (
+      <>
+        <span className="min-w-0">
+          <span className="block text-[12px] font-semibold text-muted-foreground">Next step</span>
+          <span className="text-foreground">{job.next_action_note ?? "Follow up"}</span>
+        </span>
+        {when && <span className={`text-[15px] font-semibold ${DUE_TONE[when.tone]}`}>{when.text}</span>}
+      </>
+    );
   }
   if (!content) return null;
-  return <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-900/10 bg-[linear-gradient(135deg,rgba(255,255,255,0.95),rgba(233,245,241,0.78))] px-5 py-4 text-sm shadow-[0_10px_30px_rgba(23,32,29,0.035)]">{content}</div>;
+  return <div className="card mb-6 flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm">{content}</div>;
 }
 
 function SkillList({ label, items, tone }: { label: string; items: string[]; tone: string }) {
@@ -293,7 +387,7 @@ function SkillList({ label, items, tone }: { label: string; items: string[]; ton
     <div>
       <div className="label">{label}</div>
       <div className="flex flex-wrap gap-1">
-        {items.length ? items.map((s) => <span key={s} className={`badge font-normal ${tone}`}>{s}</span>) : <span className="text-xs text-zinc-400">—</span>}
+        {items.length ? items.map((s) => <span key={s} className={`badge h-auto max-w-full font-normal whitespace-normal [overflow-wrap:anywhere] ${tone}`}>{s}</span>) : <span className="text-xs text-zinc-500">—</span>}
       </div>
     </div>
   );
@@ -356,6 +450,7 @@ function Documents({ jobId, cvDoc, clDoc, tailoring }: { jobId: number; cvDoc?: 
               </p>
               <div className="mt-2">
                 <TextDocEditor
+                  key={cvDoc.id}
                   initial={JSON.stringify(cv2.data, null, 2)}
                   onSave={async (json) => {
                     "use server";
@@ -411,6 +506,7 @@ function Documents({ jobId, cvDoc, clDoc, tailoring }: { jobId: number; cvDoc?: 
           }
         >
           <TextDocEditor
+            key={clDoc.id}
             initial={clDoc.content}
             onSave={async (text) => {
               "use server";
@@ -445,7 +541,7 @@ function Messages({ jobId, messages }: { jobId: number; messages: DocumentRow[] 
               </label>
             ))}
           </div>
-          <textarea name="context" rows={3} className="input" placeholder="Optional context: who you talked to, what was discussed, the offer amount…" />
+          <textarea name="context" aria-label="Context for the message" rows={3} className="input" placeholder="Optional context: who you talked to, what was discussed, the offer amount…" />
           <button className="btn btn-primary">Generate</button>
         </form>
       </Card>
@@ -455,10 +551,27 @@ function Messages({ jobId, messages }: { jobId: number; messages: DocumentRow[] 
         messages.map((m) => (
           <Card key={m.id} title={<span className="capitalize">{m.title}</span>} action={<CopyButton text={m.content} />}>
             <p className="text-sm leading-relaxed whitespace-pre-line text-zinc-700">{m.content}</p>
-            <div className="mt-2 text-xs text-zinc-400">{timeAgo(m.created_at)}</div>
+            <div className="mt-2 text-xs text-zinc-500">{timeAgo(m.created_at)}</div>
           </Card>
         ))
       )}
     </>
   );
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0 px-4 py-3">
+      <dt className="text-[12px] font-semibold text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 min-w-0 text-[14px]">{children}</dd>
+    </div>
+  );
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
 }

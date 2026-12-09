@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { formatDuration, taskProgress } from "./task-progress";
+
+const start = "2026-12-03T05:00:00.000Z";
+const at = (sec: number) => Date.parse(start) + sec * 1000;
+
+describe("taskProgress", () => {
+  it("estimates time left from the pace so far", () => {
+    expect(taskProgress("Scored 20/80", start, at(60))).toEqual({ done: 20, total: 80, percent: 25, elapsedMs: 60_000, etaMs: 180_000 });
+  });
+
+  it("has no estimate before the first item is done", () => {
+    expect(taskProgress("Scored 0/80", start, at(10))).toMatchObject({ percent: 0, etaMs: null });
+  });
+
+  it("uses the last count in the text", () => {
+    expect(taskProgress('"Go" in Bali — page 1/3 · Scored 5/10', start, at(50))).toMatchObject({ done: 5, total: 10 });
+  });
+
+  it("shows only elapsed time when there is no count", () => {
+    expect(taskProgress("JobStreet (browser) — \"Go\"", start, at(30))).toEqual({ done: null, total: null, percent: null, elapsedMs: 30_000, etaMs: null });
+    expect(taskProgress(null, null, at(30)).elapsedMs).toBe(0);
+  });
+});
+
+describe("formatDuration", () => {
+  it("formats seconds, minutes and hours", () => {
+    expect(formatDuration(45_000)).toBe("45s");
+    expect(formatDuration(75_000)).toBe("1m 15s");
+    expect(formatDuration(3_900_000)).toBe("1h 5m");
+  });
+});

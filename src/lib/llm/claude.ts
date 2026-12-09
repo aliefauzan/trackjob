@@ -101,7 +101,9 @@ export async function runClaude<T extends z.ZodType>(call: ClaudeCall<T>): Promi
     const hint = /401|authenticate/i.test(msg)
       ? " — run `claude` in a terminal and log in with your Claude account (or check Settings → AI → 'Ignore ~/.claude/settings.json')."
       : "";
-    throw new ClaudeError(`Claude error (${envelope.subtype ?? "unknown"}): ${msg.slice(0, 1000)}${hint}`);
+    // The CLI reports subtype "success" even for API errors such as an expired login.
+    const kind = envelope.subtype && envelope.subtype !== "success" ? ` (${envelope.subtype})` : "";
+    throw new ClaudeError(`Claude error${kind}: ${msg.slice(0, 1000)}${hint}`);
   }
 
   const raw = envelope.structured_output ?? extractJson(envelope.result ?? "");

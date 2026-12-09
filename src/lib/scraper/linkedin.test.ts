@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { searchConfigSchema, type SearchConfig } from "../config";
-import { buildSearchUrl, fetchDetail, htmlToText, RateLimitedError, searchPage } from "./linkedin";
+import { agoToDate, agoToTimestamp, buildSearchUrl, fetchDetail, htmlToText, RateLimitedError, searchPage } from "./linkedin";
 
 const cfg = (over: Partial<SearchConfig> = {}): SearchConfig => searchConfigSchema.parse(over);
 
@@ -82,6 +82,10 @@ describe("buildSearchUrl", () => {
     expect(p.has("f_AL")).toBe(false);
   });
 
+  it("uses an hour window when postedWithinHours is set", () => {
+    expect(params(buildSearchUrl("x", "y", cfg({ postedWithin: "week", postedWithinHours: 6 }), 0)).get("f_TPR")).toBe("r21600");
+  });
+
   it("lets remoteOnly override the workplace filter", () => {
     const p = params(buildSearchUrl("x", "Worldwide", cfg({ workplace: ["onsite"] }), 0, true));
     expect(p.get("f_WT")).toBe("2");
@@ -111,7 +115,8 @@ describe("searchPage", () => {
       companyUrl: "https://www.linkedin.com/company/acme",
       companyLogo: "https://media.licdn.com/acme.png",
       location: "Bali, Indonesia",
-      postedAt: "2026-10-10",
+      postedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/),
+      postedAgo: "2 days ago",
       salary: null,
     });
     expect(cards[1]).toMatchObject({
@@ -177,8 +182,53 @@ describe("fetchDetail", () => {
     expect((await fetchDetail("1"))?.applyType).toBe("unknown");
   });
 
+  it("reads the posting age and closed state", async () => {
+    const html = `${detailHtml("apply-link-onsite")}<span class="posted-time-ago__text">Reposted 2 weeks ago</span><figcaption>No longer accepting applications</figcaption>`;
+    mockFetch([{ status: 200, body: html }]);
+    const d = await fetchDetail("1");
+    expect(d?.postedAgo).toBe("Reposted 2 weeks ago");
+    expect(d?.closed).toBe(true);
+    expect(d?.postedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
+  });
+
   it("returns null for a posting that no longer exists", async () => {
     mockFetch([{ status: 404 }]);
     expect(await fetchDetail("gone")).toBeNull();
+  });
+});
+
+describe("agoToDate", () => {
+  const now = new Date("2026-11-20T00:00:00Z");
+  it.each([
+    ["3 days ago", "2026-11-17"],
+    ["Reposted 2 weeks ago", "2026-11-06"],
+    ["1 month ago", "2026-10-21"],
+    ["30+ days ago", "2026-10-21"],
+    ["an hour ago", "2026-11-20"],
+  ])("%s → %s", (text, date) => {
+    expect(agoToDate(text, now)).toBe(date);
+  });
+  it("returns null for text without an age", () => {
+    expect(agoToDate("Be an early applicant", now)).toBeNull();
+  });
+});
+
+describe("agoToTimestamp", () => {
+  const now = new Date("2026-11-20T10:00:00Z");
+  it.each([
+    ["17 seconds ago", "2026-11-20T09:59:43.000Z"],
+    ["5 minutes ago", "2026-11-20T09:55:00.000Z"],
+    ["an hour ago", "2026-11-20T09:00:00.000Z"],
+    ["Reposted 2 hours ago", "2026-11-20T08:00:00.000Z"],
+    ["3 days ago", "2026-11-17T10:00:00.000Z"],
+    ["2 jam yang lalu", "2026-11-20T08:00:00.000Z"],
+    ["Updated sejam yang lalu", "2026-11-20T09:00:00.000Z"],
+    ["Just now", "2026-11-20T10:00:00.000Z"],
+  ])("%s → %s", (text, iso) => {
+    expect(agoToTimestamp(text, now)).toBe(iso);
+  });
+  it("returns null for text without an age", () => {
+    expect(agoToTimestamp("Be an early applicant", now)).toBeNull();
+    expect(agoToTimestamp("in-house days ago", now)).toBeNull();
   });
 });

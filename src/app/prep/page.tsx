@@ -5,6 +5,8 @@ import { CompanyLogo, Empty, fmtDateTime, PageHeader, StageBadge } from "@/compo
 import * as repo from "@/lib/repo";
 import { INTERVIEW_STAGES } from "@/lib/types";
 
+export const metadata = { title: "Interview prep" };
+
 export default async function PrepIndex() {
   const jobs = await repo.listJobs({ stages: [...INTERVIEW_STAGES, "offer"], sort: "recent" });
   jobs.sort((a, b) => (a.interview_at ?? "9999").localeCompare(b.interview_at ?? "9999"));
@@ -20,13 +22,13 @@ export default async function PrepIndex() {
             const done = prep ? (JSON.parse(prep.checklist_done) as number[]).length : 0;
             const total = prep ? (JSON.parse(prep.content).checklist?.length ?? 0) : 0;
             return (
-              <div key={j.id} className="card card-pad flex gap-4">
+              <div key={j.id} className="card card-pad flex min-w-0 gap-4">
                 <CompanyLogo src={j.company_logo} name={j.company} size={44} />
                 <div className="min-w-0 flex-1">
-                  <Link href={`/jobs/${j.id}?tab=prep`} className="font-medium hover:underline">
-                    {j.company}
+                  <Link href={`/jobs/${j.id}?tab=prep`} className="line-clamp-2 font-medium hover:underline">
+                    {j.title}
                   </Link>
-                  <div className="truncate text-sm text-zinc-600">{j.title}</div>
+                  <div className="truncate text-sm text-zinc-600">{j.company}</div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-zinc-500">
                     <StageBadge stage={j.stage} />
                     {j.interview_at && (

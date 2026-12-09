@@ -1,5 +1,7 @@
 import { currentOwnerId } from "./auth";
+import { extractSalary } from "./salary";
 import { getDb } from "./db";
+import { sanitizeJobHtml } from "./sanitize-html";
 import { safeJson } from "./settings";
 import {
   ACTIVE_STAGES,
@@ -52,8 +54,8 @@ export async function insertJob(job: NewJob): Promise<number | null> {
       ${owner_id}, ${job.source}, ${job.external_id}, ${job.url}, ${job.apply_type ?? "unknown"}, ${job.title},
       ${job.company}, ${job.company_url ?? null}, ${job.company_logo ?? null}, ${job.location ?? null},
       ${job.employment_type ?? null}, ${job.seniority ?? null}, ${job.industries ?? null}, ${job.job_function ?? null},
-      ${job.description_html ?? null}, ${job.description_text ?? null}, ${job.posted_at ?? null}, ${job.applicants ?? null},
-      ${job.salary ?? null}, ${job.search_query ?? null}, ${job.filter_reason ?? null},
+      ${job.description_html ? sanitizeJobHtml(job.description_html) : null}, ${job.description_text ?? null}, ${job.posted_at ?? null}, ${job.applicants ?? null},
+      ${job.salary || extractSalary(job.description_text)}, ${job.search_query ?? null}, ${job.filter_reason ?? null},
       ${job.stage ?? (job.filter_reason ? "skipped" : "new")}
     )
     on conflict (owner_id, source, external_id) do nothing
@@ -89,9 +91,19 @@ export interface JobFilter {
   minScore?: number;
   q?: string;
   unscoredOnly?: boolean;
+  /** Only jobs that were actually sent (have an applied date). */
+  appliedOnly?: boolean;
   sort?: "score" | "recent" | "posted";
   limit?: number;
 }
+
+const LIST_COLUMNS = [
+  "id", "owner_id", "source", "external_id", "url", "apply_type", "title", "company", "company_url", "company_logo", "location",
+  "employment_type", "seniority", "industries", "job_function", "null::text as description_html", "description_text", "posted_at",
+  "applicants", "salary", "search_query", "scraped_at", "score", "match_json", "scored_at", "filter_reason", "stage", "stage_updated_at",
+  "applied_at", "interview_at", "next_action_at", "next_action_note", "notes", "contact_name", "contact_email", "salary_offer", "starred",
+  "cv_doc_url", "cv_doc_label",
+].join(", ");
 
 export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
   const ownerId = await currentOwnerId();
@@ -100,8 +112,10 @@ export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
   if (f.stages?.length) conditions.push(sql`stage in ${sql(f.stages)}`);
   if (f.minScore != null) conditions.push(sql`score >= ${f.minScore}`);
   if (f.unscoredOnly) conditions.push(sql`score is null`);
+  if (f.appliedOnly) conditions.push(sql`applied_at is not null`);
   if (f.q) {
-    const q = `%${f.q}%`;
+    // Literal text: "%" and "_" in the search box must not act as wildcards.
+    const q = `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     conditions.push(sql`(title ilike ${q} or company ilike ${q} or location ilike ${q})`);
   }
   const where = conditions.reduce((all, condition) => sql`${all} and ${condition}`);
@@ -110,10 +124,12 @@ export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
     : f.sort === "posted"
       ? sql`posted_at desc nulls last`
       : sql`score desc nulls last, scraped_at desc`;
-  return sql<JobRow[]>`select * from jobs where ${where} order by starred desc, ${order} limit ${f.limit ?? 300}`;
+  // Lists never render the HTML description (a third of the table's size); getJob loads it.
+  return sql<JobRow[]>`select ${sql.unsafe(LIST_COLUMNS)} from jobs where ${where} order by starred desc, ${order} limit ${f.limit ?? 300}`;
 }
 
 export async function updateJob(id: number, patch: Partial<Omit<JobRow, "id">>): Promise<void> {
+  if (patch.description_html) patch = { ...patch, description_html: sanitizeJobHtml(patch.description_html) };
   const ownerId = await currentOwnerId();
   const keys = Object.keys(patch).filter((key) => key !== "owner_id") as (keyof typeof patch)[];
   if (!keys.length) return;
@@ -129,8 +145,10 @@ export async function setStage(id: number, stage: Stage, message?: string): Prom
     const [job] = await tx<JobRow[]>`select * from jobs where owner_id = ${ownerId} and id = ${id} for update`;
     if (!job || job.stage === stage) return job;
     const appliedAt = stage === "applied" && !job.applied_at ? new Date().toISOString() : job.applied_at;
+    // A job taken out of Skipped is no longer filtered out; drop the old reason so it isn't shown as skipped.
+    const filterReason = job.stage === "skipped" && stage !== "skipped" ? null : job.filter_reason;
     await tx`
-      update jobs set stage = ${stage}, stage_updated_at = now(), applied_at = ${appliedAt}
+      update jobs set stage = ${stage}, stage_updated_at = now(), applied_at = ${appliedAt}, filter_reason = ${filterReason}
       where owner_id = ${ownerId} and id = ${id}
     `;
     await tx`
@@ -272,6 +290,15 @@ export async function addEvent(jobId: number, type: EventRow["type"], message: s
   await getDb()`insert into events (owner_id, job_id, type, message) values (${ownerId}, ${jobId}, ${type}, ${message})`;
 }
 
+/** The newest "Scoring failed: …" note, for runs that finished before the task kept its own error. */
+export async function lastScoringError(): Promise<string | null> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<{ message: string }[]>`
+    select message from events where owner_id = ${ownerId} and type = 'system' and message like 'Scoring failed:%'
+    order by at desc, id desc limit 1`;
+  return row?.message.replace(/^Scoring failed:\s*/, "") ?? null;
+}
+
 export async function listEvents(jobId: number): Promise<EventRow[]> {
   const ownerId = await currentOwnerId();
   return getDb()<EventRow[]>`select * from events where owner_id = ${ownerId} and job_id = ${jobId} order by at desc, id desc`;
@@ -364,6 +391,13 @@ export async function requeueStaleTasks(): Promise<void> {
 export async function listTasks(limit = 50): Promise<TaskRow[]> {
   const ownerId = await currentOwnerId();
   return getDb()<TaskRow[]>`select * from tasks where owner_id = ${ownerId} order by id desc limit ${limit}`;
+}
+
+/** The newest task of one type, e.g. the last AI rating run. */
+export async function lastTask(type: TaskRow["type"]): Promise<TaskRow | null> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<TaskRow[]>`select * from tasks where owner_id = ${ownerId} and type = ${type} order by id desc limit 1`;
+  return row ?? null;
 }
 
 export async function activeTasksForJob(jobId: number): Promise<TaskRow[]> {
