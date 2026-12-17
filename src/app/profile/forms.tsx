@@ -30,7 +30,7 @@ export function SyncFromDocs({ primary }: { primary: boolean }) {
 }
 
 export function CvUpload({ parsing }: { parsing: boolean }) {
-  const [mode, setMode] = useState<"pdf" | "text">("pdf");
+  const [mode, setMode] = useState<"pdf" | "link" | "text">("pdf");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
 
@@ -54,14 +54,24 @@ export function CvUpload({ parsing }: { parsing: boolean }) {
     >
       <div className="flex gap-1 rounded-lg bg-zinc-100 p-1 text-xs w-fit">
         <button type="button" aria-pressed={mode === "pdf"} onClick={() => setMode("pdf")} className={`rounded-md px-2.5 py-1 ${mode === "pdf" ? "bg-white font-medium shadow-xs" : ""}`}>
-          Upload PDF
+          Upload file
+        </button>
+        <button type="button" aria-pressed={mode === "link"} onClick={() => setMode("link")} className={`rounded-md px-2.5 py-1 ${mode === "link" ? "bg-white font-medium shadow-xs" : ""}`}>
+          Google Docs link
         </button>
         <button type="button" aria-pressed={mode === "text"} onClick={() => setMode("text")} className={`rounded-md px-2.5 py-1 ${mode === "text" ? "bg-white font-medium shadow-xs" : ""}`}>
           Paste text
         </button>
       </div>
       {mode === "pdf" ? (
-        <input type="file" aria-label="CV PDF file" name="file" accept="application/pdf" className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-sm file:text-white" />
+        <input type="file" aria-label="CV file (PDF, Word or text)" name="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-sm file:text-white" />
+      ) : mode === "link" ? (
+        <div>
+          <input type="url" aria-label="Google Docs link" name="link" className="input" placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
+          <p className="mt-1 text-xs text-zinc-500">
+            Share the Doc as &quot;Anyone with the link&quot; (Viewer) first. If the Doc has several tabs, open the tab with your CV and copy the address from the browser.
+          </p>
+        </div>
       ) : (
         <textarea name="text" rows={10} className="input font-mono text-xs" placeholder="Paste your full CV / LinkedIn profile text here" />
       )}

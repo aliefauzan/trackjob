@@ -4,15 +4,17 @@
  *
  *   pnpm firstrun                       switch on the free job sources
  *   pnpm firstrun --cv ~/cv.pdf         also import the CV and pick search keywords from it
+ *   pnpm firstrun --cv <link>           the CV can be a PDF, a Word .docx, a .txt file,
+ *                                       or a public Google Docs link (with ?tab=… for one tab)
  *   pnpm firstrun --location Singapore  location for the suggested search keywords (default Indonesia)
  *
  * The CV import and the keywords use the Claude CLI: run `claude auth login` first.
  */
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
+import { readCvSource } from "../lib/cv/read-source";
 import { closeDb, getDb } from "../lib/db";
 import { applySourcePreset, setKeywordsFromCv } from "../lib/onboarding";
 import { getConfig, getProfile, setConfig } from "../lib/settings";
@@ -31,16 +33,16 @@ async function main() {
   await runAsOwner(owner.id, async () => {
     const cvArg = arg("--cv");
     if (cvArg) {
-      const pdfPath = path.resolve(cvArg.replace(/^~(?=\/)/, os.homedir()));
+      const isLink = /^https?:\/\//i.test(cvArg.trim());
+      const source = isLink ? cvArg.trim() : path.resolve(cvArg.replace(/^~(?=\/)/, os.homedir()));
       if ((await getProfile()).cv) log("A master CV is already saved: kept as it is.");
-      else if (!fs.existsSync(pdfPath)) log(`CV file not found: ${pdfPath}. Upload it later in the app (Profile).`);
       else {
         try {
           const { importCv } = await import("../lib/pipeline");
-          const res = await importCv({ pdfPath }, log);
+          const res = await importCv(await readCvSource(source), log);
           log(`CV imported: ${res.name}, ${res.experience} experience entries.`);
         } catch (e) {
-          log(`CV import failed: ${(e as Error).message.split("\n")[0].slice(0, 200)}. Upload it later in the app (Profile).`);
+          log(`CV import failed: ${(e as Error).message.split("\n")[0].slice(0, 300)} Import it later in the app (Profile).`);
         }
       }
     }

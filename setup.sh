@@ -3,6 +3,8 @@
 #
 #   ./setup.sh                    inside a clone of the repo
 #   ./setup.sh ~/Downloads/cv.pdf also import your CV and pick search keywords from it
+#   ./setup.sh "https://docs.google.com/document/d/…/edit?tab=t.…"   the CV can also be a Word
+#                                 .docx, a .txt file, or a Google Doc shared as "Anyone with the link"
 #
 #   Without a clone:
 #   curl -fsSL https://raw.githubusercontent.com/aliefauzan/trackjob/main/setup.sh | bash -s -- ~/Downloads/cv.pdf
@@ -18,7 +20,7 @@
 #   7. Starts the app and opens it in your browser.
 #
 # You are asked for: your Mac password (only if Homebrew has to install something),
-# the Claude login, and the path of your CV. Nothing else.
+# the Claude login, and your CV (a file or a Google Docs link). Nothing else.
 #
 # Environment (optional): TRACKJOB_DIR, TRACKJOB_LOCAL_DIR, TRACKJOB_REPO, TRACKJOB_BRANCH,
 # TRACKJOB_NO_LAUNCH=1 (set up only, do not start the app).
@@ -189,7 +191,7 @@ fi
 # --- 6. Your data -------------------------------------------------------------
 step "6/7 Your CV, keywords and job sources"
 if [ -z "$CV_PATH" ]; then
-  CV_PATH="$(ask "Path of your CV (PDF). Drag the file here, or press Enter to upload it later in the app:")"
+  CV_PATH="$(ask "Your CV: drag a PDF or Word file here, or paste a public Google Docs link. Press Enter to add it later in the app:")"
   CV_PATH="${CV_PATH%\"}"; CV_PATH="${CV_PATH#\"}"; CV_PATH="${CV_PATH%\'}"; CV_PATH="${CV_PATH#\'}"
   # Finder drag-and-drop escapes spaces with a backslash.
   CV_PATH="${CV_PATH//\\ / }"; CV_PATH="${CV_PATH% }"

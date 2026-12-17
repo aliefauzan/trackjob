@@ -59,6 +59,10 @@ Example: `pnpm check`
 
 Example: `pnpm firstrun --cv ~/Downloads/cv.pdf --location Singapore`
 
+`--cv` takes a PDF, a Word `.docx`, a `.txt` file, or a Google Docs link.
+The Doc must be shared as "Anyone with the link".
+For a Doc with several tabs, use the link of the CV tab (it contains `?tab=…`).
+
 The CV import and the keywords use the Claude CLI. Run `claude auth login` first.
 A saved master CV is kept as it is. Your own search keywords are kept as they are.
 

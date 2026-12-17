@@ -20,6 +20,7 @@ import {
 import { changeStage } from "@/lib/stage-hooks";
 import { addWorkingDays } from "@/lib/working-days";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
+import { cvSourceKind, docxText, fetchGoogleDocText } from "@/lib/cv/read-source";
 import { applicantFromCv, cvFromMasterData, loadMasterData, normalizeCvDocUrl } from "@/lib/cv/master-docs";
 import { cvSchema, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
 import { refilterJobs } from "@/lib/filters";
@@ -306,16 +307,32 @@ export async function saveDocument(docId: number, content: string) {
 export async function uploadCv(formData: FormData) {
   const file = formData.get("file");
   const text = String(formData.get("text") ?? "").trim();
-  if (file instanceof File && file.size > 0) {
-    if (!/\.pdf$/i.test(file.name)) return { ok: false as const, error: "Upload a PDF file." };
-    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-    const dest = path.join(UPLOAD_DIR, `master-cv-${Date.now()}.pdf`);
-    fs.writeFileSync(dest, Buffer.from(await file.arrayBuffer()));
-    await repo.enqueueTask("parse_cv", { pdfPath: dest });
-  } else if (text) {
-    await repo.enqueueTask("parse_cv", { rawText: text });
-  } else {
-    return { ok: false as const, error: "Choose a PDF or paste your CV text." };
+  const link = String(formData.get("link") ?? "").trim();
+  try {
+    if (file instanceof File && file.size > 0) {
+      const kind = cvSourceKind(file.name);
+      if (file.size > 15_000_000) return { ok: false as const, error: "That file is larger than 15 MB." };
+      const bytes = Buffer.from(await file.arrayBuffer());
+      if (kind === "pdf") {
+        fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+        const dest = path.join(UPLOAD_DIR, `master-cv-${Date.now()}.pdf`);
+        fs.writeFileSync(dest, bytes);
+        await repo.enqueueTask("parse_cv", { pdfPath: dest });
+      } else if (kind === "docx" || kind === "text") {
+        const rawText = kind === "docx" ? docxText(bytes) : bytes.toString("utf8").trim();
+        if (!rawText) return { ok: false as const, error: "That file has no text." };
+        await repo.enqueueTask("parse_cv", { rawText });
+      } else return { ok: false as const, error: "Upload a PDF, a Word .docx or a .txt file." };
+    } else if (link) {
+      // Only docs.google.com is fetched: fetchGoogleDocText rejects every other address.
+      await repo.enqueueTask("parse_cv", { rawText: await fetchGoogleDocText(link) });
+    } else if (text) {
+      await repo.enqueueTask("parse_cv", { rawText: text });
+    } else {
+      return { ok: false as const, error: "Choose a file, paste a Google Docs link, or paste your CV text." };
+    }
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message.slice(0, 400) };
   }
   refresh();
   return { ok: true as const };

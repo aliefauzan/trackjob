@@ -7,7 +7,7 @@ Jalur manual langkah demi langkah ada di [SETUP-LOCAL.id.md](SETUP-LOCAL.id.md).
 
 - Mac (script ini hanya untuk macOS).
 - Akun Claude Pro atau Max. Claude memberi skor lowongan dan membaca CV kamu.
-- CV dalam bentuk PDF.
+- CV kamu: file PDF, Word `.docx`, `.txt`, atau link Google Docs publik.
 - Ruang disk kosong sekitar 10 GB.
 - Waktu 15 sampai 30 menit untuk pertama kali. Bagian terlama adalah download image database.
 
@@ -17,6 +17,13 @@ Jalur manual langkah demi langkah ada di [SETUP-LOCAL.id.md](SETUP-LOCAL.id.md).
 git clone https://github.com/aliefauzan/trackjob.git ~/trackjob
 cd ~/trackjob
 ./setup.sh ~/Downloads/cv.pdf
+```
+
+CV di Google Docs? Bagikan dulu sebagai "Siapa saja yang memiliki link" (Viewer), lalu pakai link-nya.
+Kalau Doc punya beberapa tab, buka tab CV-nya dan salin alamat dari browser (harus ada `?tab=…`).
+
+```bash
+./setup.sh "https://docs.google.com/document/d/ID_DOC/edit?tab=t.ID_TAB"
 ```
 
 Tanpa clone:
