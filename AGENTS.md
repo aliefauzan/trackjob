@@ -7,3 +7,70 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Job search with Claude Code
+
+This repository has two Claude Code skills in `.claude/skills/`:
+
+- `job-hunt`: run the full job hunt and report the best new matches.
+- `job-day`: the daily routine. It runs the hunt, lists what is due, and selects the next jobs.
+
+Run all commands from the repository root.
+
+### Defaults
+
+- Run independent jobs, forms, and searches in parallel.
+- Do not ask for confirmation before a step that the user can undo. Examples: search, read, fill in a form, change a stage.
+- Ask first before these steps: submit, send a message, remove data, or a step that needs a password.
+- If the setup is not complete, run `pnpm check`. Each failed line says how to fix it.
+- If you need the web app and `http://127.0.0.1:3000` is down, run `pnpm launch`. `pnpm hunt` and `pnpm tj` do not need the app. They need only the database.
+
+### Rules
+
+- Claude can fill in an application form. Claude never submits it. The user submits.
+- Claude never types a password or a verification code.
+- Never invent a claim for a CV, a cover letter, or a form answer.
+- Paid sources (Firecrawl) stay off unless the user asks for them.
+- If the user has a mail connector, the mailbox is read-only.
+- Do not put personal data of the user in files that git tracks.
+
+### TrackJob from the terminal
+
+Use `pnpm -s tj` for lookups and updates. Do not write SQL for these tasks.
+Add `--json` to a read command for machine-readable output.
+
+| Task | Command |
+|---|---|
+| Find a job, or see whether the user applied | `pnpm -s tj find "<company or title>"` |
+| Show one job in full | `pnpm -s tj show <id>` |
+| The user submitted an application | `pnpm -s tj stage <id> applied --cv "<CV URL>" --cv-label "<CV name>" --salary "<salary entered>"` |
+| A rejection arrived | `pnpm -s tj stage <id> rejected --note "<source>"` |
+| An interview invitation arrived | `pnpm -s tj stage <id> interview_hr --interview "<YYYY-MM-DD HH:MM>"` |
+| Add a job by hand | `pnpm -s tj add --url <url> --title "<title>" --company "<company>" --location "<location>" --note "<source>"` |
+| Set a contact, a note, or a date | `pnpm -s tj set <id> contact_name="<name>" next_action_note="<note>"` |
+| Follow-ups due and interviews | `pnpm -s tj due` |
+| Best matches that the user did not apply to | `pnpm -s tj top 10` |
+| Counts per stage and gaps in the records | `pnpm -s tj stats` |
+| Skip old jobs that are not reviewed | `pnpm -s tj skip-stale --days 14` (dry run, add `--apply` to skip them) |
+| Answer Bank for forms | `pnpm -s tj answers list`, `pnpm -s tj answers import <file.json>` |
+| Applicant details | `pnpm -s tj applicant` |
+| Job source switches | `pnpm -s tj sources`, `pnpm -s tj sources <name>=on` |
+| Company career boards | `pnpm -s tj ats list`, `pnpm -s tj ats add <greenhouse|lever|ashby> <slug> [name]`, `pnpm -s tj ats remove <slug>` |
+
+The stages are: `new`, `shortlisted`, `ready`, `applied`, `screening`, `assessment`, `interview_hr`, `interview_user`, `interview_final`, `offer`, `accepted`, `rejected`, `withdrawn`, `skipped`.
+
+`tj stage <id> applied` sets the application date and a follow-up 7 working days later.
+Each submitted application must also have the CV that was sent and the salary that was entered.
+
+### A site needs a login
+
+The scraper can use a signed-in session for LinkedIn and Threads. The session lives in the browser profile of TrackJob.
+
+1. The output of `pnpm hunt` or `pnpm scrape` has a line `LOGIN_NEEDED <site>`. Tell the user which site it is.
+2. Run `pnpm -s signin <site>` in the background. It opens a browser window on the login page.
+3. The user signs in in that window.
+4. Wait for the line `LOGIN_OK <site>`. Then repeat the search that failed: `pnpm hunt -- --only threads` or `pnpm hunt -- --linkedin`.
+5. `pnpm -s signin status` shows which sites are signed in.
+
+Do other work that does not need the login while you wait.
+A signed-in LinkedIn search can cause a limit on the account of the user. Turn it off with `pnpm -s tj sources session-linkedin=off`.

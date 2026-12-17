@@ -14,6 +14,8 @@ import { fileHref } from "@/lib/cv/files";
 import { renderCvHtml } from "@/lib/cv/render";
 import { cvDocLink } from "@/lib/cv/master-docs";
 import { CvDocForm } from "@/components/cv-doc";
+import { AppliedForm } from "@/components/applied-form";
+import { getConfig } from "@/lib/settings";
 import { MESSAGE_KINDS } from "@/lib/llm/prompts";
 import { sourceLabel } from "@/lib/config";
 import * as repo from "@/lib/repo";
@@ -134,7 +136,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
       </dl>
 
       {/* Primary next action */}
-      <NextAction job={job} hasCv={!!cvDoc} busy={busy} />
+      <NextAction job={job} hasCv={!!cvDoc} busy={busy} followUpDays={(await getConfig("automation")).followUpAfterDays} />
 
       <nav className="tabs mb-6" aria-label="Job sections">
         {TABS.map((t) => (
@@ -326,7 +328,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
   );
 }
 
-function NextAction({ job, hasCv, busy }: { job: NonNullable<Awaited<ReturnType<typeof repo.getJob>>>; hasCv: boolean; busy: (t: string) => boolean }) {
+function NextAction({ job, hasCv, busy, followUpDays }: { job: NonNullable<Awaited<ReturnType<typeof repo.getJob>>>; hasCv: boolean; busy: (t: string) => boolean; followUpDays: number }) {
   let content: React.ReactNode = null;
   if (["new", "shortlisted"].includes(job.stage)) {
     content = (
@@ -336,6 +338,7 @@ function NextAction({ job, hasCv, busy }: { job: NonNullable<Awaited<ReturnType<
           <ActionButton action={setJobStage.bind(null, job.id, "skipped", "Skipped manually")} className="btn">
             Not for me
           </ActionButton>
+          <AppliedForm jobId={job.id} followUpDays={followUpDays} cvUrl={job.cv_doc_url} cvLabel={job.cv_doc_label} />
           <TaskButton type="tailor" payload={{ jobId: job.id }} className="btn btn-primary">
             <Sparkles className="size-3.5" /> {busy("tailor") ? "Tailoring…" : "Tailor CV & cover letter"}
           </TaskButton>
@@ -357,9 +360,7 @@ function NextAction({ job, hasCv, busy }: { job: NonNullable<Awaited<ReturnType<
           </span>
         )}
         <div className="flex flex-wrap gap-2">
-          <ActionButton action={setJobStage.bind(null, job.id, "applied", "Applied manually")} className="btn">
-            I applied myself
-          </ActionButton>
+          <AppliedForm jobId={job.id} followUpDays={followUpDays} cvUrl={job.cv_doc_url} cvLabel={job.cv_doc_label} />
           <TaskButton type="apply" payload={{ jobId: job.id }} className="btn btn-accent" confirm={hasCv ? undefined : "No tailored CV yet — continue without one?"}>
             <MousePointerClick className="size-3.5" /> {busy("apply") ? "Assistant running…" : "Apply with assistant"}
           </TaskButton>

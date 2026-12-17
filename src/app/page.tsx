@@ -4,7 +4,9 @@ import { TaskButton } from "@/components/client";
 import { CompanyLogo, DUE_TONE, due, fmtDate, daysSince, PageHeader, Panel, StageBadge } from "@/components/ui";
 import * as repo from "@/lib/repo";
 import { bestMatches } from "@/lib/best-matches";
-import { getConfig, getProfile } from "@/lib/settings";
+import { getConfig } from "@/lib/settings";
+import { setupSteps } from "@/lib/onboarding";
+import { loginsNeeded } from "@/lib/session-status";
 import { ACTIVE_STAGES, INTERVIEW_STAGES, type JobRow } from "@/lib/types";
 import { plural } from "@/lib/plural";
 
@@ -13,9 +15,7 @@ export const metadata = { title: "Today" };
 type Todo = { job: JobRow; task: string; when: ReturnType<typeof due>; sortKey: number; href: string };
 
 export default async function Today() {
-  const [auto, profile, applicant, search] = await Promise.all([
-    getConfig("automation"), getProfile(), getConfig("applicant"), getConfig("search"),
-  ]);
+  const auto = await getConfig("automation");
   const [counts, jobs, gaps] = await Promise.all([
     repo.stageCounts(),
     repo.listJobs({ stages: [...ACTIVE_STAGES, "ready", "accepted", "rejected"], sort: "recent", limit: 1000 }),
@@ -59,13 +59,11 @@ export default async function Today() {
     { label: "Offers", value: counts.offer + counts.accepted, href: "/tracker?show=offers", dot: "bg-success" },
   ];
 
-  const setup = [
-    { done: !!profile.cv, label: "Upload your master CV", href: "/profile" },
-    { done: !!applicant.email, label: "Fill in your applicant details", href: "/profile#applicant" },
-    { done: !!(applicant.availableFrom || applicant.preferredLocations.length || applicant.willingToRelocate), label: "Say where you can work and when you can start", href: "/profile#applicant" },
-    { done: search.queries.some((q) => q.enabled), label: "Set your job search keywords", href: "/settings" },
-  ];
-  const setupLeft = setup.filter((s) => !s.done);
+  const setup = await setupSteps();
+  const required = setup.filter((s) => !s.optional);
+  // Optional steps show only once the required ones are done, so a new user sees the short list first.
+  const setupLeft = required.some((s) => !s.done) ? required.filter((s) => !s.done) : setup.filter((s) => !s.done);
+  const logins = loginsNeeded();
   const sent = jobs.filter((j) => j.applied_at);
   const funnel = {
     applied: sent.length,
@@ -88,6 +86,13 @@ export default async function Today() {
           </TaskButton>
         }
       />
+
+      {logins.length > 0 && (
+        <Link href="/settings#accounts" className="card mb-4 block border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span className="font-medium">The last search needed your {logins.map((l) => (l === "linkedin" ? "LinkedIn" : "Threads")).join(" and ")} login.</span>{" "}
+          The site blocked the search without one, so some jobs were missed. Sign in once in Settings → Job sources → Accounts.
+        </Link>
+      )}
 
       <section aria-label="Your job search at a glance" className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {flow.map((f) => (
@@ -213,7 +218,7 @@ export default async function Today() {
           )}
 
           {setupLeft.length > 0 && (
-            <Panel title="Finish setup" hint={`${setup.length - setupLeft.length} of ${setup.length} done. Improves match scores.`}>
+            <Panel title="Finish setup" hint={`${setup.filter((x) => x.done).length} of ${setup.length} done. Improves match scores.`}>
               <ul className="divide-y divide-border">
                 {setupLeft.map((s) => (
                   <li key={s.label}>

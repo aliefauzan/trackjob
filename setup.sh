@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# TrackJob: from nothing to a running app, in one command (macOS).
+#
+#   ./setup.sh                    inside a clone of the repo
+#   ./setup.sh ~/Downloads/cv.pdf also import your CV and pick search keywords from it
+#
+#   Without a clone:
+#   curl -fsSL https://raw.githubusercontent.com/aliefauzan/trackjob/main/setup.sh | bash -s -- ~/Downloads/cv.pdf
+#
+# What it does, in order. Every step checks first, so it is safe to run again:
+#   1. Installs what is missing with Homebrew: git, Node 22, Supabase CLI, a container
+#      runtime (Colima, unless Docker Desktop or OrbStack is installed), Google Chrome.
+#   2. Clones the repo to ~/trackjob (skipped inside a clone) and installs dependencies.
+#   3. Creates the local Supabase stack in ~/trackjob-local and starts it.
+#   4. Creates your local account and writes .env.local (never overwrites an existing one).
+#   5. Installs Claude Code if missing and asks you to log in (your browser opens).
+#   6. Imports your CV, picks search keywords, switches on the free job sources.
+#   7. Starts the app and opens it in your browser.
+#
+# You are asked for: your Mac password (only if Homebrew has to install something),
+# the Claude login, and the path of your CV. Nothing else.
+#
+# Environment (optional): TRACKJOB_DIR, TRACKJOB_LOCAL_DIR, TRACKJOB_REPO, TRACKJOB_BRANCH,
+# TRACKJOB_NO_LAUNCH=1 (set up only, do not start the app).
+set -euo pipefail
+
+REPO="${TRACKJOB_REPO:-https://github.com/aliefauzan/trackjob.git}"
+BRANCH="${TRACKJOB_BRANCH:-}"
+APP_DIR="${TRACKJOB_DIR:-$HOME/trackjob}"
+LOCAL_DIR="${TRACKJOB_LOCAL_DIR:-$HOME/trackjob-local}"
+CV_PATH="${1:-}"
+LOGIN_EMAIL="me@trackjob.localhost"
+
+step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+info() { printf '   %s\n' "$*"; }
+die() { printf '\n\033[31mSetup stopped: %s\033[0m\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+# Read an answer from the keyboard even when the script itself comes from a pipe (curl | bash).
+tty_ok() { { : >/dev/tty; } 2>/dev/null; }
+ask() { local reply=""; if tty_ok; then printf '%s ' "$1" >/dev/tty; IFS= read -r reply </dev/tty || true; fi; printf '%s' "$reply"; }
+
+[ "$(uname -s)" = "Darwin" ] || die "this script supports macOS only. On Linux or Windows (WSL) follow docs/SETUP-LOCAL.id.md by hand."
+
+# --- 1. Tools ----------------------------------------------------------------
+step "1/7 Tools"
+if ! have brew; then
+  info "Homebrew is missing. Installing it (asks for your Mac password)…"
+  tty_ok || die "Homebrew is not installed and there is no terminal to ask for your password. Install it from https://brew.sh, then run this again."
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/tty
+  [ -x /opt/homebrew/bin/brew ] && eval "$(/opt/homebrew/bin/brew shellenv)"
+  [ -x /usr/local/bin/brew ] && eval "$(/usr/local/bin/brew shellenv)"
+  have brew || die "Homebrew did not install. See https://brew.sh"
+fi
+have git || { info "Installing git…"; brew install git; }
+node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
+if [ "$(node_major)" -lt 22 ]; then
+  info "Installing Node 22…"
+  brew install node@22
+  NODE_PREFIX="$(brew --prefix node@22)"
+  export PATH="$NODE_PREFIX/bin:$PATH"
+  [ "$(node_major)" -ge 22 ] || die "Node 22 is installed but not on your PATH. Run: brew link --overwrite node@22"
+fi
+have supabase || { info "Installing the Supabase CLI…"; brew install supabase/tap/supabase; }
+[ -d "/Applications/Google Chrome.app" ] || { info "Installing Google Chrome (used to read Glints and JobStreet)…"; brew install --cask google-chrome || info "Chrome did not install. Glints and JobStreet searches will be skipped until it is installed."; }
+
+docker_up() { docker info >/dev/null 2>&1; }
+if ! docker_up; then
+  if [ -d /Applications/OrbStack.app ]; then info "Opening OrbStack…"; open -a OrbStack
+  elif [ -d /Applications/Docker.app ]; then info "Opening Docker Desktop…"; open -a Docker
+  else
+    info "No container runtime found. Installing Colima (no window, no licence prompt)…"
+    brew install colima docker
+    colima start --cpu 2 --memory 4
+  fi
+  info "Waiting for the container runtime…"
+  for _ in $(seq 1 60); do docker_up && break; sleep 3; done
+  docker_up || die "the container runtime did not start. Open Docker Desktop (or run 'colima start'), finish its first-run screen, then run this again."
+fi
+# Colima keeps its socket outside the default path; the Supabase CLI needs to be told.
+if have colima && colima status >/dev/null 2>&1 && [ -S "$HOME/.colima/default/docker.sock" ] && [ ! -S /var/run/docker.sock ]; then
+  export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
+fi
+info "Tools ready: node $(node -v), supabase $(supabase --version 2>/dev/null | head -1)"
+
+# --- 2. Code -----------------------------------------------------------------
+step "2/7 Code"
+if [ -f package.json ] && grep -q '"name": "trackjob"' package.json; then
+  APP_DIR="$(pwd)"
+  info "Using this clone: $APP_DIR"
+elif [ -f "$APP_DIR/package.json" ]; then
+  info "Using the existing clone: $APP_DIR"
+else
+  info "Cloning into $APP_DIR…"
+  if [ -n "$BRANCH" ]; then git clone -b "$BRANCH" "$REPO" "$APP_DIR"; else git clone "$REPO" "$APP_DIR"; fi
+fi
+cd "$APP_DIR"
+corepack enable >/dev/null 2>&1 || info "corepack could not enable pnpm by itself. If the next step fails, run: npm install -g pnpm"
+have pnpm || npm install -g pnpm
+info "Installing dependencies…"
+pnpm install --silent
+# Glints and JobStreet use the installed Chrome. The bundled Chromium is the fallback when Chrome is absent.
+[ -d "/Applications/Google Chrome.app" ] || pnpm exec playwright install chromium
+
+# --- 3. Database --------------------------------------------------------------
+step "3/7 Local database (Supabase)"
+mkdir -p "$LOCAL_DIR"
+if [ ! -f "$LOCAL_DIR/supabase/config.toml" ]; then
+  info "Creating $LOCAL_DIR…"
+  (cd "$LOCAL_DIR" && supabase init >/dev/null)
+  # Own project name and ports (556xx), so it never collides with another Supabase project on this Mac.
+  sed -i '' -E 's/^project_id = .*/project_id = "trackjob_local"/; s/(port = )543([0-9]{2})/\1556\2/' "$LOCAL_DIR/supabase/config.toml"
+  sed -i '' '/^\[analytics\]/,/^\[/ s/^enabled = true/enabled = false/' "$LOCAL_DIR/supabase/config.toml"
+fi
+if [ ! -L "$LOCAL_DIR/supabase/migrations" ] || [ "$(readlink "$LOCAL_DIR/supabase/migrations")" != "$APP_DIR/supabase/migrations" ]; then
+  rm -rf "$LOCAL_DIR/supabase/migrations"
+  ln -s "$APP_DIR/supabase/migrations" "$LOCAL_DIR/supabase/migrations"
+fi
+info "Starting Supabase (the first start downloads images: 5 to 15 minutes)…"
+(cd "$LOCAL_DIR" && supabase start >/dev/null) || die "Supabase did not start. Run 'cd $LOCAL_DIR && supabase start' to see the error."
+STATUS_JSON="$(cd "$LOCAL_DIR" && supabase status -o json 2>/dev/null)"
+field() { printf '%s' "$STATUS_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s.slice(s.indexOf("{")));process.stdout.write(String(j[process.argv[1]]??""))})' "$1"; }
+API_URL="$(field API_URL)"; DB_URL="$(field DB_URL)"; PUBLISHABLE_KEY="$(field PUBLISHABLE_KEY)"; SERVICE_KEY="$(field SERVICE_ROLE_KEY)"
+[ -n "$PUBLISHABLE_KEY" ] || PUBLISHABLE_KEY="$(field ANON_KEY)"
+[ -n "$API_URL" ] && [ -n "$DB_URL" ] && [ -n "$PUBLISHABLE_KEY" ] && [ -n "$SERVICE_KEY" ] || die "could not read the Supabase status. Run 'cd $LOCAL_DIR && supabase status'."
+info "Database is up: $API_URL"
+
+# --- 4. Account and .env.local ------------------------------------------------
+step "4/7 Account and settings"
+admin() { curl -fsS -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY" -H "Content-Type: application/json" "$@"; }
+user_id() { admin "$API_URL/auth/v1/admin/users?per_page=200" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const u=(JSON.parse(s).users||[]).find(x=>x.email===process.argv[1]);process.stdout.write(u?u.id:"")})' "$LOGIN_EMAIL"; }
+if [ -f .env.local ]; then
+  info ".env.local exists: kept as it is."
+  grep -q '^TRACKJOB_LOCAL_DIR=' .env.local || printf '\n# Where the local Supabase stack lives (used by pnpm launch).\nTRACKJOB_LOCAL_DIR=%s\n' "$LOCAL_DIR" >> .env.local
+else
+  PASSWORD="$(openssl rand -hex 16)"
+  USER_ID="$(user_id)"
+  if [ -z "$USER_ID" ]; then
+    admin -X POST "$API_URL/auth/v1/admin/users" -d "{\"email\":\"$LOGIN_EMAIL\",\"password\":\"$PASSWORD\",\"email_confirm\":true}" >/dev/null
+    USER_ID="$(user_id)"
+  else
+    # The account is left from an earlier run whose .env.local is gone: give it the new password.
+    admin -X PUT "$API_URL/auth/v1/admin/users/$USER_ID" -d "{\"password\":\"$PASSWORD\"}" >/dev/null
+  fi
+  [ -n "$USER_ID" ] || die "could not create the local account."
+  umask 077
+  cat > .env.local <<EOF
+# Written by setup.sh. This file stays on your machine (it is in .gitignore).
+
+# Local Supabase ($LOCAL_DIR)
+NEXT_PUBLIC_SUPABASE_URL=$API_URL
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=$PUBLISHABLE_KEY
+TRACKJOB_APP_URL=http://127.0.0.1:3000
+SUPABASE_DATABASE_URL=$DB_URL
+SUPABASE_DB_POOL_SIZE=5
+TRACKJOB_LOCAL_DIR=$LOCAL_DIR
+
+# Encrypts secrets you save in Settings (for example an AI API key).
+TRACKJOB_SECRET_KEY=$(openssl rand -base64 32)
+
+NEXT_PUBLIC_LINKEDIN_LOGIN_ENABLED=false
+
+# Local account: you are signed in automatically on 127.0.0.1.
+TRACKJOB_DEV_EMAIL_LOGIN=true
+TRACKJOB_DEV_LOGIN_EMAIL=$LOGIN_EMAIL
+TRACKJOB_DEV_LOGIN_PASSWORD=$PASSWORD
+TRACKJOB_OWNER_ID=$USER_ID
+TRACKJOB_LOCAL_AUTO_LOGIN=true
+EOF
+  info "Account created and .env.local written."
+fi
+
+# --- 5. Claude ----------------------------------------------------------------
+step "5/7 Claude (rates jobs against your CV and reads your CV)"
+if ! have claude; then
+  info "Installing Claude Code…"
+  npm install -g @anthropic-ai/claude-code >/dev/null 2>&1 || info "Claude Code did not install. Install it from https://claude.com/claude-code"
+fi
+claude_ok() { have claude && claude auth status >/dev/null 2>&1 && ! claude auth status 2>&1 | grep -qiE 'not logged in|logged out'; }
+if claude_ok; then
+  info "Claude is logged in."
+elif have claude && tty_ok; then
+  info "Log in to Claude in the browser window that opens (needs a Claude Pro or Max plan)."
+  claude auth login </dev/tty || true
+  claude_ok && info "Claude is logged in." || info "Claude is not logged in. Jobs will be found but not rated. Later: claude auth login"
+else
+  info "Claude is not logged in. Jobs will be found but not rated. Later: claude auth login"
+fi
+
+# --- 6. Your data -------------------------------------------------------------
+step "6/7 Your CV, keywords and job sources"
+if [ -z "$CV_PATH" ]; then
+  CV_PATH="$(ask "Path of your CV (PDF). Drag the file here, or press Enter to upload it later in the app:")"
+  CV_PATH="${CV_PATH%\"}"; CV_PATH="${CV_PATH#\"}"; CV_PATH="${CV_PATH%\'}"; CV_PATH="${CV_PATH#\'}"
+  # Finder drag-and-drop escapes spaces with a backslash.
+  CV_PATH="${CV_PATH//\\ / }"; CV_PATH="${CV_PATH% }"
+fi
+if [ -n "$CV_PATH" ]; then pnpm -s firstrun --cv "$CV_PATH" || info "First-run setup had a problem. Open the app and finish the checklist on the Today page."
+else pnpm -s firstrun || info "First-run setup had a problem. Open the app and finish the checklist on the Today page."; fi
+
+# --- 7. Start -----------------------------------------------------------------
+step "7/7 Done"
+cat <<EOF
+   TrackJob is set up in $APP_DIR
+
+   Every day:        cd $APP_DIR && pnpm launch     start everything and open the app
+   Find jobs:        cd $APP_DIR && pnpm hunt       search every source and rate the results
+   Something wrong:  cd $APP_DIR && pnpm check      shows what is missing and how to fix it
+
+   The Today page in the app lists what is left to set up.
+EOF
+if [ "${TRACKJOB_NO_LAUNCH:-}" = "1" ]; then exit 0; fi
+info "Starting the app…"
+exec pnpm -s launch

@@ -1,0 +1,79 @@
+/**
+ * `pnpm check`: is everything TrackJob needs in place? Each failed line says how to fix it.
+ * Read-only. Exit code 1 if a required part is missing.
+ */
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import nextEnv from "@next/env";
+import { runAsOwner } from "../lib/auth";
+import { closeDb, getDb } from "../lib/db";
+import { appUp, dbUp, dockerUp, has, localDir } from "../lib/local-stack";
+import { readSessionStatus } from "../lib/session-status";
+
+nextEnv.loadEnvConfig(process.cwd());
+
+let failed = 0;
+function line(ok: boolean | "warn", what: string, fix = "") {
+  if (ok === false) failed++;
+  console.log(`${ok === true ? "✔" : ok === "warn" ? "!" : "✖"} ${what}${ok !== true && fix ? `\n    → ${fix}` : ""}`);
+}
+
+async function main() {
+  const node = Number(process.versions.node.split(".")[0]);
+  line(node >= 22, `Node.js ${process.versions.node}`, "Install Node 22 or newer: brew install node@22");
+  line(has("docker"), "Docker CLI", "brew install colima docker   (or install Docker Desktop / OrbStack)");
+  const docker = dockerUp();
+  line(docker, "Container runtime is running", "Open Docker Desktop, or run: colima start   (pnpm launch does this for you)");
+  line(has("supabase"), "Supabase CLI", "brew install supabase/tap/supabase");
+
+  const env = fs.existsSync(path.join(process.cwd(), ".env.local"));
+  line(env, ".env.local", "Run ./setup.sh: it writes this file");
+  const need = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "SUPABASE_DATABASE_URL", "TRACKJOB_SECRET_KEY"];
+  const missing = need.filter((k) => !process.env[k]?.trim());
+  if (env) line(!missing.length, "Required settings in .env.local", `Missing: ${missing.join(", ")}. Run ./setup.sh again or copy them from .env.example`);
+
+  const dir = localDir();
+  line(fs.existsSync(path.join(dir, "supabase", "config.toml")), `Supabase folder ${dir}`, "Run ./setup.sh: it creates the folder and links the migrations");
+  const db = docker && (await dbUp());
+  line(db, "Database answers", `cd ${dir} && supabase start   (pnpm launch does this for you)`);
+
+  if (db) {
+    const sql = getDb();
+    const [tables] = await sql<{ n: number }[]>`select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_name in ('jobs','settings','answers','tasks')`;
+    line(tables.n === 4, "Database tables", `Migrations are not applied: cd ${dir} && supabase db reset   (this erases local data)`);
+    const [owner] = await sql<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
+    line(!!owner, "Local account", "Run ./setup.sh: it creates the account");
+    if (owner && tables.n === 4) {
+      await runAsOwner(owner.id, async () => {
+        const { setupSteps } = await import("../lib/onboarding");
+        for (const s of await setupSteps()) line(s.done ? true : s.optional ? "warn" : false, `Setup: ${s.label}`, `Open the app → ${s.href}`);
+      });
+    }
+  }
+
+  const claude = process.env.CLAUDE_CLI_PATH || "claude";
+  if (!has(claude)) line(false, "Claude CLI", "Install Claude Code: npm install -g @anthropic-ai/claude-code   (or set an API key in Settings → AI models)");
+  else {
+    const res = spawnSync(claude, ["auth", "status"], { encoding: "utf8", timeout: 20_000 });
+    line(res.status === 0 && !/not logged in|logged out/i.test(`${res.stdout}${res.stderr}`), "Claude CLI is logged in", "Run: claude auth login");
+  }
+  line(fs.existsSync("/Applications/Google Chrome.app") ? true : "warn", "Google Chrome (Glints and JobStreet scraping)", "brew install --cask google-chrome");
+
+  const session = readSessionStatus();
+  for (const site of ["threads", "linkedin"] as const) {
+    line(session[site]?.signedInAt ? true : "warn", `Scraper login: ${site}`, `Only needed when ${site} blocks the free search: pnpm signin ${site}`);
+  }
+  const url = (process.env.TRACKJOB_APP_URL_LOCAL || process.env.TRACKJOB_APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
+  line((await appUp(url)) ? true : "warn", `App is running at ${url}`, "Start it: pnpm launch");
+
+  console.log(failed ? `\n${failed} required item(s) need attention.` : "\nAll required parts are in place.");
+  if (failed) process.exitCode = 1;
+}
+
+main()
+  .catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exitCode = 1;
+  })
+  .finally(() => closeDb());

@@ -1,0 +1,235 @@
+# TrackJob command reference
+
+Run every command from the repo folder (`cd ~/trackjob`).
+TrackJob never submits an application and never types a password. You do both.
+
+| Command | Purpose |
+|---|---|
+| `pnpm launch` | Start everything for the day and open the app |
+| `pnpm check` | Read-only health check with a fix for each failed line |
+| `pnpm firstrun` | Fill a new account: free job sources, CV import, search keywords |
+| `pnpm signin` | Sign in to Threads or LinkedIn in the scraper browser |
+| `pnpm tj` | Look up and update jobs from the terminal |
+
+## `pnpm launch`
+
+Steps, in order:
+
+1. Starts the container runtime (Docker Desktop, OrbStack or Colima) if it is off.
+2. Starts the local Supabase database if it does not answer.
+3. Starts the web app and the worker (`pnpm dev`), unless they already run.
+4. Opens the app in your browser.
+
+| Option | Effect |
+|---|---|
+| `--no-open` | Do not open the browser |
+
+Example: `pnpm launch --no-open`
+
+Stop it with Ctrl+C. The database keeps running in the background.
+The command needs `.env.local`. Run `./setup.sh` first if the file is missing.
+
+## `pnpm check`
+
+The command is read-only. It has no options.
+It prints one line per item: `✔` is good, `!` is optional, `✖` is required and missing.
+Each line that is not `✔` shows a fix after `→`.
+The exit code is 1 when a required item is missing.
+
+Items checked:
+
+- Node.js 22 or newer, Docker CLI, container runtime, Supabase CLI.
+- `.env.local` and its required settings.
+- The Supabase folder, the database, the database tables, the local account.
+- The setup checklist from the Today page.
+- The Claude CLI login and Google Chrome.
+- The scraper logins and the running app.
+
+Example: `pnpm check`
+
+## `pnpm firstrun`
+
+`setup.sh` runs this command once. You can run it again: it fills only what is empty.
+
+| Option | Effect |
+|---|---|
+| (none) | Switch on the free job sources and add the starter company career boards |
+| `--cv <file.pdf>` | Also import the CV, fill empty applicant details from it, and pick search keywords |
+| `--location <place>` | Location for the suggested search keywords (default `Indonesia`) |
+
+Example: `pnpm firstrun --cv ~/Downloads/cv.pdf --location Singapore`
+
+The CV import and the keywords use the Claude CLI. Run `claude auth login` first.
+A saved master CV is kept as it is. Your own search keywords are kept as they are.
+
+## `pnpm signin`
+
+The scraper uses this login only when a site blocks or rate limits the search without a login.
+It reads a few search pages per run. It never posts, messages or applies.
+
+| Command | Effect |
+|---|---|
+| `pnpm signin threads` | Open the Threads login page and wait up to 10 minutes for you to sign in |
+| `pnpm signin linkedin` | The same for LinkedIn |
+| `pnpm signin status` | Print which sites are signed in. No window opens |
+
+Example: `pnpm signin linkedin`
+
+You type the password yourself in the window. TrackJob does not read or store the password.
+The browser keeps the session cookie in `data/browser-profile`.
+
+Risk: a search with your LinkedIn login can cause LinkedIn to restrict your account.
+Switch the LinkedIn login off with `pnpm tj sources session-linkedin=off`.
+
+### Output lines for scripts and agents
+
+| Line | Printed by | Meaning | What to do |
+|---|---|---|---|
+| `LOGIN_NEEDED <site>: …` | a scrape (`pnpm hunt`, `pnpm scrape`) | The search needs a login and the scraper browser is not signed in to `<site>` | Run `pnpm signin <site>` and sign in yourself |
+| `LOGIN_OK <site>: session saved.` | `pnpm signin <site>` | The sign-in finished and the session is saved | Run the search again |
+
+`<site>` is `threads` or `linkedin`.
+If you are already signed in, `pnpm signin <site>` prints `LOGIN_OK <site>: already signed in to <label>.` and opens no window.
+
+## `pnpm tj`
+
+Usage: `pnpm tj <command> …`. Add `-s` (`pnpm -s tj …`) to hide the pnpm header.
+`--json` gives machine-readable output on `find`, `show`, `add`, `due`, `top`, `stats`, `answers list` and `applicant`.
+Every option except `--json` and `--apply` needs a value.
+
+### find
+
+`pnpm tj find <text>` lists jobs whose company, title or URL contains the text. The limit is 40 rows.
+
+Example: `pnpm tj find "backend engineer"`
+
+### show
+
+`pnpm tj show <id>` prints one job: stage, dates, CV sent, notes, contact and the last 8 timeline events.
+
+Example: `pnpm tj show 412`
+
+### stage
+
+`pnpm tj stage <id…> <stage>` moves one or more jobs to a stage.
+
+Stages: `new`, `shortlisted`, `ready`, `applied`, `screening`, `assessment`, `interview_hr`, `interview_user`, `interview_final`, `offer`, `accepted`, `rejected`, `withdrawn`, `skipped`.
+
+| Option | Effect |
+|---|---|
+| `--note "text"` | Message on the timeline |
+| `--date 2026-12-14` | When you applied |
+| `--cv <url or tab id>` | The CV that was sent. A Google Docs tab id needs `CV_DOC_URL` in `.env.local` |
+| `--cv-label "name"` | Label for that CV (default: the old label, or `CV`) |
+| `--salary "text"` | The salary you asked for. It is added to the notes |
+| `--contact "Name <mail>"` | Recruiter or HR contact |
+| `--next <n>` | Follow up in n working days. `0` sets no follow-up |
+| `--interview "2026-12-18 14:45"` | Interview time, local time |
+
+A move to `applied` sets a follow-up in 7 working days when the job has no follow-up date.
+A move to `rejected`, `skipped` or `accepted` clears the follow-up date.
+
+Example: `pnpm tj stage 412 415 applied --cv t.abc123 --cv-label "CV - Backend" --salary "Rp 12 juta"`
+
+### set
+
+`pnpm tj set <id> field=value…` changes fields of one job. An empty value clears the field.
+
+Fields: `notes`, `next_action_note`, `next_action_at`, `contact_name`, `contact_email`, `cv_doc_url`, `cv_doc_label`, `interview_at`, `applied_at`, `salary_offer`, `starred`.
+Date fields accept `2026-12-14` or `"2026-12-18 14:45"`. `starred` accepts `1`, `true`, `yes` or `on`.
+
+Example: `pnpm tj set 412 contact_name="Recruiter Name" next_action_note="Follow up by email"`
+
+### add
+
+`pnpm tj add --url <u> --title <t> --company <c>` adds a job by hand. It checks for a duplicate first.
+
+| Option | Effect |
+|---|---|
+| `--url`, `--title`, `--company` | Required |
+| `--location <l>` | Job location |
+| `--salary <s>` | Salary text from the posting |
+| `--stage <s>` | Start stage (default `new`) |
+| `--note <n>` | Where the job came from |
+| `--desc-file <f>` | Text file with the job description |
+| `--posted <date>` | Posting date. The code reads it, but the usage text does not list it |
+
+Your filters do not skip a job that you add by hand. The command prints a note if they would.
+
+Example: `pnpm tj add --url https://example.com/jobs/1 --title "Backend Engineer" --company "Example" --location Jakarta --note "from a recruiter"`
+
+### due
+
+`pnpm tj due` prints upcoming interviews, follow-ups that are due, and jobs in stage `ready`.
+
+Example: `pnpm tj due --json`
+
+### top
+
+`pnpm tj top [n]` prints the best matches that you have not applied to. The default is 15 rows.
+
+| Option | Effect |
+|---|---|
+| `--stage <a,b>` | Stages to read (default `shortlisted,ready`) |
+
+Example: `pnpm tj top 10 --stage new,shortlisted`
+
+### stats
+
+`pnpm tj stats` prints counts per stage, the funnel, the backlog and gaps in the records.
+
+Example: `pnpm tj stats`
+
+### skip-stale
+
+`pnpm tj skip-stale` counts unreviewed jobs older than N days. Starred jobs are kept.
+
+| Option | Effect |
+|---|---|
+| `--days <n>` | Age limit in days (default 14) |
+| `--apply` | Skip the jobs. Without this option the command is a dry run |
+
+Example: `pnpm tj skip-stale --days 21 --apply`
+
+Undo one job with `pnpm tj stage <id> new`.
+
+### answers
+
+| Command | Effect |
+|---|---|
+| `pnpm tj answers list` | Print the Answer Bank |
+| `pnpm tj answers import <file.json>` | Add or update answers from a JSON file |
+
+The file is a list of `{question, answer, tags?}` objects. A question that exists gets the new answer.
+
+Example: `pnpm tj answers import ~/answers.json`
+
+### applicant
+
+`pnpm tj applicant` prints Profile → Applicant details. `pnpm tj applicant key=value…` changes them.
+
+Keys: `fullName`, `email`, `phone`, `city`, `linkedinUrl`, `githubUrl`, `portfolioUrl`, `expectedSalary`, `noticePeriod`, `yearsOfExperience`, `willingToRelocate`, `preferredLocations`, `availableFrom`, `englishLevel`.
+`preferredLocations` is a comma-separated list. `willingToRelocate` accepts `1`, `true`, `yes` or `on`.
+
+Example: `pnpm tj applicant city=Jakarta preferredLocations="Bandung,Remote" willingToRelocate=yes`
+
+### sources
+
+`pnpm tj sources` prints the source switches. `pnpm tj sources name=on|off…` changes them.
+
+Names: `kalibrr`, `jobstreet`, `glints`, `gigs`, `web`, `threads`, `remote`, `ats`, `dealls`, `techinasia`, `karirhub`, `mycareersfuture`, `session-threads`, `session-linkedin`.
+`ats` is the "Company career boards" source. `session-threads` and `session-linkedin` are the logins under "Accounts for blocked searches".
+
+Example: `pnpm tj sources dealls=on session-linkedin=off`
+
+### ats
+
+| Command | Effect |
+|---|---|
+| `pnpm tj ats list` | Print the company career boards |
+| `pnpm tj ats add <greenhouse\|lever\|ashby> <slug> [name]` | Add one company |
+| `pnpm tj ats remove <slug>` | Remove one company |
+
+The slug is the board name in the careers URL, for example `jobs.lever.co/<slug>`.
+
+Example: `pnpm tj ats add greenhouse examplecorp Example Corp`

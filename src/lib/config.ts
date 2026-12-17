@@ -41,7 +41,7 @@ export const remoteBoardsSchema = z.object({
  * Firecrawl CLI (paid credits, `firecrawl login` once). Web search goes
  * through the agent-reach CLI (Exa, no login).
  */
-export const EXTRA_SOURCES = ["kalibrr", "jobstreet", "glints", "threads", "firecrawl", "agentreach", "linkedinpost", "reddit", "n8n"] as const;
+export const EXTRA_SOURCES = ["kalibrr", "jobstreet", "glints", "threads", "firecrawl", "agentreach", "linkedinpost", "reddit", "n8n", "greenhouse", "lever", "ashby", "dealls", "techinasia", "karirhub", "mycareersfuture"] as const;
 export type ExtraSource = (typeof EXTRA_SOURCES)[number];
 export const EXTRA_SOURCE_LABEL: Record<ExtraSource, string> = {
   kalibrr: "Kalibrr",
@@ -53,6 +53,13 @@ export const EXTRA_SOURCE_LABEL: Record<ExtraSource, string> = {
   linkedinpost: "LinkedIn post",
   reddit: "Reddit",
   n8n: "n8n community",
+  greenhouse: "Greenhouse",
+  lever: "Lever",
+  ashby: "Ashby",
+  dealls: "Dealls",
+  techinasia: "Tech in Asia",
+  karirhub: "Karirhub",
+  mycareersfuture: "MyCareersFuture",
 };
 
 export const firecrawlSourceSchema = z.object({
@@ -82,6 +89,38 @@ export const agentReachSourceSchema = z.object({
   threads: z.boolean().default(false),
 });
 
+/** Company career boards with a public JSON API. One request per company per run. */
+export const ATS_KINDS = ["greenhouse", "lever", "ashby"] as const;
+export const atsSourceSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** `slug` is the board name in the careers URL, e.g. job-boards.greenhouse.io/<slug>, jobs.lever.co/<slug>, jobs.ashbyhq.com/<slug>. */
+  companies: z.array(z.object({ ats: z.enum(ATS_KINDS), slug: z.string().min(1), name: z.string().default("") })).default([]),
+  /** A board lists every office of the company: keep jobs whose location names one of these. Empty = keep all. */
+  locationKeywords: z
+    .array(z.string())
+    .default(["Indonesia", "Jakarta", "Bali", "Singapore", "Malaysia", "Kuala Lumpur", "Remote", "APAC", "Asia", "Worldwide", "Anywhere", "Global"]),
+});
+
+/** Job boards with a public search API (free, no login), one request per keyword. */
+export const boardsSourceSchema = z.object({
+  dealls: z.boolean().default(false),
+  techinasia: z.boolean().default(false),
+  karirhub: z.boolean().default(false),
+  mycareersfuture: z.boolean().default(false),
+});
+
+/**
+ * When a source is rate limited or blocked (LinkedIn HTTP 429, the free Threads
+ * search out of quota), search again in TrackJob's own browser profile with your
+ * login (`pnpm signin <site>`, once). Read-only, a few pages per run.
+ */
+export const sessionFallbackSchema = z.object({
+  threads: z.boolean().default(true),
+  linkedin: z.boolean().default(true),
+  /** Search pages opened per site in one run. */
+  maxSearches: z.number().int().min(1).max(40).default(12),
+});
+
 export const extraSourcesSchema = z.object({
   kalibrr: z.boolean().default(false),
   jobstreet: z.boolean().default(false),
@@ -97,6 +136,9 @@ export const extraSourcesSchema = z.object({
    * n8n community's job board (public JSON). Mostly freelance and contract work.
    */
   gigs: z.boolean().default(false),
+  ats: atsSourceSchema.default(atsSourceSchema.parse({})),
+  boards: boardsSourceSchema.default(boardsSourceSchema.parse({})),
+  sessionFallback: sessionFallbackSchema.default(sessionFallbackSchema.parse({})),
 });
 
 /** LinkedIn's "Seniority level" values, keyed like experienceLevels. */

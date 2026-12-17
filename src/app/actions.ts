@@ -1,5 +1,6 @@
 "use server";
 
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
@@ -17,11 +18,15 @@ import {
   setProfile,
 } from "@/lib/settings";
 import { changeStage } from "@/lib/stage-hooks";
+import { addWorkingDays } from "@/lib/working-days";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
 import { applicantFromCv, cvFromMasterData, loadMasterData, normalizeCvDocUrl } from "@/lib/cv/master-docs";
 import { cvSchema, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
 import { refilterJobs } from "@/lib/filters";
 import { saveAnswerSeeds } from "@/lib/answer-seeds";
+import { currentOwnerId } from "@/lib/auth";
+import { applySourcePreset } from "@/lib/onboarding";
+import { readSessionStatus, type SessionSiteName } from "@/lib/session-status";
 import { findTelegramChatId, sendTelegram } from "@/lib/notify";
 import { appendMessage, asRelation, cleanProfileUrl, readThread } from "@/lib/outreach";
 import { runLightweight } from "@/lib/llm/lightweight";
@@ -141,6 +146,44 @@ export async function setJobStage(jobId: number, stage: Stage, message?: string)
   if (!STAGES.includes(stage)) throw new Error("Invalid stage");
   await changeStage(jobId, stage, message);
   refresh();
+}
+
+/**
+ * "I applied": move the job to Applied and record what was sent, in one step.
+ * Records the date, the CV that went out, the salary you entered and when to follow up,
+ * so you never have to ask later which CV or which number you sent.
+ */
+export async function markApplied(jobId: number, formData: FormData) {
+  const before = await repo.getJob(jobId);
+  if (!before) return { ok: false as const, error: "Job not found." };
+  const text = (k: string) => String(formData.get(k) ?? "").trim();
+  const patch: Partial<JobRow> = {};
+  const date = text("applied_on");
+  if (date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false as const, error: "Use a date like 2026-12-17." };
+    const now = new Date();
+    const at = new Date(`${date}T${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:00`);
+    if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 86_400_000) return { ok: false as const, error: "The applied date cannot be in the future." };
+    patch.applied_at = at.toISOString();
+  }
+  const cv = text("cv_doc_url");
+  if (cv) {
+    const url = normalizeCvDocUrl(cv) ?? (/^https?:\/\//i.test(cv) ? cv : null);
+    if (!url) return { ok: false as const, error: "CV sent: paste a link (Google Docs, Drive, …) or a Docs tab id like t.abc123." };
+    patch.cv_doc_url = url;
+    patch.cv_doc_label = text("cv_doc_label").slice(0, 120) || before.cv_doc_label || "CV";
+  }
+  const salary = text("salary_asked").slice(0, 80);
+  if (salary) patch.notes = [before.notes, `Salary asked: ${salary}`].filter(Boolean).join("\n");
+  const days = Math.max(0, Math.min(60, Math.round(Number(text("follow_up_days") || 0))));
+  if (days > 0) {
+    patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), days).toISOString();
+    patch.next_action_note = before.next_action_note || "Follow up if there is no reply";
+  }
+  await changeStage(jobId, "applied", "Applied manually");
+  if (Object.keys(patch).length) await repo.updateJob(jobId, patch);
+  refresh();
+  return { ok: true as const };
 }
 
 const EDITABLE_JOB_FIELDS = [
@@ -408,4 +451,49 @@ export async function removeContact(contactId: number) {
 export async function setChecklist(prepId: number, done: number[]) {
   await repo.setPrepChecklist(prepId, done);
   refresh();
+}
+
+// --- Onboarding --------------------------------------------------------------
+
+/** Switch on every free job source and add the starter list of company career boards. */
+export async function applyFreeSourcePreset() {
+  try {
+    const res = await applySourcePreset();
+    refresh();
+    return { ok: true as const, ...res };
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message };
+  }
+}
+
+/** TrackJob runs on your own machine when its Supabase is local: only then may the app open a browser window on it. */
+function runsLocally(): boolean {
+  try {
+    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").hostname);
+  } catch {
+    return false;
+  }
+}
+
+export async function scraperLogins() {
+  await currentOwnerId();
+  return { local: runsLocally(), status: readSessionStatus() };
+}
+
+/**
+ * Open the scraper's browser on the site's login page, on this machine. You sign
+ * in there yourself; TrackJob never sees the password. Same as `pnpm signin <site>`.
+ */
+export async function startScraperSignIn(site: SessionSiteName) {
+  await currentOwnerId();
+  if (site !== "threads" && site !== "linkedin") return { ok: false as const, error: "Unknown site." };
+  if (!runsLocally()) return { ok: false as const, error: "Sign-in windows only open when TrackJob runs on your own computer." };
+  try {
+    const child = spawn("pnpm", ["-s", "signin", site], { cwd: process.cwd(), detached: true, stdio: "ignore", env: process.env });
+    child.on("error", () => {});
+    child.unref();
+    return { ok: true as const };
+  } catch (e) {
+    return { ok: false as const, error: (e as Error).message };
+  }
 }

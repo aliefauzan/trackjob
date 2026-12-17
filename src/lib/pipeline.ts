@@ -45,10 +45,13 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
   const stats: ScrapeStats = { seen: 0, inserted: 0, filtered: 0, duplicates: 0, errors: 0 };
   const queries = overrides.skipLinkedin ? [] : cfg.queries.filter((q) => q.enabled);
   const xs = cfg.extraSources;
-  const anyExtra = xs.kalibrr || xs.jobstreet || xs.glintsBrowser || xs.firecrawl.glints || xs.firecrawl.threads || xs.firecrawl.webQueries.length > 0 || xs.agentReach.enabled || xs.gigs;
+  const anyExtra = xs.kalibrr || xs.jobstreet || xs.glintsBrowser || xs.firecrawl.glints || xs.firecrawl.threads || xs.firecrawl.webQueries.length > 0 || xs.agentReach.enabled || xs.gigs || (xs.ats.enabled && xs.ats.companies.length > 0) || Object.values(xs.boards).some(Boolean);
   if (!queries.length && !cfg.remoteBoards.enabled && !anyExtra && !overrides.skipLinkedin) throw new Error("No enabled search queries. Add one in Settings.");
 
-  for (const q of queries) {
+  let current = 0;
+  try {
+  for (const [qi, q] of queries.entries()) {
+    current = qi;
     for (let page = 0; page < cfg.maxPagesPerQuery; page++) {
       progress(`"${q.keywords}" in ${q.location}${q.remoteOnly ? " (remote)" : ""} — page ${page + 1}/${cfg.maxPagesPerQuery}`);
       let cards;
@@ -114,9 +117,80 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
       await politeDelay(requestDelayMs);
     }
   }
+  } catch (e) {
+    // LinkedIn's guest pages are rate limited: finish the remaining queries signed in as you, then go on with the other sources.
+    if (!(e instanceof RateLimitedError) || !xs.sessionFallback.linkedin) throw e;
+    progress(`LinkedIn rate limit (HTTP 429). Searching the remaining ${queries.length - current} queries with your LinkedIn login…`);
+    await scrapeLinkedinSession(queries.slice(current), cfg, stats, progress);
+  }
   if (cfg.remoteBoards.enabled) await scrapeRemoteBoards(cfg, stats, progress);
   await scrapeExtraSources(cfg, stats, progress);
   return stats;
+}
+
+/**
+ * LinkedIn search in TrackJob's browser profile, signed in as you. One results page
+ * per query and a capped number of job pages, with pauses: it is your account.
+ */
+async function scrapeLinkedinSession(queries: SearchConfig["queries"], cfg: SearchConfig, stats: ScrapeStats, progress: Progress) {
+  const { LoginNeededError, openLinkedinSession } = await import("./scraper/session");
+  const limit = cfg.extraSources.sessionFallback.maxSearches;
+  let session;
+  try {
+    session = await openLinkedinSession();
+  } catch (e) {
+    stats.errors++;
+    progress(e instanceof LoginNeededError ? e.message : `LinkedIn (your login) failed — ${(e as Error).message.slice(0, 200)}`);
+    return;
+  }
+  let details = 0;
+  try {
+    for (const q of queries.slice(0, limit)) {
+      progress(`LinkedIn (your login) — "${q.keywords}" in ${q.location}${q.remoteOnly ? " (remote)" : ""}`);
+      const cards = await session.search(q.keywords, q.location, cfg, q.remoteOnly);
+      for (const card of cards) {
+        stats.seen++;
+        if (await repo.jobExists("linkedin", card.externalId)) continue;
+        if (await repo.findDuplicate(card.company, card.title)) {
+          stats.duplicates++;
+          continue;
+        }
+        const early = filterReason({ title: card.title, company: card.company }, { ...cfg, requireAnyKeywords: [], excludeDescriptionKeywords: [] });
+        // Job pages are the costly part: at most two per search on average. The rest get their text from `pnpm enrich:linkedin`.
+        const detail = !early && details < limit * 2 ? (details++, await session.detail(card.externalId)) : null;
+        const job = {
+          source: "linkedin",
+          external_id: card.externalId,
+          url: card.url,
+          apply_type: detail?.applyType ?? ("unknown" as const),
+          title: card.title,
+          company: card.company,
+          company_url: null,
+          company_logo: card.companyLogo,
+          location: card.location,
+          employment_type: null,
+          seniority: null,
+          industries: null,
+          job_function: null,
+          description_html: detail?.descriptionHtml ?? null,
+          description_text: detail?.descriptionText ?? null,
+          posted_at: null,
+          applicants: null,
+          salary: card.salary,
+          search_query: `${q.keywords} @ ${q.location}${q.remoteOnly ? " (remote)" : ""} · signed in`,
+        };
+        const reason = early ?? (detail?.closed ? "no longer accepting applications" : null) ?? (detail ? filterReason(job, cfg) : null);
+        const id = await repo.insertJob({ ...job, filter_reason: reason });
+        if (id && reason) stats.filtered++;
+        else if (id) stats.inserted++;
+      }
+    }
+  } catch (e) {
+    stats.errors++;
+    progress(e instanceof LoginNeededError ? e.message : `LinkedIn (your login) stopped — ${(e as Error).message.split("\n")[0].slice(0, 200)}`);
+  } finally {
+    await session.close();
+  }
 }
 
 type ScrapeStats = {
@@ -191,7 +265,7 @@ async function scrapeRemoteBoards(cfg: SearchConfig, stats: ScrapeStats, progres
 }
 
 /** Sources that search by keyword: drop results whose title has none of your keywords. Social/web posts skip this. */
-const KEYWORD_CHECKED = new Set(["kalibrr", "jobstreet", "glints"]);
+const KEYWORD_CHECKED = new Set(["kalibrr", "jobstreet", "glints", "greenhouse", "lever", "ashby", "dealls", "techinasia", "karirhub", "mycareersfuture"]);
 
 /** Kalibrr, JobStreet, Glints, Threads and web search: same dedupe and filters as the other sources. */
 async function scrapeExtraSources(cfg: SearchConfig, stats: ScrapeStats, progress: Progress) {

@@ -2,6 +2,7 @@ import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { fillAnswersFromProfile, removeAnswer, saveAnswer } from "@/app/actions";
 import { answerSeeds } from "@/lib/answer-seeds";
+import { STARTER_QUESTIONS } from "@/lib/onboarding";
 import { ActionButton } from "@/components/client";
 import { Card, PageHeader } from "@/components/ui";
 import * as repo from "@/lib/repo";
@@ -9,16 +10,7 @@ import { plural } from "@/lib/plural";
 
 export const metadata = { title: "Answer bank" };
 
-const STARTERS = [
-  "Are you legally authorized to work in Indonesia?",
-  "Will you now or in the future require sponsorship?",
-  "Are you willing to relocate?",
-  "Are you comfortable working onsite / hybrid?",
-  "How many years of experience do you have with React?",
-  "What is your expected salary?",
-  "What is your notice period?",
-  "What is your English proficiency level?",
-];
+const STARTERS = STARTER_QUESTIONS.map((q) => q.question);
 
 export default async function AnswersPage() {
   const [answers, seeds] = await Promise.all([repo.listAnswers(), answerSeeds()]);

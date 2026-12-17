@@ -47,7 +47,12 @@
     "refilter": "tsx src/scripts/refilter.ts",
     "hunt": "tsx src/scripts/hunt.ts",
     "enrich:ads": "tsx src/scripts/enrich-full-ads.ts",
-    "repair:text": "tsx src/scripts/repair-job-text.ts"
+    "repair:text": "tsx src/scripts/repair-job-text.ts",
+    "tj": "tsx src/scripts/tj.ts",
+    "signin": "tsx src/scripts/session-login.ts",
+    "launch": "tsx src/scripts/launch.ts",
+    "check": "tsx src/scripts/check.ts",
+    "firstrun": "tsx src/scripts/firstrun.ts"
   },
   "dependencies": {
     "@next/env": "16.3.8",

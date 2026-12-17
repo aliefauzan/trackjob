@@ -828,6 +828,22 @@ export async function fetchExtraSources(cfg: ExtraSourcesConfig, keywords: strin
   if (cfg.glintsBrowser) await guard("Glints", () => glintsBrowser(keywords, progress));
   if (cfg.firecrawl.glints || cfg.firecrawl.threads || cfg.firecrawl.webQueries.length) await guard("Firecrawl", () => firecrawlSources(cfg, keywords, window, progress, errors));
   if (cfg.agentReach.enabled) await guard("agent-reach", () => agentReach(cfg, keywords, window, progress, errors));
+  // The free Threads search failed or found nothing: search Threads itself, signed in as you.
+  if (cfg.sessionFallback.threads && cfg.agentReach.enabled && cfg.agentReach.threads) {
+    const failed = errors.some((e) => /^web search ".*threads/i.test(e) || e.startsWith("agent-reach"));
+    if (failed || !jobs.some((j) => j.source === "threads")) {
+      const { threadsSessionSearch } = await import("./session");
+      await guard("Threads (your login)", () => threadsSessionSearch(keywords, cfg.sessionFallback.maxSearches, progress, errors));
+    }
+  }
+  if (cfg.ats.enabled && cfg.ats.companies.length) {
+    const { fetchAts } = await import("./boards");
+    await guard("Career boards", () => fetchAts(cfg.ats, progress, errors));
+  }
+  if (cfg.boards.dealls || cfg.boards.techinasia || cfg.boards.karirhub || cfg.boards.mycareersfuture) {
+    const { fetchBoards } = await import("./boards");
+    await guard("Job boards", () => fetchBoards(cfg.boards, keywords, progress, errors));
+  }
   if (cfg.gigs) {
     const { fetchGigs } = await import("./gigs");
     await guard("Hiring posts", () => fetchGigs(keywords, window, progress, errors));

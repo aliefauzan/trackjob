@@ -9,7 +9,9 @@
  *   pnpm scrape --threads                also search Threads posts (free web search, no login)
  *   pnpm scrape --kw "Golang,iOS"        keywords for the other sources (replaces the saved ones)
  *   pnpm scrape --only threads,glints    only these of the other sources
- *                                        (threads, web, glints, jobstreet, kalibrr, remote, gigs)
+ *                                        (threads, web, glints, jobstreet, kalibrr, remote, gigs,
+ *                                        ats = company career boards, boards = Dealls, Tech in Asia,
+ *                                        Karirhub, MyCareersFuture)
  *   pnpm scrape --gigs                   also founders' hiring posts (LinkedIn posts, Reddit, n8n forum)
  *   pnpm scrape --within day             posted in the last day|week|month|any (LinkedIn f_TPR)
  *   pnpm scrape --within 6h              posted in the last N hours (LinkedIn only; 1h, 6h, 24h…)
@@ -30,7 +32,7 @@ nextEnv.loadEnvConfig(process.cwd());
 
 const WINDOWS = ["day", "week", "month", "any"] as const;
 
-const ONLY = ["threads", "web", "glints", "jobstreet", "kalibrr", "remote", "gigs"] as const;
+const ONLY = ["threads", "web", "glints", "jobstreet", "kalibrr", "remote", "gigs", "ats", "boards"] as const;
 
 export function parseArgs(argv: string[]): ScrapeOverrides & { extra?: { threads: boolean; gigs: boolean; keywords: string[]; only: string[] } } {
   const search: Partial<SearchConfig> = {};
@@ -107,6 +109,8 @@ async function main() {
       jobstreet: x.jobstreet && on("jobstreet"),
       glintsBrowser: x.glintsBrowser && on("glints"),
       gigs: (x.gigs || extra.gigs) && on("gigs"),
+      ats: { ...x.ats, enabled: x.ats.enabled && on("ats") },
+      boards: on("boards") ? x.boards : { dealls: false, techinasia: false, karirhub: false, mycareersfuture: false },
       // Firecrawl costs credits: a run narrowed with --only never uses it.
       firecrawl: extra.only.length ? { ...x.firecrawl, glints: false, threads: false, webQueries: [] } : x.firecrawl,
       agentReach: {

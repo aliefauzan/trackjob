@@ -1,10 +1,11 @@
 "use client";
 
 import { Loader2, Plus, Trash2 } from "lucide-react";
-import { useState, useTransition, type ReactNode, useId } from "react";
+import { useEffect, useState, useTransition, type ReactNode, useId } from "react";
 import { useUnsaved } from "@/components/use-unsaved";
-import { lookupTelegramChatId, refilterExisting, saveConfig, saveLlmConfig, testLightweightAi, testTelegram, testWritingAi } from "@/app/actions";
+import { applyFreeSourcePreset, lookupTelegramChatId, refilterExisting, saveConfig, saveLlmConfig, scraperLogins, startScraperSignIn, testLightweightAi, testTelegram, testWritingAi } from "@/app/actions";
 import {
+  ATS_KINDS,
   BOARD_LABEL,
   REMOTE_BOARDS,
   SENIORITY_LABEL,
@@ -916,10 +917,13 @@ function ExtraSources({ search, setSearch }: { search: SearchConfig; setSearch: 
     </label>
   );
   return (
-    <div className="space-y-4 rounded-lg border border-zinc-200 p-4">
-      <div>
-        <div className="font-medium text-sm">More sources</div>
-        <p className="text-xs text-zinc-500">Same title/company/description filters as above. Search now runs every source that is ticked.</p>
+    <div id="sources" className="space-y-4 rounded-lg border border-zinc-200 p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="font-medium text-sm">More sources</div>
+          <p className="text-xs text-zinc-500">Same title/company/description filters as above. Search now runs every source that is ticked.</p>
+        </div>
+        <FreePreset />
       </div>
       {box(xs.kalibrr, (v) => set({ kalibrr: v }), "Kalibrr", "Indonesian jobs, public API, free.")}
       {box(xs.jobstreet, (v) => set({ jobstreet: v }), "JobStreet Indonesia", "Public API, free. Short teaser only; open the posting for the full ad.")}
@@ -930,6 +934,15 @@ function ExtraSources({ search, setSearch }: { search: SearchConfig; setSearch: 
         value={xs.keywords}
         onChange={(v) => set({ keywords: v })}
       />
+      <div className="space-y-3 border-t border-zinc-200 pt-4">
+        <div className="text-xs text-zinc-500">More job boards. Public search APIs, free, no login.</div>
+        {box(xs.boards.dealls, (v) => set({ boards: { ...xs.boards, dealls: v } }), "Dealls", "Indonesian jobs with salary ranges. Short teaser only; open the posting for the full ad.")}
+        {box(xs.boards.techinasia, (v) => set({ boards: { ...xs.boards, techinasia: v } }), "Tech in Asia Jobs", "Startup and tech jobs in Indonesia, with the full description.")}
+        {box(xs.boards.karirhub, (v) => set({ boards: { ...xs.boards, karirhub: v } }), "Karirhub (Kemnaker)", "The Ministry of Manpower's job board. Short teaser only.")}
+        {box(xs.boards.mycareersfuture, (v) => set({ boards: { ...xs.boards, mycareersfuture: v } }), "MyCareersFuture (Singapore)", "Onsite jobs in Singapore, about 200 per run. Tick it only if you can work in Singapore.")}
+      </div>
+      <CareerBoards ats={xs.ats} onChange={(ats) => set({ ats })} box={box} />
+      <ScraperAccounts fallback={xs.sessionFallback} onChange={(sessionFallback) => set({ sessionFallback })} box={box} />
       <div className="space-y-3 border-t border-zinc-200 pt-4">
         <div className="text-xs text-zinc-500">
           Firecrawl (paid credits). Needs the <code>firecrawl</code> CLI logged in on this machine: run <code>firecrawl login</code> once.
@@ -965,6 +978,157 @@ function ExtraSources({ search, setSearch }: { search: SearchConfig; setSearch: 
           />
         )}
       </div>
+    </div>
+  );
+}
+
+type BoxFn = (checked: boolean, onChange: (v: boolean) => void, title: string, hint: string) => ReactNode;
+
+/** One click: every free source on, plus a starter list of company career boards. */
+function FreePreset() {
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState("");
+  return (
+    <div className="text-right">
+      <button
+        type="button"
+        className="btn btn-ghost"
+        disabled={pending}
+        onClick={() =>
+          start(async () => {
+            const res = await applyFreeSourcePreset();
+            if (!res.ok) return setMsg(res.error);
+            setMsg(`On: ${res.sources.join(", ") || "nothing new"}. Career boards added: ${res.companiesAdded}. Reloading…`);
+            // The form holds the old settings: load the saved ones.
+            window.location.reload();
+          })
+        }
+      >
+        {pending ? <Loader2 className="size-3.5 animate-spin" /> : null} Use the free preset
+      </button>
+      <p className="mt-1 max-w-64 text-xs text-zinc-500">{msg || "Switches on every free source and adds 24 company career boards. Saves at once."}</p>
+    </div>
+  );
+}
+
+/** Company career boards on Greenhouse, Lever and Ashby. */
+function CareerBoards({ ats, onChange, box }: { ats: SearchConfig["extraSources"]["ats"]; onChange: (v: SearchConfig["extraSources"]["ats"]) => void; box: BoxFn }) {
+  const [kind, setKind] = useState<(typeof ATS_KINDS)[number]>("greenhouse");
+  const [slug, setSlug] = useState("");
+  const [name, setName] = useState("");
+  // People paste the careers URL: keep the board name from it.
+  const clean = (v: string) => v.trim().replace(/^https?:\/\/[^/]+\//, "").replace(/[/?#].*$/, "");
+  const add = () => {
+    const s = clean(slug);
+    if (!s || ats.companies.some((c) => c.ats === kind && c.slug === s)) return;
+    onChange({ ...ats, companies: [...ats.companies, { ats: kind, slug: s, name: name.trim() }] });
+    setSlug("");
+    setName("");
+  };
+  return (
+    <div className="space-y-3 border-t border-zinc-200 pt-4">
+      {box(ats.enabled, (v) => onChange({ ...ats, enabled: v }), "Company career boards", "Free, no login. Reads every open job of the companies below, straight from their Greenhouse, Lever or Ashby board.")}
+      {ats.enabled && (
+        <>
+          <div className="space-y-1">
+            {ats.companies.length === 0 && <p className="text-xs text-zinc-500">No companies yet. Add one below, or use the free preset.</p>}
+            {ats.companies.map((c) => (
+              <div key={`${c.ats}:${c.slug}`} className="flex items-center gap-2 text-sm">
+                <span className="badge bg-muted text-foreground">{c.ats}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {c.name || c.slug} <span className="text-xs text-zinc-500">{c.name ? c.slug : ""}</span>
+                </span>
+                <button type="button" aria-label={`Remove ${c.name || c.slug}`} className="text-zinc-400 hover:text-red-600" onClick={() => onChange({ ...ats, companies: ats.companies.filter((x) => x !== c) })}>
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-[8rem_1fr_1fr_auto]">
+            <select aria-label="Board type" className="input" value={kind} onChange={(e) => setKind(e.target.value as (typeof ATS_KINDS)[number])}>
+              {ATS_KINDS.map((k) => (
+                <option key={k} value={k}>{k}</option>
+              ))}
+            </select>
+            <input aria-label="Board name" className="input" placeholder="Board name or careers URL" value={slug} onChange={(e) => setSlug(e.target.value)} />
+            <input aria-label="Company name" className="input" placeholder="Company name" value={name} onChange={(e) => setName(e.target.value)} />
+            <button type="button" className="btn btn-ghost" onClick={add}>
+              <Plus className="size-3.5" /> Add
+            </button>
+          </div>
+          <p className="text-xs text-zinc-500">
+            The board name is the last part of the careers URL: <code>job-boards.greenhouse.io/<b>stripe</b></code>, <code>jobs.lever.co/<b>palantir</b></code>, <code>jobs.ashbyhq.com/<b>openai</b></code>.
+          </p>
+          <ListInput
+            label="Keep jobs in these places (empty = keep all)"
+            hint="e.g. Indonesia, Singapore, Remote, APAC"
+            value={ats.locationKeywords}
+            onChange={(v) => onChange({ ...ats, locationKeywords: v })}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+const ACCOUNT_SITES = [
+  { site: "threads", label: "Threads", when: "when the free Threads search fails or finds nothing" },
+  { site: "linkedin", label: "LinkedIn", when: "when LinkedIn rate limits the search (HTTP 429)" },
+] as const;
+
+/** Your own login in the scraper's browser, used only when a site blocks the search without one. */
+function ScraperAccounts({ fallback, onChange, box }: { fallback: SearchConfig["extraSources"]["sessionFallback"]; onChange: (v: SearchConfig["extraSources"]["sessionFallback"]) => void; box: BoxFn }) {
+  const [info, setInfo] = useState<Awaited<ReturnType<typeof scraperLogins>> | null>(null);
+  const [msg, setMsg] = useState("");
+  const [pending, start] = useTransition();
+  const load = () => scraperLogins().then(setInfo).catch(() => setInfo(null));
+  useEffect(() => {
+    void load();
+  }, []);
+  return (
+    <div id="accounts" className="space-y-3 border-t border-zinc-200 pt-4">
+      <div>
+        <div className="font-medium text-sm">Accounts for blocked searches</div>
+        <p className="text-xs text-zinc-500">
+          Some sites stop answering searches without a login. TrackJob can then search again in its own browser, signed in as you. It only reads a few pages per run, and never posts, messages or applies. You type the password yourself in the window; TrackJob never sees it.
+        </p>
+      </div>
+      {ACCOUNT_SITES.map(({ site, label, when }) => {
+        const st = info?.status[site];
+        const state = st?.signedInAt ? "Signed in" : st?.neededAt ? "Sign-in needed" : "Not signed in";
+        return (
+          <div key={site} className="space-y-1">
+            {box(fallback[site], (v) => onChange({ ...fallback, [site]: v }), `${label} login`, `Used ${when}.`)}
+            <div className="ml-6 flex flex-wrap items-center gap-2 text-xs">
+              <span className={`badge ${st?.signedInAt ? "bg-emerald-50 text-emerald-700" : st?.neededAt ? "bg-amber-50 text-amber-700" : "bg-muted text-foreground"}`}>{state}</span>
+              {st?.signedInAt && <span className="text-zinc-500">since {new Date(st.signedInAt).toLocaleDateString()}</span>}
+              {!st?.signedInAt && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={pending || info?.local === false}
+                  onClick={() =>
+                    start(async () => {
+                      const res = await startScraperSignIn(site);
+                      setMsg(res.ok ? `A browser window opens on this computer. Sign in to ${label} there, then press "Check again".` : res.error);
+                    })
+                  }
+                >
+                  Sign in to {label}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500">
+        <button type="button" className="link" onClick={() => void load()}>
+          Check again
+        </button>
+        {info?.local === false && <span>Sign-in windows only open when TrackJob runs on your own computer.</span>}
+        {msg && <span>{msg}</span>}
+      </div>
+      <p className="text-xs text-zinc-500">Searching with your LinkedIn login is against LinkedIn&apos;s rules for automated access and could lead to a limit on your account. TrackJob keeps it to a few pages and only when the normal search is blocked. Untick it to never use it.</p>
     </div>
   );
 }

@@ -8,6 +8,13 @@
 ![Supabase](https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3fcf8e?logo=supabase&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+## Quick start
+
+On a Mac, one command installs everything and opens the app: `./setup.sh ~/Downloads/cv.pdf`.
+
+- Quick start (Bahasa Indonesia): [docs/QUICKSTART.id.md](docs/QUICKSTART.id.md)
+- Command reference: [docs/CLI.md](docs/CLI.md)
+
 > Bahasa Indonesia: panduan pemakaian lengkap ada di [docs/README.id.md](docs/README.id.md).
 >
 > Setup lokal dari nol (Supabase lokal di Docker, tanpa akun cloud): [docs/SETUP-LOCAL.id.md](docs/SETUP-LOCAL.id.md).

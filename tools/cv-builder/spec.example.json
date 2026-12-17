@@ -1,0 +1,22 @@
+{
+  "key": "example_backend_engineer",
+  "job": "Backend Engineer at an example company",
+  "headline": "backend",
+  "sections": ["education", "experience", "projects", "awards", "skills"],
+  "education": {
+    "university": ["thesis.design", "thesis.result"]
+  },
+  "experience": {
+    "kopi": ["kopi.orders", "kopi.query", "kopi.cache"],
+    "lab": ["lab.grading", "lab.sessions"]
+  },
+  "projects": {
+    "antre": ["antre.api", "antre.realtime", "antre.ci"],
+    "warung": ["warung.service", "warung.locks", "warung.tests"],
+    "kirim": ["kirim.pipeline", "kirim.retry", "kirim.load"],
+    "catat": ["catat.api", "catat.ui"]
+  },
+  "awards": ["cert", "hackathon"],
+  "skills": ["languages", "backend", "devops", "testing", "spoken"],
+  "notClaimed": ["Java", "Kubernetes", "Kafka"]
+}

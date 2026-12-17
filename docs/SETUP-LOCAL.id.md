@@ -1,5 +1,9 @@
 # TrackJob — Setup lokal dari nol sampai jalan (macOS)
 
+> **Jalur cepat:** jalankan `./setup.sh ~/Downloads/cv.pdf`. Satu perintah itu mengerjakan langkah 1 sampai 6 di bawah. Lihat [QUICKSTART.id.md](QUICKSTART.id.md).
+>
+> File ini adalah jalur manual. Pakai kalau kamu mau memasang tiap bagian sendiri, atau kalau `setup.sh` gagal.
+
 Panduan ini untuk memasang TrackJob di laptop baru, untuk orang baru, **tanpa akun Supabase cloud**: database Supabase jalan lokal di Docker, login otomatis, dan rating lowongan pakai Claude Code CLI (langganan Claude, tanpa API key).
 
 Hasil akhirnya:
