@@ -49,6 +49,11 @@ const TASK_LABEL: Record<TaskType, string> = {
   parse_cv: "Reading your CV",
   message: "Writing message",
   outreach: "Drafting small talk",
+  hunt: "Job hunt",
+  hunt_source: "Scraping one source",
+  refilter: "Re-checking postings",
+  enrich: "Filling in descriptions",
+  signin: "Waiting for sign-in",
 };
 
 export function TaskWatcher() {

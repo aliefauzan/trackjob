@@ -20,6 +20,8 @@
 import nextEnv from "@next/env";
 import { closeDb, getDb } from "../lib/db";
 import { runAsOwner } from "../lib/auth";
+import { busyMessage, runIdFromEnv, withRun } from "../lib/hunt/lifecycle";
+import { RunBusyError } from "../lib/hunt/store";
 import { refilterJobs } from "../lib/refilter";
 
 nextEnv.loadEnvConfig(process.cwd());
@@ -39,12 +41,16 @@ async function main() {
   const [owner] = await sql<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
   if (!owner) throw new Error("No user found. Sign in once first.");
 
-  await runAsOwner(owner.id, () => refilterJobs({ days, sinceHours, dry, open, checkLinkedin }, (m) => console.log(m)));
+  const opts = { days, sinceHours, dry, open, checkLinkedin };
+  const log = (m: string) => console.log(m);
+  // Inside a hunt (HUNT_RUN_ID set) report into that run; on its own, start a terminal run.
+  await runAsOwner(owner.id, () => withRun({ kind: "refilter", origin: "terminal", params: opts, attachTo: runIdFromEnv() }, (r) => refilterJobs(opts, log, r), log));
 }
 
 main()
   .catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
+    if (e instanceof RunBusyError) console.log(busyMessage(e.run));
+    else console.error(e instanceof Error ? e.message : e);
     process.exitCode = 1;
   })
   .finally(() => closeDb());

@@ -14,6 +14,8 @@ import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
 import { closeDb, getDb } from "../lib/db";
 import { enrichLinkedin } from "../lib/enrich";
+import { busyMessage, runIdFromEnv, withRun } from "../lib/hunt/lifecycle";
+import { RunBusyError } from "../lib/hunt/store";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -24,12 +26,15 @@ async function main() {
   const [owner] = await sql<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
   if (!owner) throw new Error("No user found. Sign in once first.");
 
-  await runAsOwner(owner.id, () => enrichLinkedin({ all }, (m) => console.log(m)));
+  const log = (m: string) => console.log(m);
+  // Inside a hunt (HUNT_RUN_ID set) report into that run; on its own, start a terminal run.
+  await runAsOwner(owner.id, () => withRun({ kind: "enrich", origin: "terminal", params: { all }, attachTo: runIdFromEnv() }, (r) => enrichLinkedin({ all }, log, r), log));
 }
 
 main()
   .catch((error) => {
-    console.error(error);
+    if (error instanceof RunBusyError) console.log(busyMessage(error.run));
+    else console.error(error);
     process.exitCode = 1;
   })
   .finally(() => closeDb());

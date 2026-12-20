@@ -440,7 +440,14 @@ export async function candidateEvidence(): Promise<string> {
   return assets ? portfolioEvidence(assets) : cvToText(await requireCv());
 }
 
-export async function scoreJobs(progress: Progress, jobIds?: number[]) {
+/**
+ * Rate jobs with Claude (the given ids, else up to 200 new unrated ones). Reports the `rate` node:
+ * running, then done, warn (some calls failed) or failed (all failed, also thrown). A
+ * `StopRequested` from the reporter stops all three workers and propagates.
+ */
+export async function scoreJobs(progress: Progress, jobIds?: number[], reporter: Reporter = noopReporter) {
+  const node = reporter.node("rate");
+  node.state("running");
   const [evidence, automation] = await Promise.all([candidateEvidence(), getConfig("automation")]);
   const { shortlistMinScore } = automation;
   const jobs = jobIds?.length
@@ -450,36 +457,57 @@ export async function scoreJobs(progress: Progress, jobIds?: number[]) {
   let done = 0;
   let failed = 0;
   let lastError = "";
+  let stop: unknown = null;
   const queue = [...jobs];
   progress(`Scored 0/${jobs.length}`);
+  node.count("seen", jobs.length);
   // Another run (the worker, or `pnpm hunt`) may rate the same jobs meanwhile: skip any it already did.
   const startedAt = Date.now();
   const workers = Array.from({ length: 3 }, async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
       try {
+        await reporter.checkStop();
+      } catch (e) {
+        // Stop the other workers too: they finish the job they are on and take no new one.
+        stop = e;
+        queue.length = 0;
+        break;
+      }
+      try {
         const latest = await repo.getJob(job.id);
         if (latest?.scored_at && Date.parse(latest.scored_at) >= startedAt) {
           progress(`Scored ${++done}/${jobs.length}`);
+          node.progress(`Scored ${done}/${jobs.length}`);
           continue;
         }
         const match = await scoreJob(job, evidence);
         await repo.saveMatch(job.id, match);
+        node.job(job.id);
         const fresh = await repo.getJob(job.id);
         if (fresh?.stage === "new" && match.score >= shortlistMinScore) {
           await repo.setStage(job.id, "shortlisted", `Match score ${match.score}`);
+          node.sub("scores", "shortlisted");
         }
       } catch (e) {
         failed++;
         lastError = (e as Error).message;
+        node.error(`${job.company} · ${job.title}: ${lastError.slice(0, 200)}`);
         await repo.addEvent(job.id, "system", `Scoring failed: ${lastError.slice(0, 300)}`);
       }
       progress(`Scored ${++done}/${jobs.length}`);
+      node.progress(`Scored ${done}/${jobs.length}`);
     }
   });
   await Promise.all(workers);
+  if (stop) throw stop;
   // Every call failing (e.g. the Claude CLI is logged out) is a failed task, not a "done" one.
-  if (jobs.length > 0 && failed === jobs.length) throw new Error(`All ${failed} scoring calls failed: ${lastError.slice(0, 300)}`);
-  return { scored: done - failed, failed };
+  if (jobs.length > 0 && failed === jobs.length) {
+    node.state("failed", `All ${failed} scoring calls failed`);
+    throw new Error(`All ${failed} scoring calls failed: ${lastError.slice(0, 300)}`);
+  }
+  const result = { scored: done - failed, failed };
+  node.state(failed ? "warn" : "done", failed ? `${failed} scoring calls failed` : undefined, result);
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -637,30 +665,55 @@ async function cvLetterName(jobId: number): Promise<string | null> {
 // Full scheduled pipeline
 // ---------------------------------------------------------------------------
 
-export async function runPipeline(progress: Progress) {
+/**
+ * The scheduled pipeline: expire stale jobs → scrape → rate → auto-tailor + notify. Reports to the
+ * hunt graph: `expire`, the source nodes, `rate`, `tailor_notify`; Re-check and Fill descriptions
+ * are not part of it and show as skipped.
+ */
+export async function runPipeline(progress: Progress, reporter: Reporter = noopReporter) {
   const [auto, profile, tailoring, search] = await Promise.all([
     getConfig("automation"), getProfile(), getConfig("tailoring"), getConfig("search"),
   ]);
+  const expire = reporter.node("expire");
+  expire.state("running");
   const expired = await expireStaleJobs();
   if (expired) progress(`Moved ${expired} job(s) older than ${search.maxJobAgeDays} days to Skipped`);
-  const scraped = await scrape(progress);
+  expire.count("filtered", expired, expired ? `older than ${search.maxJobAgeDays} days` : undefined);
+  expire.state("done", expired ? `Moved ${expired} to Skipped` : undefined, { expired });
+  await reporter.checkStop();
+  const scraped = await scrape(progress, {}, reporter);
+  reporter.node("refilter").state("skipped", "not part of the scheduled pipeline");
+  reporter.node("enrich").state("skipped", "not part of the scheduled pipeline");
   let scored = { scored: 0, failed: 0 };
   const tailored: number[] = [];
+  let tailorFailed = 0;
+  const tn = reporter.node("tailor_notify");
   if (auto.autoScore && (profile.cv || tailoring.portfolioDir.trim())) {
-    scored = await scoreJobs(progress);
+    await reporter.checkStop();
+    scored = await scoreJobs(progress, undefined, reporter);
+    tn.state("running");
     const shortlisted = await repo.listJobs({ stages: ["shortlisted"], minScore: auto.autoTailorMinScore, sort: "score", limit: 50 });
     const withDocuments = await Promise.all(shortlisted.map(async (job) => ({ job, cv: await repo.latestDocument(job.id, "cv") })));
     const candidates = withDocuments.filter(({ cv }) => !cv).map(({ job }) => job).slice(0, auto.maxTailorPerRun);
     for (const j of candidates) {
+      await reporter.checkStop();
+      tn.progress(`Tailoring ${j.company} · ${j.title}`);
       try {
         await tailor(j.id, (m) => progress(`[${j.company}] ${m}`));
         tailored.push(j.id);
+        tn.job(j.id);
       } catch (e) {
+        tailorFailed++;
+        tn.error(`${j.company}: ${(e as Error).message.slice(0, 200)}`);
         await repo.addEvent(j.id, "system", `Tailoring failed: ${(e as Error).message.slice(0, 300)}`);
       }
     }
+  } else {
+    reporter.node("rate").state("skipped", "auto-rating is off or there is no CV");
+    tn.state("running");
   }
   await notifyQueue(tailored, progress);
+  tn.state(tailorFailed ? "warn" : "done", tailorFailed ? `${tailorFailed} tailoring runs failed` : undefined, { tailored: tailored.length });
   return { expired, scraped, scored, tailored: tailored.length };
 }
 

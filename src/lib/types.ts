@@ -288,7 +288,12 @@ export type TaskType =
   | "apply"
   | "parse_cv"
   | "message"
-  | "outreach";
+  | "outreach"
+  | "hunt"
+  | "hunt_source"
+  | "refilter"
+  | "enrich"
+  | "signin";
 
 export interface TaskRow {
   id: number;

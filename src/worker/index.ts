@@ -10,6 +10,7 @@ import { safeJson } from "../lib/settings";
 import type { TaskRow, TaskType } from "../lib/types";
 import type { MessageKind } from "../lib/llm/prompts";
 import { asStep } from "../lib/outreach";
+import * as huntTasks from "../lib/hunt/tasks";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -21,7 +22,9 @@ nextEnv.loadEnvConfig(process.cwd());
 
 const MAX_PARALLEL = 2;
 /** Task types that must never run twice at the same time. */
-const EXCLUSIVE: TaskType[] = ["pipeline", "scrape", "apply", "score"];
+const EXCLUSIVE: TaskType[] = ["pipeline", "scrape", "apply", "score", "hunt", "hunt_source", "refilter", "enrich"];
+/** Task types that take the one-hunt-run lock (or rate the same jobs): never claim two at once. */
+const HUNT_GROUP: TaskType[] = ["pipeline", "scrape", "score", "hunt", "hunt_source", "refilter", "enrich"];
 const running = new Map<number, TaskType>();
 
 const log = (...a: unknown[]) => console.log(new Date().toLocaleTimeString(), ...a);
@@ -34,11 +37,21 @@ async function execute(task: TaskRow) {
   };
   switch (task.type) {
     case "pipeline":
-      return pipeline.runPipeline(progress);
+      return huntTasks.pipelineTask(task.id, p, progress);
     case "scrape":
-      return pipeline.scrape(progress);
+      return huntTasks.scrapeTask(task.id, progress);
     case "score":
-      return pipeline.scoreJobs(progress, p.jobIds);
+      return p.huntRun ? huntTasks.rateTask(task.id, p, progress) : pipeline.scoreJobs(progress, p.jobIds);
+    case "hunt":
+      return huntTasks.huntTask(task.id, p, progress);
+    case "hunt_source":
+      return huntTasks.sourceTask(task.id, p, progress);
+    case "refilter":
+      return huntTasks.refilterTask(task.id, p, progress);
+    case "enrich":
+      return huntTasks.enrichTask(task.id, progress);
+    case "signin":
+      return huntTasks.signinTask(p, progress);
     case "tailor":
       return pipeline.tailor(p.jobId, progress);
     case "render_cv":
@@ -66,11 +79,9 @@ async function tick() {
   try {
   while (running.size < MAX_PARALLEL) {
     const busyExclusive = [...running.values()].filter((t) => EXCLUSIVE.includes(t));
-    // pipeline covers scrape+score, so block those together
+    // pipeline covers scrape+score, and every hunt-run task takes the same lock: block them together
     const exclude = new Set<TaskType>(busyExclusive);
-    if (busyExclusive.some((t) => ["pipeline", "scrape", "score"].includes(t))) {
-      ["pipeline", "scrape", "score"].forEach((t) => exclude.add(t as TaskType));
-    }
+    if (busyExclusive.some((t) => HUNT_GROUP.includes(t))) HUNT_GROUP.forEach((t) => exclude.add(t));
     const task = await repo.claimTask([...exclude]);
     if (!task) return;
     running.set(task.id, task.type);
