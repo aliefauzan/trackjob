@@ -7,6 +7,7 @@ import { createInterface } from "node:readline";
 import { refilterJobs } from "../refilter";
 import { runPipeline, scoreJobs, scrape } from "../pipeline";
 import { busyMessage, withRun, type RunSpec } from "./lifecycle";
+import { pickHuntOptions, withinSchema } from "./options";
 import { dbReporter, noopReporter } from "./reporter";
 import { DEFAULT_HUNT_OPTIONS, runEnrich, runHunt, type HuntOptions } from "./run";
 import { resolveScrapeOverrides } from "./scrape-args";
@@ -59,7 +60,8 @@ async function locked<T>(fn: () => Promise<T>): Promise<T> {
 
 /** `hunt` `{ options }`: the whole hunt, as `pnpm hunt` runs it. */
 export async function huntTask(taskId: number, payload: { options?: Partial<HuntOptions> }, progress: Progress) {
-  const options: HuntOptions = { ...DEFAULT_HUNT_OPTIONS, ...payload.options };
+  // Rebuilt from known keys: scrapeExtra (CLI-only flags) never comes from a task payload.
+  const options: HuntOptions = { ...DEFAULT_HUNT_OPTIONS, ...pickHuntOptions(payload.options), scrapeExtra: [] };
   const run = await locked(() => acquireRun("hunt", "button", { options }, taskId));
   // The hunt's lines are terminal lines (some start with a blank line).
   const lines = (m: string) => {
@@ -71,9 +73,10 @@ export async function huntTask(taskId: number, payload: { options?: Partial<Hunt
 
 /** `hunt_source` `{ node, within }`: scrape one source, insert and filter as usual. */
 export async function sourceTask(taskId: number, payload: { node: NodeId; within?: string }, progress: Progress) {
-  const args = sourceScrapeArgs(payload.node, payload.within);
+  const within = withinSchema.safeParse(payload.within).success ? payload.within : undefined;
+  const args = sourceScrapeArgs(payload.node, within);
   return locked(() =>
-    withRun({ kind: "source", origin: "button", params: { node: payload.node, within: payload.within ?? "week" }, taskId }, async (r) => scrape(progress, await resolveScrapeOverrides(args), r), progress),
+    withRun({ kind: "source", origin: "button", params: { node: payload.node, within: within ?? "week" }, taskId }, async (r) => scrape(progress, await resolveScrapeOverrides(args), r), progress),
   );
 }
 

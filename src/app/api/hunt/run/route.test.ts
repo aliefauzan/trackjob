@@ -54,6 +54,21 @@ describe("POST /api/hunt/run", () => {
     expect(m.enqueueTask).toHaveBeenCalledWith("hunt", { options: { within: "day" } });
   });
 
+  it("rejects unknown option keys, bad within, bad node", async () => {
+    expect((await post({ action: "hunt", options: { scrapeExtra: ["--pages", "999"] } })).status).toBe(400);
+    expect((await post({ action: "hunt", options: { within: "999h" } })).status).toBe(400);
+    expect((await post({ action: "hunt", options: { top: 51 } })).status).toBe(400);
+    expect((await post({ action: "source", node: "nope" })).status).toBe(400);
+    expect((await post({ action: "hunt", extra: 1 })).status).toBe(400);
+    expect(m.enqueueTask).not.toHaveBeenCalled();
+  });
+
+  it("passes exactly the known option keys", async () => {
+    const options = { within: "6h", top: 10, score: false, refilter: true };
+    expect((await post({ action: "hunt", options })).status).toBe(202);
+    expect(m.enqueueTask).toHaveBeenCalledWith("hunt", { options });
+  });
+
   it("source enqueues hunt_source", async () => {
     expect((await post({ action: "source", node: "kalibrr", options: { within: "day" } })).status).toBe(202);
     expect(m.enqueueTask).toHaveBeenCalledWith("hunt_source", { node: "kalibrr", within: "day" });

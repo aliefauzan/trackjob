@@ -52,7 +52,7 @@ function sourceOn(id: NodeId, cfg: SearchConfig): boolean {
     case "remote": return cfg.remoteBoards.enabled;
     case "kalibrr": return x.kalibrr;
     case "jobstreet": return x.jobstreet;
-    case "glints": return x.glintsBrowser || x.firecrawl.glints;
+    case "glints": return x.glintsBrowser;
     case "firecrawl": return x.firecrawl.glints || x.firecrawl.threads || x.firecrawl.webQueries.length > 0;
     case "web": return x.agentReach.enabled && x.agentReach.web;
     case "threads": return x.agentReach.enabled && x.agentReach.threads;
@@ -78,8 +78,8 @@ export function graphNodes(cfg: SearchConfig, kind: RunKind | null): NodeDef[] {
   for (const id of SOURCES) {
     let on = sourceOn(id, cfg);
     let onNote: string | undefined;
-    // A hunt turns Threads on even when Settings has it off.
-    if (id === "threads" && !on && kind === "hunt") {
+    // A hunt, and a run of Threads alone, turn Threads on even when Settings has it off.
+    if (id === "threads" && !on && (kind === "hunt" || kind === "source" || kind === null)) {
       on = true;
       onNote = "on for hunts";
     }

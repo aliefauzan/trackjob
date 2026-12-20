@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   runPipeline: vi.fn(),
+  runHunt: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({})),
   acquireRun: vi.fn(),
   finishRun: vi.fn(async () => {}),
   appendEvents: vi.fn(async () => {}),
@@ -10,11 +11,12 @@ vi.mock("../pipeline", () => ({ scrape: vi.fn(), scoreJobs: vi.fn(), runPipeline
 vi.mock("../refilter", () => ({ refilterJobs: vi.fn() }));
 vi.mock("../enrich", () => ({ enrichLinkedin: vi.fn(), enrichAds: vi.fn() }));
 vi.mock("./store", () => ({ acquireRun: m.acquireRun, finishRun: m.finishRun, listRuns: vi.fn(), appendEvents: m.appendEvents, isStopRequested: vi.fn(), RunBusyError: class extends Error {} }));
+vi.mock("./run", async (orig) => ({ ...(await orig<typeof import("./run")>()), runHunt: m.runHunt }));
 vi.mock("../auth", () => ({ currentOwnerId: async () => "owner-1" }));
 vi.mock("../db", () => ({ getDb: vi.fn() }));
 
 import { StopRequested, type Reporter } from "./reporter";
-import { pipelineTask, signinLineState, sourceScrapeArgs } from "./tasks";
+import { huntTask, pipelineTask, signinLineState, sourceScrapeArgs } from "./tasks";
 
 describe("sourceScrapeArgs", () => {
   it("scrapes one source as the CLI flags would", () => {
@@ -59,5 +61,17 @@ describe("pipelineTask", () => {
     for (const node of ["refilter", "enrich", "rate", "shortlist", "tailor_notify"]) expect(last(node)).toBe("skipped");
     expect(m.finishRun).toHaveBeenCalledWith(9, "stopped", {});
     expect(lines).toEqual(["STOPPED 9 by user from the Hunt page"]);
+  });
+});
+
+describe("huntTask", () => {
+  it("rebuilds options from known keys and ignores scrapeExtra in the payload", async () => {
+    m.acquireRun.mockResolvedValue({ id: 5 });
+    await huntTask(1, { options: { within: "6h", top: 99, scrapeExtra: ["--pages", "999"], evil: 1 } as never }, () => {});
+    const options = m.runHunt.mock.calls[0][0] as Record<string, unknown>;
+    expect(options.scrapeExtra).toEqual([]);
+    expect(options.within).toBe("6h");
+    expect(options.top).toBe(15);
+    expect(options).not.toHaveProperty("evil");
   });
 });

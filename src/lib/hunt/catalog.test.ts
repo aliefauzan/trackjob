@@ -26,6 +26,19 @@ describe("graphNodes", () => {
     expect(find(graphNodes(cfg(), "scrape"), "threads")).toMatchObject({ on: false, runnable: false });
   });
 
+  it("threads runs on its own: on for source runs and idle graph, strict for scrape and pipeline", () => {
+    expect(find(graphNodes(cfg(), "source"), "threads")).toMatchObject({ on: true, onNote: "on for hunts", runnable: true });
+    expect(find(graphNodes(cfg(), null), "threads")).toMatchObject({ on: true, onNote: "on for hunts" });
+    expect(find(graphNodes(cfg(), "pipeline"), "threads")).toMatchObject({ on: false, runnable: false });
+  });
+
+  it("glints from Firecrawl only is not runnable (--only glints turns Firecrawl off)", () => {
+    const nodes = graphNodes(cfg({ extraSources: { glintsBrowser: false, firecrawl: { glints: true } } }), "hunt");
+    expect(find(nodes, "glints")).toMatchObject({ on: false, runnable: false });
+    expect(find(nodes, "firecrawl")).toMatchObject({ on: true, paid: true });
+    expect(find(graphNodes(cfg({ extraSources: { glintsBrowser: true } }), "hunt"), "glints")).toMatchObject({ on: true, runnable: true });
+  });
+
   it("off sources are not runnable", () => {
     expect(find(graphNodes(cfg(), "hunt"), "kalibrr")).toMatchObject({ on: false, runnable: false });
   });
