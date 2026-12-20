@@ -58,6 +58,7 @@
     "@next/env": "16.3.8",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
+    "@xyflow/react": "^13.1.0",
     "cheerio": "^1.2.0",
     "croner": "^10.0.1",
     "lucide-react": "^1.52.0",

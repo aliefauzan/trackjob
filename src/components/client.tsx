@@ -13,22 +13,31 @@ import { finishClock, formatDuration, STUCK_QUEUE_MS, taskProgress } from "@/lib
 // Sidebar nav link with active state
 // ---------------------------------------------------------------------------
 
-export function NavLink({ href, children, count, variant = "side" }: { href: string; children: ReactNode; count?: number; variant?: "side" | "menu" | "tab" }) {
+export function NavLink({ href, children, count, variant = "side", live = false }: { href: string; children: ReactNode; count?: number; variant?: "side" | "menu" | "tab"; live?: boolean }) {
   const path = usePathname();
   // Job detail pages (/jobs/123) can belong to any step, so "/jobs" only matches its own list.
   const active = href === "/" ? path === "/" : href === "/jobs" ? path === "/jobs" || path === "/jobs/new" : path === href || path.startsWith(`${href}/`);
   const classes = {
     side: `flex h-8 items-center gap-2 rounded-lg px-2 text-[14px] transition-colors ${active ? "bg-nav-active font-semibold text-foreground" : "text-foreground/80 hover:bg-hover hover:text-foreground"}`,
     menu: `flex items-center gap-2 rounded-md px-2 py-1.5 text-[14px] transition-colors ${active ? "bg-nav-active font-semibold" : "text-foreground hover:bg-hover"}`,
-    tab: `flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[11px] font-medium ${active ? "text-foreground" : "text-muted-foreground"}`,
+    tab: `relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[11px] font-medium ${active ? "text-foreground" : "text-muted-foreground"}`,
   };
 
 
   return (
     <Link href={href} className={classes[variant]} aria-current={active ? "page" : undefined}>
       {children}
-      {count != null && count > 0 && variant !== "tab" && (
-        <span className="ml-auto font-mono text-[12px] text-muted-foreground tabular-nums">{count}</span>
+      {live ? (
+        // A hunt is running: a pulsing dot instead of a count.
+        <span className={variant === "tab" ? "absolute top-1 left-1/2 ml-2.5 flex size-2" : "ml-auto flex size-2"} title="A hunt is running">
+          <span className="absolute inline-flex size-2 animate-ping rounded-full bg-primary opacity-60" />
+          <span className="relative inline-flex size-2 rounded-full bg-primary" />
+          <span className="sr-only">(running)</span>
+        </span>
+      ) : (
+        count != null && count > 0 && variant !== "tab" && (
+          <span className="ml-auto font-mono text-[12px] text-muted-foreground tabular-nums">{count}</span>
+        )
       )}
     </Link>
   );
@@ -284,6 +293,7 @@ export function StatusSelect({ jobId, stage, options, dot, label = "Change statu
 /** Page title in the top bar, from the route. */
 const TITLES: [RegExp, string][] = [
   [/^\/$/, "Today"],
+  [/^\/hunt/, "Hunt"],
   [/^\/jobs\/new/, "Add a job"],
   [/^\/jobs\/\d+/, "Job details"],
   [/^\/jobs/, "Find jobs"],

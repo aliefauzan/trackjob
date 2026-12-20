@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
-import { BookOpen, History, LayoutList, LogOut, MessageSquareText, MoreHorizontal, Search, Send, Settings, Sun, UserRound } from "lucide-react";
+import { BookOpen, History, LayoutList, LogOut, MessageSquareText, MoreHorizontal, Search, Send, Settings, Sun, UserRound, Workflow } from "lucide-react";
 import { Geist_Mono, Inter } from "next/font/google";
 import Link from "next/link";
 import { NavLink, TaskWatcher, TopbarTitle } from "@/components/client";
 import { getCurrentUser } from "@/lib/auth";
 import * as repo from "@/lib/repo";
 import { bestMatches } from "@/lib/best-matches";
+import { activeRun } from "@/lib/hunt/store";
 import { ACTIVE_STAGES } from "@/lib/types";
 import "./globals.css";
 import { ListMemory } from "@/components/list-memory";
@@ -22,10 +23,20 @@ export const metadata: Metadata = {
 
 // The job search, in the order you do it.
 const FLOW = [
-  { href: "/jobs", step: 1, label: "Find jobs", short: "Find", icon: Search },
-  { href: "/queue", step: 2, label: "Apply", short: "Apply", icon: Send },
-  { href: "/tracker", step: 3, label: "Track", short: "Track", icon: LayoutList },
+  { href: "/hunt", step: 1, label: "Hunt", short: "Hunt", icon: Workflow },
+  { href: "/jobs", step: 2, label: "Find jobs", short: "Find", icon: Search },
+  { href: "/queue", step: 3, label: "Apply", short: "Apply", icon: Send },
+  { href: "/tracker", step: 4, label: "Track", short: "Track", icon: LayoutList },
 ];
+
+/** True while a hunt run is active. A database error only hides the dot; it never breaks the layout. */
+async function huntRunning(): Promise<boolean> {
+  try {
+    return (await activeRun()) != null;
+  } catch {
+    return false;
+  }
+}
 
 const TOOLKIT = [
   { href: "/prep", label: "Interview prep", icon: BookOpen },
@@ -48,7 +59,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     );
   }
 
-  const counts = await repo.stageCounts();
+  const [counts, hunting] = await Promise.all([repo.stageCounts(), huntRunning()]);
   const flowCount: Record<string, number> = {
     "/jobs": (await bestMatches()).jobs.length,
     "/queue": counts.ready,
@@ -79,7 +90,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <div>
               <div className="px-2 pb-1.5 text-[12px] text-muted-foreground">Job search</div>
               {FLOW.map(({ href, label, icon: Icon }) => (
-                <NavLink key={href} href={href} count={flowCount[href]}>
+                <NavLink key={href} href={href} count={flowCount[href]} live={href === "/hunt" && hunting}>
                   <Icon className="size-4" strokeWidth={1.75} />
                   {label}
                 </NavLink>
@@ -152,7 +163,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <span>Today</span>
           </NavLink>
           {FLOW.map(({ href, short, icon: Icon }) => (
-            <NavLink key={href} href={href} variant="tab">
+            <NavLink key={href} href={href} variant="tab" live={href === "/hunt" && hunting}>
               <Icon className="size-[22px]" strokeWidth={1.8} />
               <span>{short}</span>
             </NavLink>

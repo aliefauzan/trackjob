@@ -108,3 +108,32 @@ export async function finishRun(runId: number, status: Exclude<RunStatus, "runni
     where owner_id = ${ownerId} and id = ${runId}
   `;
 }
+
+export interface RunJobRow {
+  id: number;
+  title: string;
+  company: string;
+  location: string;
+  score: number | null;
+  stage: string;
+  source_node: string | null;
+}
+
+/**
+ * Jobs the hunt graph lists for a run, read live: the jobs the run found (`hunt_run_id`) and any job
+ * a node of the run reported (`job` events: rated, shortlisted, tailored, filled).
+ */
+export async function listRunJobs(runId: number, limit = 2000): Promise<RunJobRow[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<RunJobRow[]>`
+    select id, title, company, location, score, stage, source_node from jobs
+    where owner_id = ${ownerId} and (
+      hunt_run_id = ${runId}
+      or id in (
+        select (data->>'jobId')::int from hunt_events
+        where owner_id = ${ownerId} and run_id = ${runId} and kind = 'job' and data ? 'jobId'
+      )
+    )
+    order by id limit ${limit}
+  `;
+}
