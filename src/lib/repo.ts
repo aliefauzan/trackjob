@@ -40,6 +40,8 @@ export interface NewJob {
   search_query?: string | null;
   filter_reason?: string | null;
   stage?: Stage;
+  hunt_run_id?: number | null;
+  source_node?: string | null;
 }
 
 export async function insertJob(job: NewJob): Promise<number | null> {
@@ -49,14 +51,14 @@ export async function insertJob(job: NewJob): Promise<number | null> {
     insert into jobs (
       owner_id, source, external_id, url, apply_type, title, company, company_url, company_logo, location,
       employment_type, seniority, industries, job_function, description_html, description_text, posted_at,
-      applicants, salary, search_query, filter_reason, stage
+      applicants, salary, search_query, filter_reason, stage, hunt_run_id, source_node
     ) values (
       ${owner_id}, ${job.source}, ${job.external_id}, ${job.url}, ${job.apply_type ?? "unknown"}, ${job.title},
       ${job.company}, ${job.company_url ?? null}, ${job.company_logo ?? null}, ${job.location ?? null},
       ${job.employment_type ?? null}, ${job.seniority ?? null}, ${job.industries ?? null}, ${job.job_function ?? null},
       ${job.description_html ? sanitizeJobHtml(job.description_html) : null}, ${job.description_text ?? null}, ${job.posted_at ?? null}, ${job.applicants ?? null},
       ${job.salary || extractSalary(job.description_text)}, ${job.search_query ?? null}, ${job.filter_reason ?? null},
-      ${job.stage ?? (job.filter_reason ? "skipped" : "new")}
+      ${job.stage ?? (job.filter_reason ? "skipped" : "new")}, ${job.hunt_run_id ?? null}, ${job.source_node ?? null}
     )
     on conflict (owner_id, source, external_id) do nothing
     returning id

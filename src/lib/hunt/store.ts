@@ -1,0 +1,106 @@
+import { currentOwnerId } from "../auth";
+import { getDb } from "../db";
+import { isRunDead } from "./state";
+import type { HuntEvent, HuntRun, RunKind, RunOrigin, RunStatus } from "./types";
+
+export class RunBusyError extends Error {
+  constructor(public run: HuntRun) {
+    super(`A hunt run is already active (#${run.id}, ${run.kind})`);
+    this.name = "RunBusyError";
+  }
+}
+
+const RUN_COLUMNS = "id, kind, origin, task_id, params, status, started_at, finished_at, last_event_at, stop_requested, totals";
+
+export async function activeRun(): Promise<HuntRun | null> {
+  const ownerId = await currentOwnerId();
+  const rows = await getDb()<HuntRun[]>`
+    select ${getDb().unsafe(RUN_COLUMNS)} from hunt_runs where owner_id = ${ownerId} and status = 'running' order by id desc
+  `;
+  return rows.find((run) => !isRunDead(run.last_event_at, new Date())) ?? null;
+}
+
+/** Starts a run, or throws RunBusyError when one is already alive for this owner. */
+export async function acquireRun(
+  kind: RunKind,
+  origin: RunOrigin,
+  params: Record<string, unknown> = {},
+  taskId?: number,
+): Promise<HuntRun> {
+  const ownerId = await currentOwnerId();
+  return getDb().begin(async (tx) => {
+    await tx`select pg_advisory_xact_lock(hashtext('hunt:' || ${ownerId}::text))`;
+    const running = await tx<HuntRun[]>`
+      select ${tx.unsafe(RUN_COLUMNS)} from hunt_runs where owner_id = ${ownerId} and status = 'running' order by id desc
+    `;
+    const now = new Date();
+    const alive = running.find((run) => !isRunDead(run.last_event_at, now));
+    if (alive) throw new RunBusyError(alive);
+    // Crashed runs never finish themselves; close them so they stop showing as running.
+    await tx`
+      update hunt_runs set status = 'failed', finished_at = now()
+      where owner_id = ${ownerId} and status = 'running' and last_event_at < now() - interval '10 minutes'
+    `;
+    const [run] = await tx<HuntRun[]>`
+      insert into hunt_runs (owner_id, kind, origin, task_id, params)
+      values (${ownerId}, ${kind}, ${origin}, ${taskId ?? null}, ${tx.json(params as never)})
+      returning ${tx.unsafe(RUN_COLUMNS)}
+    `;
+    return run;
+  });
+}
+
+export async function appendEvents(runId: number, events: Omit<HuntEvent, "id" | "run_id" | "at">[]): Promise<void> {
+  if (!events.length) return;
+  const ownerId = await currentOwnerId();
+  const sql = getDb();
+  await sql.begin(async (tx) => {
+    const rows = events.map((e) => [ownerId, runId, e.node, e.kind, tx.json(e.data as never)]);
+    await tx`insert into hunt_events (owner_id, run_id, node, kind, data) values ${tx(rows as never)}`;
+    await tx`update hunt_runs set last_event_at = now() where owner_id = ${ownerId} and id = ${runId}`;
+  });
+}
+
+export async function listEvents(runId: number, afterId: number, limit = 1000): Promise<HuntEvent[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<HuntEvent[]>`
+    select id, run_id, node, kind, data, at from hunt_events
+    where owner_id = ${ownerId} and run_id = ${runId} and id > ${afterId} order by id limit ${limit}
+  `;
+}
+
+export async function getRun(id: number): Promise<HuntRun | null> {
+  const ownerId = await currentOwnerId();
+  const [run] = await getDb()<HuntRun[]>`
+    select ${getDb().unsafe(RUN_COLUMNS)} from hunt_runs where owner_id = ${ownerId} and id = ${id}
+  `;
+  return run ?? null;
+}
+
+export async function listRuns(limit = 20): Promise<HuntRun[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<HuntRun[]>`
+    select ${getDb().unsafe(RUN_COLUMNS)} from hunt_runs where owner_id = ${ownerId} order by id desc limit ${limit}
+  `;
+}
+
+export async function requestStop(runId: number): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`update hunt_runs set stop_requested = true where owner_id = ${ownerId} and id = ${runId} and status = 'running'`;
+}
+
+export async function isStopRequested(runId: number): Promise<boolean> {
+  const ownerId = await currentOwnerId();
+  const [row] = await getDb()<{ stop_requested: boolean }[]>`
+    select stop_requested from hunt_runs where owner_id = ${ownerId} and id = ${runId}
+  `;
+  return row?.stop_requested ?? false;
+}
+
+export async function finishRun(runId: number, status: Exclude<RunStatus, "running">, totals: Record<string, unknown> = {}): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`
+    update hunt_runs set status = ${status}, finished_at = now(), totals = ${getDb().json(totals as never)}
+    where owner_id = ${ownerId} and id = ${runId}
+  `;
+}
