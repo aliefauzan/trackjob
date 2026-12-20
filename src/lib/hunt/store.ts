@@ -89,12 +89,16 @@ export async function requestStop(runId: number): Promise<void> {
   await getDb()`update hunt_runs set stop_requested = true where owner_id = ${ownerId} and id = ${runId} and status = 'running'`;
 }
 
+/**
+ * True when the run should stop at its next checkpoint: stop was requested, or the run is no longer
+ * `running` (finished, or closed as dead by a newer run while this process was asleep).
+ */
 export async function isStopRequested(runId: number): Promise<boolean> {
   const ownerId = await currentOwnerId();
-  const [row] = await getDb()<{ stop_requested: boolean }[]>`
-    select stop_requested from hunt_runs where owner_id = ${ownerId} and id = ${runId}
+  const [row] = await getDb()<{ stop_requested: boolean; status: string }[]>`
+    select stop_requested, status from hunt_runs where owner_id = ${ownerId} and id = ${runId}
   `;
-  return row?.stop_requested ?? false;
+  return !row || row.stop_requested || row.status !== "running";
 }
 
 export async function finishRun(runId: number, status: Exclude<RunStatus, "running">, totals: Record<string, unknown> = {}): Promise<void> {
