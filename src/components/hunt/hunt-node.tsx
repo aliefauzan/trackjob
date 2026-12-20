@@ -8,7 +8,7 @@ import type { NodeDef } from "@/lib/hunt/catalog";
 import type { HuntRun, NodeId, NodeView } from "@/lib/hunt/types";
 import { formatDuration } from "@/lib/task-progress";
 import {
-  STATUS_LABEL, STATUS_TONE, NODE_W, hhmm, insertedDelta, isSource, loginOk, loginSite, mainMetric, rateProgress, runAction,
+  STATUS_LABEL, STATUS_TONE, NODE_W, hhmm, insertedDelta, isSource, loginSite, mainMetric, rateProgress, runAction,
   scoreHistogram, subTable, topReasons, type RunJob, type ShownStatus,
 } from "./view";
 
@@ -27,6 +27,8 @@ export interface HuntNodeData extends Record<string, unknown> {
   jobs: Record<number, RunJob>;
   /** Why Run buttons are disabled (a run is active), or null. */
   busy: string | null;
+  /** This node, or the login node it falls back to, got LOGIN_OK in this run. */
+  signedIn: boolean;
   /** A Run or login request for this node is in flight. */
   pending: boolean;
   now: number;
@@ -56,7 +58,7 @@ const stop = (e: MouseEvent) => e.stopPropagation();
 
 function Chip({ status }: { status: ShownStatus }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-recessed px-1.5 py-px text-[11px] leading-4 whitespace-nowrap text-muted-foreground">
+    <span className="inline-flex items-center gap-1 rounded-full bg-recessed px-1.5 py-px text-[12px] leading-4 whitespace-nowrap text-muted-foreground">
       <span aria-hidden className={`dot ${STATUS_TONE[status]}`} />
       {STATUS_LABEL[status]}
     </span>
@@ -293,12 +295,12 @@ function RateDetail({ d }: { d: HuntNodeData }) {
 
 /** Run / Run again / Open login window, as the node's state allows. */
 function Actions({ d }: { d: HuntNodeData }) {
-  const { def, view, status } = d;
+  const { def, status } = d;
   const action = runAction(def);
   const site = loginSite(def.id);
   const needsLogin = status === "login_needed" && site != null;
   const ran = status === "done" || status === "warn" || status === "failed" || status === "stopped" || status === "rate_limited";
-  const runLabel = def.id === "start" ? "Run hunt" : loginOk(view) || ran ? "Run again" : "Run";
+  const runLabel = def.id === "start" ? "Run hunt" : d.signedIn || ran ? "Run again" : "Run";
   if (!action && !needsLogin) return null;
   return (
     <div className="ml-auto flex shrink-0 flex-wrap justify-end gap-1">
@@ -373,7 +375,7 @@ export function NodeCard({ d, className = "" }: { d: HuntNodeData; className?: s
           >
             {d.expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           </button>
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">{def.label}</span>
+          <span className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold text-foreground">{def.label}</span>
           {def.paid && <span className="rounded bg-amber-100 px-1 text-[10.5px] font-medium text-amber-900" title="Costs Firecrawl credits. Runs only inside a full hunt, when on in Settings.">$ paid credits</span>}
           <Chip status={status} />
         </div>
@@ -381,7 +383,7 @@ export function NodeCard({ d, className = "" }: { d: HuntNodeData; className?: s
         <div className="flex items-baseline gap-1.5">
           {metric ? (
             <>
-              <span className="num text-[20px] leading-6 font-semibold text-foreground">{metric.value}</span>
+              <span className="num text-[22px] leading-7 font-semibold text-foreground">{metric.value}</span>
               <span className="text-muted-foreground">{metric.label}</span>
             </>
           ) : (

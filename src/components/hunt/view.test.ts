@@ -4,8 +4,9 @@ import { graphNodes, type NodeDef } from "@/lib/hunt/catalog";
 import { emptyNode, foldEvents } from "@/lib/hunt/state";
 import type { HuntEvent, HuntRun, NodeId, NodeView } from "@/lib/hunt/types";
 import {
-  busyReason, graphEdges, insertedDelta, layoutPositions, loginOk, mainMetric, nextNode, previousRun, rateProgress,
-  runAction, scoreHistogram, shownStatus, subTable, topReasons, totalNew, wireLabel,
+  busyReason, graphEdges, initialViewport, insertedDelta, layoutPositions, loginOk, mainMetric, nextNode, nextPollMs, NODE_H, NODE_W,
+  previousRun, rateProgress, READABLE_ZOOM, runAction, runElapsedMs, scoreHistogram, shownStatus, signedIn, subTable, topReasons,
+  totalNew, wireLabel,
 } from "./view";
 
 const view = (over: Partial<NodeView> = {}): NodeView => ({ ...emptyNode(), ...over });
@@ -27,6 +28,11 @@ describe("shownStatus", () => {
     expect(shownStatus(def("kalibrr"), undefined, run({ status: "running" }))).toBe("idle");
     expect(shownStatus(def("kalibrr"), undefined, run({ status: "stopped" }))).toBe("not_reached");
     expect(shownStatus(def("kalibrr"), undefined, run({ status: "done" }))).toBe("not_reached");
+  });
+  it("loading until the first events page is in, never not reached before that", () => {
+    expect(shownStatus(def("kalibrr"), undefined, run({ status: "done" }), false)).toBe("loading");
+    expect(shownStatus(def("kalibrr", { on: false }), undefined, run(), false)).toBe("off");
+    expect(shownStatus(def("kalibrr"), view({ status: "done" }), run(), false)).toBe("done");
   });
 });
 
@@ -52,21 +58,52 @@ describe("mainMetric and wireLabel", () => {
 });
 
 describe("layoutPositions", () => {
-  it("one column per stage, sources in order, other columns centred", () => {
+  it("one column per stage, sources in pipeline order down two sub-columns, other columns centred", () => {
     const defs = graphNodes(searchConfigSchema.parse({ extraSources: { kalibrr: true, jobstreet: true } }), "hunt");
     const pos = layoutPositions(defs);
     expect(Object.keys(pos).sort()).toEqual(defs.map((d) => d.id).sort());
     const sources = defs.filter((d) => d.column === 1);
-    for (let i = 1; i < sources.length; i++) expect(pos[sources[i].id].y).toBeGreaterThan(pos[sources[i - 1].id].y);
-    expect(pos.refilter.x).toBeGreaterThan(pos.kalibrr.x);
+    const half = Math.ceil(sources.length / 2);
+    const [a, b] = [sources.slice(0, half), sources.slice(half)];
+    for (const lane of [a, b]) {
+      for (let i = 1; i < lane.length; i++) expect(pos[lane[i].id].y).toBeGreaterThan(pos[lane[i - 1].id].y);
+      expect(new Set(lane.map((d) => pos[d.id].x)).size).toBe(1);
+    }
+    expect(pos[b[0].id].x).toBeGreaterThan(pos[a[0].id].x);
+    expect(pos[a[0].id].x).toBeGreaterThan(pos.start.x);
+    expect(pos.refilter.x).toBeGreaterThan(pos[b[0].id].x);
     expect(pos.shortlist.x).toBeGreaterThan(pos.rate.x);
-    expect(pos.start.y).toBeGreaterThan(pos[sources[0].id].y);
+    expect(pos.start.y).toBeGreaterThan(pos[a[0].id].y);
   });
   it("pipeline runs stack expire with start and tailor_notify with shortlist", () => {
     const pos = layoutPositions(graphNodes(searchConfigSchema.parse({}), "pipeline"));
     expect(pos.expire.x).toBe(pos.start.x);
     expect(pos.start.y).toBeGreaterThan(pos.expire.y);
     expect(pos.tailor_notify.x).toBe(pos.shortlist.x);
+  });
+});
+
+describe("initialViewport", () => {
+  const defs = graphNodes(searchConfigSchema.parse({ extraSources: { kalibrr: true, jobstreet: true } }), "hunt");
+  const pos = layoutPositions(defs);
+  it("a 1211x908 window: readable zoom, anchored top left (start and sources first)", () => {
+    // Canvas about 890 x 640 css px on that window.
+    const vp = initialViewport(pos, { width: 890, height: 640 });
+    expect(vp.zoom).toBe(READABLE_ZOOM);
+    // A 12 px status chip renders at about 11 px or more.
+    expect(12 * vp.zoom).toBeGreaterThanOrEqual(11);
+    expect(pos.start.x * vp.zoom + vp.x).toBeGreaterThanOrEqual(0);
+    expect(vp.y).toBe(16);
+  });
+  it("a screen big enough fits and centres everything, never above zoom 1", () => {
+    const vp = initialViewport(pos, { width: 5000, height: 4000 });
+    expect(vp.zoom).toBe(1);
+    const xs = Object.values(pos).map((p) => p.x);
+    const left = Math.min(...xs) * vp.zoom + vp.x;
+    const right = (Math.max(...xs) + NODE_W) * vp.zoom + vp.x;
+    expect(Math.round(left)).toBe(Math.round(5000 - right));
+    const ys = Object.values(pos).map((p) => p.y);
+    expect(Math.round(Math.min(...ys) * vp.zoom + vp.y)).toBe(Math.round(4000 - ((Math.max(...ys) + NODE_H) * vp.zoom + vp.y)));
   });
 });
 
@@ -157,5 +194,31 @@ describe("buttons", () => {
     expect(busyReason(null)).toBeNull();
     expect(loginOk(view({ status: "done", now: "LOGIN_OK threads" }))).toBe(true);
     expect(loginOk(view({ status: "login_needed", now: "LOGIN_NEEDED threads" }))).toBe(false);
+  });
+  it("LOGIN_OK on the login node counts for its source (Run again on Threads / LinkedIn)", () => {
+    const g = foldEvents([ev("threads_login", "state", { status: "done", note: "LOGIN_OK threads" })]);
+    expect(signedIn("threads", g)).toBe(true);
+    expect(signedIn("threads_login", g)).toBe(true);
+    expect(signedIn("linkedin_guest", g)).toBe(false);
+    expect(signedIn("kalibrr", g)).toBe(false);
+    const l = foldEvents([ev("linkedin_login", "state", { status: "done", note: "LOGIN_OK linkedin" })]);
+    expect(signedIn("linkedin_guest", l)).toBe(true);
+  });
+});
+
+describe("dead runs", () => {
+  it("poll every second while live, every 15 s while dead, never once finished unless watched", () => {
+    expect(nextPollMs(run({ status: "running" }), false, false)).toBe(1000);
+    expect(nextPollMs(run({ status: "running" }), true, false)).toBe(15_000);
+    expect(nextPollMs(run({ status: "done" }), false, false)).toBeNull();
+    expect(nextPollMs(run({ status: "done" }), false, true)).toBe(1000);
+    expect(nextPollMs(null, false, false)).toBeNull();
+  });
+  it("elapsed stops at the last event of a dead run", () => {
+    const r = run({ status: "running", started_at: "2026-12-21T07:00:00.000Z", last_event_at: "2026-12-21T07:05:00.000Z", finished_at: null });
+    const now = Date.parse("2026-12-21T09:00:00.000Z");
+    expect(runElapsedMs(r, true, now)).toBe(5 * 60_000);
+    expect(runElapsedMs(r, false, now)).toBe(2 * 3_600_000);
+    expect(runElapsedMs({ ...r, finished_at: "2026-12-21T07:02:00.000Z" }, false, now)).toBe(2 * 60_000);
   });
 });

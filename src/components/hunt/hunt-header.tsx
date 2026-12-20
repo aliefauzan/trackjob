@@ -3,7 +3,7 @@
 import { LayoutGrid, Play, SlidersHorizontal, Square } from "lucide-react";
 import type { HuntRun } from "@/lib/hunt/types";
 import { formatDuration } from "@/lib/task-progress";
-import { STATUS_TONE, hhmm, runLabel, type ShownStatus } from "./view";
+import { STATUS_TONE, hhmm, runElapsedMs, runLabel, type ShownStatus } from "./view";
 
 export interface HuntRunOptions {
   within: "6h" | "day" | "week" | "month";
@@ -46,8 +46,8 @@ export function HuntHeader({
 }) {
   const running = run?.status === "running";
   const status: ShownStatus | null = run ? (dead ? "failed" : RUN_TONE[run.status]) : null;
-  const end = run?.finished_at ? Date.parse(run.finished_at) : now;
-  const elapsed = run ? formatDuration(end - Date.parse(run.started_at)) : null;
+  // A dead run is frozen at its last event, not counting up forever.
+  const elapsed = run ? formatDuration(runElapsedMs(run, dead, now)) : null;
 
   return (
     <div className="card mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5 text-[13px]">
@@ -137,7 +137,7 @@ export function HuntHeader({
             <Play className="size-3.5" /> {pending ? "Starting…" : "Run hunt"}
           </button>
         </span>
-        {running && (
+        {running && !dead && (
           <button type="button" className="btn btn-danger btn-sm" disabled={run.stop_requested} onClick={onStop} title="Stops at the next checkpoint; the job being saved finishes first.">
             <Square className="size-3.5" /> {run.stop_requested ? "Stopping…" : "Stop"}
           </button>

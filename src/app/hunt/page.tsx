@@ -16,8 +16,7 @@ export default async function HuntPage() {
     <>
       <PageHeader
         title="Hunt"
-        subtitle="Watch a job hunt run source by source, and start or stop one. Hunts from the terminal and the schedule show here too."
-        note="Click a node's arrow for its numbers and jobs. Sources that are off link to Settings."
+        subtitle="Watch a hunt source by source, and start or stop one. Terminal and scheduled hunts show here too. Click a node's arrow for its numbers and jobs."
       />
       <HuntGraph initialRuns={runs} initialActive={active} nodesByKind={nodesByKind} />
     </>

@@ -7,8 +7,11 @@ import type { GraphState } from "@/lib/hunt/state";
 import type { HuntRun, NodeId, NodeStatus, NodeView, RunKind } from "@/lib/hunt/types";
 import { taskProgress } from "@/lib/task-progress";
 
-/** What a node card shows: a node status, or `not_reached` for a node a finished run never touched. */
-export type ShownStatus = NodeStatus | "not_reached";
+/**
+ * What a node card shows: a node status, `loading` until the run's first events page is in, or
+ * `not_reached` for a node a finished run never touched.
+ */
+export type ShownStatus = NodeStatus | "not_reached" | "loading";
 
 /** A job as the hunt graph lists it (`GET /api/hunt/runs/[id]/jobs`). */
 export interface RunJob {
@@ -41,6 +44,7 @@ export const STATUS_LABEL: Record<ShownStatus, string> = {
   skipped: "skipped",
   stopped: "stopped",
   not_reached: "not reached",
+  loading: "loading…",
 };
 
 /** Tailwind class for the status stripe and the chip dot. */
@@ -57,15 +61,18 @@ export const STATUS_TONE: Record<ShownStatus, string> = {
   off: "bg-fill",
   idle: "bg-fill",
   not_reached: "bg-fill",
+  loading: "bg-fill animate-pulse",
 };
 
 /**
  * The status a node shows. A node with events shows its own status. Otherwise: `off` when Settings
- * has it off, `idle` while there is no run or the run is still going, `not_reached` once the run ended.
+ * has it off, `loading` until the selected run's first events page is in (`loaded` false), `idle`
+ * while there is no run or the run is still going, `not_reached` once the run ended.
  */
-export function shownStatus(def: Pick<NodeDef, "on">, view: NodeView | undefined, run: Pick<HuntRun, "status"> | null): ShownStatus {
+export function shownStatus(def: Pick<NodeDef, "on">, view: NodeView | undefined, run: Pick<HuntRun, "status"> | null, loaded = true): ShownStatus {
   if (view) return view.status;
   if (!def.on) return "off";
+  if (!loaded) return "loading";
   if (!run || run.status === "running") return "idle";
   return "not_reached";
 }
@@ -109,31 +116,76 @@ export function wireLabel(id: NodeId, view: NodeView | undefined): string | null
 }
 
 /** Card sizes the layout assumes (collapsed). */
-export const NODE_W = 232;
-const NODE_H = 96;
-const OFF_H = 44;
-const GAP_Y = 16;
-const COL_GAP = 96;
+export const NODE_W = 248;
+export const NODE_H = 108;
+const OFF_H = 48;
+const GAP_Y = 14;
+const COL_GAP = 72;
+const SUB_GAP = 24;
+
+/** Lowest zoom the canvas opens at: card labels and status chips stay about 11 px or larger on screen. */
+export const READABLE_ZOOM = 0.92;
 
 /**
- * Default positions: one column per stage, sources stacked in pipeline order, the other columns
- * centred on the source column. Extra nodes in a column (expire, tailor_notify) stack under it.
+ * Default positions: one column per stage, left to right. Sources run down two sub-columns in
+ * pipeline order (the first half, then the rest), so the column is half as tall and readable
+ * without zooming out. The other columns are centred on the tallest one; extra nodes in a
+ * column (expire, tailor_notify) stack under it.
  */
 export function layoutPositions(defs: NodeDef[]): Record<string, { x: number; y: number }> {
   const height = (d: NodeDef) => (d.on ? NODE_H : OFF_H);
-  const columns = new Map<number, NodeDef[]>();
-  for (const d of defs) columns.set(d.column, [...(columns.get(d.column) ?? []), d]);
-  const colHeight = (ds: NodeDef[]) => ds.reduce((a, d) => a + height(d), 0) + GAP_Y * Math.max(0, ds.length - 1);
-  const tallest = Math.max(0, ...[...columns.values()].map(colHeight));
+  // Lane 0 = start, lanes 1–2 = sources, lane c+1 = column c after that.
+  const lanes = new Map<number, NodeDef[]>();
+  const add = (lane: number, d: NodeDef) => lanes.set(lane, [...(lanes.get(lane) ?? []), d]);
+  const sources = defs.filter((d) => d.column === 1);
+  const half = Math.ceil(sources.length / 2);
+  for (const d of defs) {
+    if (d.column === 0) add(0, d);
+    else if (d.column === 1) add(sources.indexOf(d) < half ? 1 : 2, d);
+    else add(d.column + 1, d);
+  }
+  const laneX = (lane: number) => {
+    if (lane === 0) return 0;
+    const first = NODE_W + COL_GAP;
+    if (lane === 1) return first;
+    if (lane === 2) return first + NODE_W + SUB_GAP;
+    return first + 2 * NODE_W + SUB_GAP + COL_GAP + (lane - 3) * (NODE_W + COL_GAP);
+  };
+  const laneHeight = (ds: NodeDef[]) => ds.reduce((a, d) => a + height(d), 0) + GAP_Y * Math.max(0, ds.length - 1);
+  const tallest = Math.max(0, ...[...lanes.values()].map(laneHeight));
   const out: Record<string, { x: number; y: number }> = {};
-  for (const [col, ds] of columns) {
-    let y = Math.round((tallest - colHeight(ds)) / 2);
+  for (const [lane, ds] of lanes) {
+    // Source sub-columns start at the top; single nodes sit in the middle.
+    let y = lane === 1 || lane === 2 ? 0 : Math.round((tallest - laneHeight(ds)) / 2);
     for (const d of ds) {
-      out[d.id] = { x: col * (NODE_W + COL_GAP), y };
+      out[d.id] = { x: laneX(lane), y };
       y += height(d) + GAP_Y;
     }
   }
   return out;
+}
+
+/**
+ * The viewport the canvas opens at: fit everything when that keeps the zoom at `minZoom` or more
+ * (capped at 1); otherwise `minZoom`, anchored at the top left so the start and the sources show
+ * first and the user pans to the rest. Axes that fit are centred.
+ */
+export function initialViewport(
+  positions: Record<string, { x: number; y: number }>,
+  size: { width: number; height: number },
+  minZoom = READABLE_ZOOM,
+  pad = 16,
+): { x: number; y: number; zoom: number } {
+  const pts = Object.values(positions);
+  if (!pts.length || size.width <= 0 || size.height <= 0) return { x: pad, y: pad, zoom: minZoom };
+  const minX = Math.min(...pts.map((p) => p.x));
+  const minY = Math.min(...pts.map((p) => p.y));
+  const w = Math.max(...pts.map((p) => p.x)) + NODE_W - minX;
+  const h = Math.max(...pts.map((p) => p.y)) + NODE_H - minY;
+  const fit = Math.min((size.width - 2 * pad) / w, (size.height - 2 * pad) / h);
+  const zoom = Math.min(1, Math.max(minZoom, fit));
+  const axis = (avail: number, len: number, min: number) => (len * zoom <= avail - 2 * pad ? (avail - len * zoom) / 2 - min * zoom : pad - min * zoom);
+  return { x: axis(size.width, w, minX), y: axis(size.height, h, minY), zoom };
 }
 
 /** Wires: start (or expire) to every source that is on, sources to re-check, then down the chain. */
@@ -252,6 +304,32 @@ export function loginSite(id: NodeId): "threads" | "linkedin" | null {
 
 /** True once `pnpm signin` reported `LOGIN_OK` on this node. */
 export const loginOk = (view: NodeView | undefined) => !!view && view.status === "done" && /^LOGIN_OK/.test(view.now ?? "");
+
+/** The login node a source falls back to: `LOGIN_OK` from `pnpm signin` lands there, not on the source. */
+const LOGIN_NODE: Partial<Record<NodeId, NodeId>> = { threads: "threads_login", linkedin_guest: "linkedin_login" };
+
+/** True when this node, or the login node it falls back to, got `LOGIN_OK` in this run. */
+export function signedIn(id: NodeId, graph: GraphState): boolean {
+  const login = LOGIN_NODE[id];
+  return loginOk(graph.nodes[id]) || (login != null && loginOk(graph.nodes[login]));
+}
+
+/**
+ * When the events hook polls next: every second while the run is live, every 15 s while it is
+ * dead (no event for 10 minutes; it may still come back), every second while a login window is
+ * watched, never for a finished run.
+ */
+export function nextPollMs(run: Pick<HuntRun, "status"> | null, dead: boolean, watch: boolean): number | null {
+  if (watch) return 1000;
+  if (!run || run.status !== "running") return null;
+  return dead ? 15_000 : 1000;
+}
+
+/** How long a run has gone: to its finish, to its last event when dead, else to now. */
+export function runElapsedMs(run: Pick<HuntRun, "started_at" | "finished_at" | "last_event_at">, dead: boolean, now: number): number {
+  const end = run.finished_at ? Date.parse(run.finished_at) : dead ? Date.parse(run.last_event_at) : now;
+  return Math.max(0, end - Date.parse(run.started_at));
+}
 
 /** What a node's Run button posts, or null when it has none. The start node's Run is the header's Run hunt. */
 export function runAction(def: Pick<NodeDef, "id" | "runnable" | "on">): { action: "hunt" | "source" | "refilter" | "enrich" | "rate"; node?: NodeId } | null {

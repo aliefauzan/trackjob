@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { foldEvents, type GraphState } from "@/lib/hunt/state";
 import type { HuntEvent, HuntRun } from "@/lib/hunt/types";
+import { nextPollMs } from "./view";
 
-const POLL_MS = 1000;
+const RETRY_MS = 1000;
 const PAGE = 1000;
 const EMPTY: GraphState = { lastId: 0, nodes: {} };
 
@@ -33,9 +34,11 @@ export async function fetchRunGraph(runId: number, graph: GraphState = EMPTY, si
 /**
  * Live state of one hunt run. Polls every second while the run is `running` (paging with `after`
  * until fewer than 1000 events come back) and stops when it ends. A finished run is read once.
- * `watch` keeps polling a finished run (a login window opened from it reports onto it).
+ * A dead run (no event for 10 minutes) is polled every 15 s instead. `watch` keeps polling a
+ * finished run (a login window opened from it reports onto it). `loaded` is false until the first
+ * events page of `runId` is in.
  */
-export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = {}): { run: HuntRun | null; graph: GraphState; dead: boolean } {
+export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = {}): { run: HuntRun | null; graph: GraphState; dead: boolean; loaded: boolean } {
   const [state, setState] = useState<{ runId: number | null; run: HuntRun | null; graph: GraphState; dead: boolean }>({ runId: null, run: null, graph: EMPTY, dead: false });
   const watch = !!opts.watch;
 
@@ -45,6 +48,7 @@ export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = 
     let timer: ReturnType<typeof setTimeout> | null = null;
     let graph = EMPTY;
     let last: HuntRun | null = null;
+    let dead = false;
 
     const tick = async () => {
       timer = null;
@@ -54,6 +58,7 @@ export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = 
         if (out) {
           graph = out.graph;
           last = out.run;
+          dead = out.dead;
           setState({ runId, run: out.run, graph: out.graph, dead: out.dead });
         } else if (!last) {
           // The run is gone (deleted, or another owner's): show nothing and stop.
@@ -64,7 +69,8 @@ export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = 
         if (ctrl.signal.aborted) return;
         // A network blip: try again on the next tick.
       }
-      if (!last || last.status === "running" || watch) timer = setTimeout(tick, POLL_MS);
+      const wait = last ? nextPollMs(last, dead, watch) : RETRY_MS;
+      if (wait != null) timer = setTimeout(tick, wait);
     };
     void tick();
     return () => {
@@ -74,6 +80,6 @@ export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = 
   }, [runId, watch]);
 
   // State from an earlier run id is never shown for the current one.
-  if (state.runId !== runId || runId == null) return { run: null, graph: EMPTY, dead: false };
-  return { run: state.run, graph: state.graph, dead: state.dead };
+  if (state.runId !== runId || runId == null) return { run: null, graph: EMPTY, dead: false, loaded: runId == null };
+  return { run: state.run, graph: state.graph, dead: state.dead, loaded: true };
 }

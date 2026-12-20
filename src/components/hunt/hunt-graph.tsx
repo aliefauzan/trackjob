@@ -11,7 +11,7 @@ import { HuntList } from "./hunt-list";
 import { HuntNode, type HuntFlowNode, type HuntNodeData } from "./hunt-node";
 import { fetchRunGraph, useHuntEvents } from "./use-hunt-events";
 import {
-  busyReason, graphEdges, layoutPositions, loginOk, nextNode, previousRun, runAction, shownStatus, totalNew, wireLabel,
+  busyReason, graphEdges, initialViewport, layoutPositions, loginOk, nextNode, previousRun, runAction, shownStatus, signedIn, totalNew, wireLabel,
   type RunJob, type ShownStatus,
 } from "./view";
 
@@ -40,6 +40,7 @@ const MINIMAP_COLOR: Record<ShownStatus, string> = {
   off: "var(--fill)",
   idle: "var(--fill)",
   not_reached: "var(--fill)",
+  loading: "var(--fill)",
 };
 
 type XY = { x: number; y: number };
@@ -64,6 +65,7 @@ function HuntCanvas({ defs, data, graph, tidyKey }: { defs: NodeDef[]; data: Rec
   const [saved, setSaved] = useState<Record<string, XY>>(readLayout);
   const [measured, setMeasured] = useState<Record<string, { width: number; height: number }>>({});
   const flow = useRef<ReactFlowInstance<HuntFlowNode> | null>(null);
+  const box = useRef<HTMLDivElement | null>(null);
   const [lastTidy, setLastTidy] = useState(tidyKey);
   // "Tidy" pressed in the header: forget dragged positions (adjusting state while rendering).
   if (tidyKey !== lastTidy) {
@@ -71,18 +73,30 @@ function HuntCanvas({ defs, data, graph, tidyKey }: { defs: NodeDef[]; data: Rec
     setSaved({});
   }
 
+  const base = useMemo(() => layoutPositions(defs), [defs]);
+  const positions: Record<string, XY> = {};
+  for (const def of defs) positions[def.id] = saved[def.id] ?? base[def.id];
+
+  /** Opens at a zoom where card text is readable; pans instead of shrinking the graph to fit. */
+  const readableView = (pos: Record<string, XY>, duration = 0) => {
+    const rect = box.current?.getBoundingClientRect();
+    if (!flow.current || !rect) return;
+    void flow.current.setViewport(initialViewport(pos, { width: rect.width, height: rect.height }), { duration });
+  };
+
   useEffect(() => {
     if (tidyKey === 0) return;
     window.localStorage.removeItem(LAYOUT_KEY);
-    const t = setTimeout(() => void flow.current?.fitView({ padding: 0.1, duration: 300 }), 50);
+    const t = setTimeout(() => {
+      const rect = box.current?.getBoundingClientRect();
+      if (flow.current && rect) void flow.current.setViewport(initialViewport(base, { width: rect.width, height: rect.height }), { duration: 300 });
+    }, 50);
     return () => clearTimeout(t);
-  }, [tidyKey]);
-
-  const base = useMemo(() => layoutPositions(defs), [defs]);
+  }, [tidyKey, base]);
   const nodes: HuntFlowNode[] = defs.map((def) => ({
     id: def.id,
     type: "hunt",
-    position: saved[def.id] ?? base[def.id],
+    position: positions[def.id],
     measured: measured[def.id],
     data: data[def.id],
     zIndex: data[def.id].expanded ? 1000 : 0,
@@ -131,7 +145,7 @@ function HuntCanvas({ defs, data, graph, tidyKey }: { defs: NodeDef[]; data: Rec
   }, []);
 
   return (
-    <div className="card h-[calc(100dvh-19rem)] min-h-[520px] overflow-hidden">
+    <div ref={box} className="card h-[calc(100dvh-15.5rem)] min-h-[640px] overflow-hidden">
       <ReactFlow<HuntFlowNode>
         nodes={nodes}
         edges={edges}
@@ -140,6 +154,7 @@ function HuntCanvas({ defs, data, graph, tidyKey }: { defs: NodeDef[]; data: Rec
         onNodeDragStop={persist}
         onInit={(inst) => {
           flow.current = inst;
+          readableView(positions);
         }}
         forceColorMode="light"
         nodesConnectable={false}
@@ -149,14 +164,20 @@ function HuntCanvas({ defs, data, graph, tidyKey }: { defs: NodeDef[]; data: Rec
         selectionKeyCode={null}
         multiSelectionKeyCode={null}
         zoomOnDoubleClick={false}
-        fitView
-        fitViewOptions={{ padding: 0.1 }}
         minZoom={0.2}
         maxZoom={1.5}
       >
         <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="oklch(80% 0 0)" />
-        <Controls showInteractive={false} />
-        <MiniMap pannable zoomable nodeColor={(n) => MINIMAP_COLOR[(n.data as HuntNodeData).status]} nodeStrokeWidth={0} />
+        {/* Top left and bottom left: the opening view puts the start node and sources there, clear of both. */}
+        <Controls position="top-left" showInteractive={false} fitViewOptions={{ padding: 0.05 }} />
+        <MiniMap
+          position="bottom-left"
+          pannable
+          zoomable
+          style={{ width: 150, height: 96 }}
+          nodeColor={(n) => MINIMAP_COLOR[(n.data as HuntNodeData).status]}
+          nodeStrokeWidth={0}
+        />
       </ReactFlow>
     </div>
   );
@@ -201,7 +222,8 @@ export function HuntGraph({ initialRuns, initialActive, nodesByKind }: { initial
   if (watching !== (signin != null && !signinDone)) setWatching(signin != null && !signinDone);
 
   // Clock for elapsed time and ETA, only while something is live.
-  const ticking = running || watching || pendingTask != null;
+  // A dead run is frozen at its last event: no clock.
+  const ticking = (running && !events.dead) || watching || pendingTask != null;
   useEffect(() => {
     if (!ticking) return;
     const id = setInterval(() => setNow(Date.now()), 1000);
@@ -347,7 +369,8 @@ export function HuntGraph({ initialRuns, initialActive, nodesByKind }: { initial
     data[def.id] = {
       def,
       view,
-      status: shownStatus(def, view, run),
+      status: shownStatus(def, view, run, events.loaded),
+      signedIn: signedIn(def.id, graph),
       isNext: next === def.id,
       expanded: expanded.has(def.id),
       run,
