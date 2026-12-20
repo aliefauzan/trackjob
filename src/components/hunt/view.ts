@@ -8,10 +8,11 @@ import type { HuntRun, NodeId, NodeStatus, NodeView, RunKind } from "@/lib/hunt/
 import { taskProgress } from "@/lib/task-progress";
 
 /**
- * What a node card shows: a node status, `loading` until the run's first events page is in, or
- * `not_reached` for a node a finished run never touched.
+ * What a node card shows: a node status, `loading` until the run's first events page is in,
+ * `not_reached` for a node a finished run never touched, or `no_signal` for a node left running
+ * by a run that ended or went dead.
  */
-export type ShownStatus = NodeStatus | "not_reached" | "loading";
+export type ShownStatus = NodeStatus | "not_reached" | "loading" | "no_signal";
 
 /** A job as the hunt graph lists it (`GET /api/hunt/runs/[id]/jobs`). */
 export interface RunJob {
@@ -45,6 +46,7 @@ export const STATUS_LABEL: Record<ShownStatus, string> = {
   stopped: "stopped",
   not_reached: "not reached",
   loading: "loading…",
+  no_signal: "no signal",
 };
 
 /** Tailwind class for the status stripe and the chip dot. */
@@ -62,15 +64,24 @@ export const STATUS_TONE: Record<ShownStatus, string> = {
   idle: "bg-fill",
   not_reached: "bg-fill",
   loading: "bg-fill animate-pulse",
+  no_signal: "bg-fill",
 };
 
 /**
- * The status a node shows. A node with events shows its own status. Otherwise: `off` when Settings
- * has it off, `loading` until the selected run's first events page is in (`loaded` false), `idle`
- * while there is no run or the run is still going, `not_reached` once the run ended.
+ * The status a node shows. A node with events shows its own status, except a node still `running`
+ * or `queued` in a run that ended or is dead (`dead`): that shows `no_signal`, unless a login window
+ * opened from this page still reports onto the run (`watching`). A node with no events: `off` when
+ * Settings has it off, `loading` until the selected run's first events page is in (`loaded`
+ * false), `idle` while there is no run or the run is still going, `not_reached` once the run ended.
  */
-export function shownStatus(def: Pick<NodeDef, "on">, view: NodeView | undefined, run: Pick<HuntRun, "status"> | null, loaded = true): ShownStatus {
-  if (view) return view.status;
+export function shownStatus(
+  def: Pick<NodeDef, "on">, view: NodeView | undefined, run: Pick<HuntRun, "status"> | null, loaded = true, dead = false, watching = false,
+): ShownStatus {
+  if (view) {
+    const open = view.status === "running" || view.status === "queued";
+    if (open && run && !watching && (run.status !== "running" || dead)) return "no_signal";
+    return view.status;
+  }
   if (!def.on) return "off";
   if (!loaded) return "loading";
   if (!run || run.status === "running") return "idle";
@@ -323,6 +334,18 @@ export function nextPollMs(run: Pick<HuntRun, "status"> | null, dead: boolean, w
   if (watch) return 1000;
   if (!run || run.status !== "running") return null;
   return dead ? 15_000 : 1000;
+}
+
+/** After 3 failed event reads in a row, poll every 5 s instead of every second. */
+const BACKOFF_AFTER = 3;
+
+/**
+ * When the events hook polls again after a read failed: never on 404 (the run is gone, or another
+ * owner's), else 1 s, then 5 s from the third failure in a row. `status` is null for a network error.
+ */
+export function retryPollMs(status: number | null, failures: number): number | null {
+  if (status === 404) return null;
+  return failures >= BACKOFF_AFTER ? 5000 : 1000;
 }
 
 /** How long a run has gone: to its finish, to its last event when dead, else to now. */

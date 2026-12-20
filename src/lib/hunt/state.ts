@@ -10,6 +10,8 @@ const DEAD_AFTER_MS = 10 * 60 * 1000;
 
 /** Statuses that end a node's work for this run. */
 const TERMINAL: NodeStatus[] = ["done", "warn", "failed", "skipped", "stopped"];
+/** Statuses that also end the node's work but keep its last line (what to do next). */
+const HALTED: NodeStatus[] = ["rate_limited", "login_needed"];
 
 const COUNT_KEYS: (keyof NodeCounts)[] = ["seen", "inserted", "known", "duplicates", "filtered", "errors"];
 
@@ -40,6 +42,8 @@ function setStatus(node: NodeView, status: NodeStatus, at: string) {
   } else if (TERMINAL.includes(status)) {
     node.endedAt = at;
     node.now = null;
+  } else if (HALTED.includes(status)) {
+    node.endedAt = at;
   }
 }
 

@@ -3,9 +3,8 @@
 import { useEffect, useState } from "react";
 import { foldEvents, type GraphState } from "@/lib/hunt/state";
 import type { HuntEvent, HuntRun } from "@/lib/hunt/types";
-import { nextPollMs } from "./view";
+import { nextPollMs, retryPollMs } from "./view";
 
-const RETRY_MS = 1000;
 const PAGE = 1000;
 const EMPTY: GraphState = { lastId: 0, nodes: {} };
 
@@ -15,27 +14,39 @@ interface EventsPage {
   dead: boolean;
 }
 
-/** Reads every event of a run after `after`, a page of 1000 at a time, and folds them onto `graph`. */
-export async function fetchRunGraph(runId: number, graph: GraphState = EMPTY, signal?: AbortSignal): Promise<{ run: HuntRun; graph: GraphState; dead: boolean } | null> {
+/** A non-OK answer from the events route. */
+export class EventsReadError extends Error {
+  constructor(public status: number) {
+    super(`Reading hunt events failed (HTTP ${status})`);
+    this.name = "EventsReadError";
+  }
+}
+
+/**
+ * Reads every event of a run after `after`, a page of 1000 at a time, and folds them onto `graph`.
+ * Throws `EventsReadError` on a non-OK answer.
+ */
+export async function fetchRunGraph(runId: number, graph: GraphState = EMPTY, signal?: AbortSignal): Promise<{ run: HuntRun; graph: GraphState; dead: boolean }> {
   let run: HuntRun | null = null;
   let dead = false;
   for (;;) {
     const res = await fetch(`/api/hunt/runs/${runId}/events?after=${graph.lastId}`, { cache: "no-store", signal });
-    if (!res.ok) return null;
+    if (!res.ok) throw new EventsReadError(res.status);
     const page = (await res.json()) as EventsPage;
     run = page.run;
     dead = page.dead;
     graph = foldEvents(page.events, graph);
     if (page.events.length < PAGE) break;
   }
-  return { run, graph, dead };
+  return { run: run!, graph, dead };
 }
 
 /**
  * Live state of one hunt run. Polls every second while the run is `running` (paging with `after`
  * until fewer than 1000 events come back) and stops when it ends. A finished run is read once.
  * A dead run (no event for 10 minutes) is polled every 15 s instead. `watch` keeps polling a
- * finished run (a login window opened from it reports onto it). `loaded` is false until the first
+ * finished run (a login window opened from it reports onto it). A failed read is retried (every
+ * second, then every 5 s) except a 404: the run is gone. `loaded` is false until the first
  * events page of `runId` is in.
  */
 export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = {}): { run: HuntRun | null; graph: GraphState; dead: boolean; loaded: boolean } {
@@ -49,27 +60,27 @@ export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = 
     let graph = EMPTY;
     let last: HuntRun | null = null;
     let dead = false;
+    let failures = 0;
 
     const tick = async () => {
       timer = null;
+      let wait: number | null;
       try {
         const out = await fetchRunGraph(runId, graph, ctrl.signal);
         if (ctrl.signal.aborted) return;
-        if (out) {
-          graph = out.graph;
-          last = out.run;
-          dead = out.dead;
-          setState({ runId, run: out.run, graph: out.graph, dead: out.dead });
-        } else if (!last) {
-          // The run is gone (deleted, or another owner's): show nothing and stop.
-          setState({ runId, run: null, graph: EMPTY, dead: false });
-          return;
-        }
-      } catch {
+        failures = 0;
+        graph = out.graph;
+        last = out.run;
+        dead = out.dead;
+        setState({ runId, run: out.run, graph: out.graph, dead: out.dead });
+        wait = nextPollMs(last, dead, watch);
+      } catch (e) {
         if (ctrl.signal.aborted) return;
-        // A network blip: try again on the next tick.
+        // 404: the run is gone (deleted, or another owner's). Anything else (500, a tunnel 502/524,
+        // a network blip): try again.
+        wait = retryPollMs(e instanceof EventsReadError ? e.status : null, ++failures);
+        if (wait == null && !last) setState({ runId, run: null, graph: EMPTY, dead: false });
       }
-      const wait = last ? nextPollMs(last, dead, watch) : RETRY_MS;
       if (wait != null) timer = setTimeout(tick, wait);
     };
     void tick();

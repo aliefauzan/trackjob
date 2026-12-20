@@ -65,6 +65,23 @@ describe("foldEvents", () => {
     expect(nodes.kalibrr?.status).toBe("rate_limited");
   });
 
+  it("rate_limited and login_needed end the node (endedAt), keeping its last line", () => {
+    const events = [
+      ev("linkedin_guest", "state", { status: "running" }, "2026-12-21T10:00:00.000Z"),
+      ev("linkedin_guest", "state", { status: "rate_limited", note: "HTTP 429 at Go" }, "2026-12-21T10:02:00.000Z"),
+      ev("threads", "state", { status: "running" }, "2026-12-21T10:00:00.000Z"),
+      ev("threads", "progress", { text: "Sign in with pnpm signin threads" }),
+      ev("threads", "login_needed", {}, "2026-12-21T10:03:00.000Z"),
+      ev("linkedin_login", "state", { status: "login_needed" }, "2026-12-21T10:04:00.000Z"),
+      ev("linkedin_login", "state", { status: "running" }, "2026-12-21T10:05:00.000Z"),
+    ];
+    const { nodes } = foldEvents(events);
+    expect(nodes.linkedin_guest).toMatchObject({ status: "rate_limited", endedAt: "2026-12-21T10:02:00.000Z", now: "HTTP 429 at Go" });
+    expect(nodes.threads).toMatchObject({ status: "login_needed", endedAt: "2026-12-21T10:03:00.000Z", now: "Sign in with pnpm signin threads" });
+    // Signing in later restarts the node.
+    expect(nodes.linkedin_login).toMatchObject({ status: "running", endedAt: null });
+  });
+
   it("state extra merges into the node's extra", () => {
     const events = [
       ev("linkedin_login", "state", { status: "running", extra: { searchesUsed: 0, maxSearches: 12 } }),

@@ -4,8 +4,9 @@ import { graphNodes, type NodeDef } from "@/lib/hunt/catalog";
 import { emptyNode, foldEvents } from "@/lib/hunt/state";
 import type { HuntEvent, HuntRun, NodeId, NodeView } from "@/lib/hunt/types";
 import {
-  busyReason, graphEdges, initialViewport, insertedDelta, layoutPositions, loginOk, mainMetric, nextNode, nextPollMs, NODE_H, NODE_W,
-  previousRun, rateProgress, READABLE_ZOOM, runAction, runElapsedMs, scoreHistogram, shownStatus, signedIn, subTable, topReasons,
+  busyReason, graphEdges, initialViewport, insertedDelta, layoutPositions, loginOk, mainMetric, nextNode, nextPollMs, NODE_H, NODE_W, retryPollMs,
+  previousRun, rateProgress, READABLE_ZOOM, runAction, runElapsedMs, scoreHistogram, shownStatus, signedIn, STATUS_LABEL, STATUS_TONE,
+  subTable, topReasons,
   totalNew, wireLabel,
 } from "./view";
 
@@ -28,6 +29,19 @@ describe("shownStatus", () => {
     expect(shownStatus(def("kalibrr"), undefined, run({ status: "running" }))).toBe("idle");
     expect(shownStatus(def("kalibrr"), undefined, run({ status: "stopped" }))).toBe("not_reached");
     expect(shownStatus(def("kalibrr"), undefined, run({ status: "done" }))).toBe("not_reached");
+  });
+  it("a node left running or queued by a run that ended or went dead shows no signal", () => {
+    for (const status of ["running", "queued"] as const) {
+      expect(shownStatus(def("kalibrr"), view({ status }), run({ status: "done" }))).toBe("no_signal");
+      expect(shownStatus(def("kalibrr"), view({ status }), run({ status: "stopped" }))).toBe("no_signal");
+      expect(shownStatus(def("kalibrr"), view({ status }), run({ status: "running" }), true, true)).toBe("no_signal");
+      expect(shownStatus(def("kalibrr"), view({ status }), run({ status: "running" }))).toBe(status);
+    }
+    expect(shownStatus(def("kalibrr"), view({ status: "done" }), run({ status: "running" }), true, true)).toBe("done");
+    // A login window opened from this page still reports onto a finished run.
+    expect(shownStatus(def("linkedin_login"), view({ status: "running" }), run({ status: "done" }), true, false, true)).toBe("running");
+    expect(STATUS_TONE.no_signal).not.toContain("animate-pulse");
+    expect(STATUS_LABEL.no_signal).toBe("no signal");
   });
   it("loading until the first events page is in, never not reached before that", () => {
     expect(shownStatus(def("kalibrr"), undefined, run({ status: "done" }), false)).toBe("loading");
@@ -213,6 +227,15 @@ describe("dead runs", () => {
     expect(nextPollMs(run({ status: "done" }), false, false)).toBeNull();
     expect(nextPollMs(run({ status: "done" }), false, true)).toBe(1000);
     expect(nextPollMs(null, false, false)).toBeNull();
+  });
+  it("a failed read is retried (1 s, then 5 s after 3 failures in a row) and stops only on 404", () => {
+    expect(retryPollMs(404, 1)).toBeNull();
+    for (const status of [500, 502, 524, 401, null]) {
+      expect(retryPollMs(status, 1)).toBe(1000);
+      expect(retryPollMs(status, 2)).toBe(1000);
+      expect(retryPollMs(status, 3)).toBe(5000);
+      expect(retryPollMs(status, 10)).toBe(5000);
+    }
   });
   it("elapsed stops at the last event of a dead run", () => {
     const r = run({ status: "running", started_at: "2026-12-21T07:00:00.000Z", last_event_at: "2026-12-21T07:05:00.000Z", finished_at: null });

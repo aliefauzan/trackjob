@@ -12,7 +12,8 @@ export interface HuntRunOptions {
   top: number;
 }
 
-export const DEFAULT_RUN_OPTIONS: HuntRunOptions = { within: "day", score: true, refilter: true, top: 15 };
+/** Same defaults as `pnpm hunt`: a button hunt and a terminal hunt are the same thing. */
+export const DEFAULT_RUN_OPTIONS: HuntRunOptions = { within: "week", score: true, refilter: true, top: 15 };
 
 const WITHIN: { value: HuntRunOptions["within"]; label: string }[] = [
   { value: "6h", label: "6 hours" },

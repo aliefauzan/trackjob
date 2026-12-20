@@ -41,6 +41,7 @@ const MINIMAP_COLOR: Record<ShownStatus, string> = {
   idle: "var(--fill)",
   not_reached: "var(--fill)",
   loading: "var(--fill)",
+  no_signal: "var(--fill)",
 };
 
 type XY = { x: number; y: number };
@@ -296,9 +297,7 @@ export function HuntGraph({ initialRuns, initialActive, nodesByKind }: { initial
     if (prevId == null || havePrev) return;
     const ctrl = new AbortController();
     fetchRunGraph(prevId, undefined, ctrl.signal)
-      .then((out) => {
-        if (out) setPrevGraphs((g) => ({ ...g, [prevId]: out.graph }));
-      })
+      .then((out) => setPrevGraphs((g) => ({ ...g, [prevId]: out.graph })))
       .catch(() => {});
     return () => ctrl.abort();
   }, [prevId, havePrev]);
@@ -369,7 +368,7 @@ export function HuntGraph({ initialRuns, initialActive, nodesByKind }: { initial
     data[def.id] = {
       def,
       view,
-      status: shownStatus(def, view, run, events.loaded),
+      status: shownStatus(def, view, run, events.loaded, events.dead, watching),
       signedIn: signedIn(def.id, graph),
       isNext: next === def.id,
       expanded: expanded.has(def.id),
