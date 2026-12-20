@@ -95,6 +95,50 @@ Switch the LinkedIn login off with `pnpm tj sources session-linkedin=off`.
 `<site>` is `threads` or `linkedin`.
 If you are already signed in, `pnpm signin <site>` prints `LOGIN_OK <site>: already signed in to <label>.` and opens no window.
 
+## Hunt runs
+
+`pnpm hunt` and `pnpm scrape` show live on the Hunt page (`/hunt`), the same as the Run button and the scheduled hunt.
+A plain `pnpm scrape` starts its own run. Inside `pnpm hunt`, the child scripts report into the hunt's run.
+
+One hunt runs at a time, whoever starts it (button, schedule or terminal).
+If another hunt is running, the command prints this line, starts nothing and exits with code 1:
+
+```
+Another hunt is running (run #<id>, started <hh:mm> from the <origin>). Not starting.
+```
+
+`<origin>` is `button`, `schedule` or `terminal`.
+A run with no event for 10 minutes counts as dead and no longer holds the lock.
+
+Stop on the Hunt page also stops a terminal run. The run ends at its next checkpoint, so no job is half saved. The terminal prints:
+
+```
+STOPPED <runId> by user from the Hunt page
+```
+
+Ctrl+C in `pnpm hunt` asks for the same stop. Press it again to quit at once.
+
+| Variable | Effect |
+|---|---|
+| `HUNT_RUN_ID` | Set by `pnpm hunt` for its child scripts (`scrape`, `refilter`, the enrich scripts). They report into that run and do not take the lock. Set it by hand only to attach a script to a run that exists |
+
+### `Done:` line of `pnpm scrape`
+
+`pnpm scrape` ends with `Done: {…}` and the totals of the run:
+
+| Key | Counts |
+|---|---|
+| `seen` | Jobs that passed the keyword, posted-window and age pre-filters |
+| `inserted` | New jobs saved |
+| `filtered` | New jobs saved as filtered out, with the reason in `reasons` |
+| `duplicates` | Jobs whose company and title are already in TrackJob |
+| `errors` | Failed pages or sources |
+| `known` | Jobs already in TrackJob by source and external id |
+| `dropped` | Jobs removed before `seen` by the keyword, posted-window or age pre-filters |
+| `reasons` | Why jobs were filtered or dropped: reason text and count |
+
+A `stopped` run prints the `STOPPED` line and no `Done:` line.
+
 ## `pnpm tj`
 
 Usage: `pnpm tj <command> …`. Add `-s` (`pnpm -s tj …`) to hide the pnpm header.

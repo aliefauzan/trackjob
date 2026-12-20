@@ -54,6 +54,8 @@ TrackJob is the tool I wanted instead: it does the boring 90% (collecting, filte
 | **Browser extension** | Fills application forms on any ATS (Greenhouse, Lever, Workday, Ashby, company sites) from your profile, Answer Bank and master CV, attaches the tailored PDFs, saves what you type into fields it couldn't fill, never submits. See [`extension/`](extension/README.md) |
 | **Settings** | Search queries with per-query performance stats, filters, score thresholds, cron schedule, AI provider per task, Telegram notifications |
 
+**Hunt graph.** The `/hunt` page draws every job hunt as a live node graph: one node per source, then re-check, rate and shortlist, each with its status and counts. It shows hunts from the Run button, the schedule and the terminal (`pnpm hunt`, `pnpm scrape`). Only one hunt runs at a time, and Stop ends a run at its next checkpoint, also a terminal one. Commands and output lines are in [`docs/CLI.md`](docs/CLI.md#hunt-runs).
+
 ## Design principles
 
 These are product decisions, and each one is enforced in code, not just in the docs.
