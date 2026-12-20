@@ -94,6 +94,14 @@ describe("withRun", () => {
     expect(m.finishRun).toHaveBeenCalledWith(9, "failed", { error: "boom" });
   });
 
+  it("on failure sets the steps that never ran to skipped", async () => {
+    await expect(withRun({ kind: "pipeline", origin: "schedule", steps: ["expire", "rate"] }, async (r) => {
+      r.node("expire").state("done");
+      throw new Error("boom");
+    })).rejects.toThrow("boom");
+    expect(written().filter((e) => e.kind === "state").map((e) => [e.node, e.data.status])).toEqual([["expire", "done"], ["rate", "skipped"]]);
+  });
+
   it("attached to a parent run it neither acquires nor finishes", async () => {
     const out = await withRun({ kind: "scrape", origin: "terminal", attachTo: 33 }, async (r) => {
       r.node("kalibrr").state("done");

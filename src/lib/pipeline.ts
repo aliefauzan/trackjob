@@ -458,6 +458,7 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
   let failed = 0;
   let lastError = "";
   let stop: unknown = null;
+  const shortlisted: number[] = [];
   const queue = [...jobs];
   progress(`Scored 0/${jobs.length}`);
   node.count("seen", jobs.length);
@@ -486,6 +487,7 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
         const fresh = await repo.getJob(job.id);
         if (fresh?.stage === "new" && match.score >= shortlistMinScore) {
           await repo.setStage(job.id, "shortlisted", `Match score ${match.score}`);
+          shortlisted.push(job.id);
           node.sub("scores", "shortlisted");
         }
       } catch (e) {
@@ -507,7 +509,8 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
   }
   const result = { scored: done - failed, failed };
   node.state(failed ? "warn" : "done", failed ? `${failed} scoring calls failed` : undefined, result);
-  return result;
+  /** `shortlisted`: ids this call moved to Best matches. */
+  return { ...result, shortlisted };
 }
 
 // ---------------------------------------------------------------------------
@@ -684,13 +687,19 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
   const scraped = await scrape(progress, {}, reporter);
   reporter.node("refilter").state("skipped", "not part of the scheduled pipeline");
   reporter.node("enrich").state("skipped", "not part of the scheduled pipeline");
-  let scored = { scored: 0, failed: 0 };
+  let scored: { scored: number; failed: number; shortlisted?: number[] } = { scored: 0, failed: 0 };
   const tailored: number[] = [];
   let tailorFailed = 0;
   const tn = reporter.node("tailor_notify");
+  const sl = reporter.node("shortlist");
   if (auto.autoScore && (profile.cv || tailoring.portfolioDir.trim())) {
     await reporter.checkStop();
     scored = await scoreJobs(progress, undefined, reporter);
+    // Shortlist: the jobs this run's rating moved to Best matches.
+    sl.state("running");
+    for (const id of scored.shortlisted ?? []) sl.job(id);
+    sl.state("done", undefined, { shortlisted: scored.shortlisted?.length ?? 0 });
+    await reporter.checkStop();
     tn.state("running");
     const shortlisted = await repo.listJobs({ stages: ["shortlisted"], minScore: auto.autoTailorMinScore, sort: "score", limit: 50 });
     const withDocuments = await Promise.all(shortlisted.map(async (job) => ({ job, cv: await repo.latestDocument(job.id, "cv") })));
@@ -710,6 +719,7 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
     }
   } else {
     reporter.node("rate").state("skipped", "auto-rating is off or there is no CV");
+    sl.state("skipped", "auto-rating is off or there is no CV");
     tn.state("running");
   }
   await notifyQueue(tailored, progress);

@@ -62,6 +62,8 @@ export interface RunSpec {
   taskId?: number;
   /** Report into this existing run (`HUNT_RUN_ID`): no lock taken, the run is not finished here. */
   attachTo?: number | null;
+  /** The run's steps: on a stop or failure, any step with no state yet is set to `skipped`. */
+  steps?: NodeId[];
 }
 
 export interface RunOutcome<T> {
@@ -89,6 +91,7 @@ export async function withRun<T>(spec: RunSpec, fn: (reporter: TrackedReporter) 
   } catch (e) {
     const stopped = e instanceof StopRequested;
     reporter.closeOpen(stopped ? "stopped" : "failed", stopped ? "stopped by user" : errorText(e).slice(0, 200));
+    for (const step of spec.steps ?? []) if (!reporter.statuses.has(step)) reporter.node(step).state("skipped", stopped ? "run stopped" : "run failed");
     await reporter.flush();
     if (!attached) await finishRun(runId, stopped ? "stopped" : "failed", stopped ? {} : { error: errorText(e) });
     if (!stopped) throw e;

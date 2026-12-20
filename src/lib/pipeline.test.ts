@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { NodeReporter, Reporter } from "./hunt/reporter";
+import type { NodeId, NodeStatus } from "./hunt/types";
+
+const m = vi.hoisted(() => ({
+  autoScore: true,
+  listJobs: vi.fn(async (): Promise<unknown[]> => []),
+  getJob: vi.fn(),
+  saveMatch: vi.fn(async () => {}),
+  setStage: vi.fn(async () => {}),
+  addEvent: vi.fn(async () => {}),
+  latestDocument: vi.fn(async () => ({ id: 1 })),
+  scoreJob: vi.fn(),
+}));
+
+vi.mock("./settings", async () => {
+  const { configSchemas } = await vi.importActual<typeof import("./config")>("./config");
+  return {
+    getConfig: async (key: keyof typeof configSchemas) => {
+      const cfg = configSchemas[key].parse({}) as Record<string, unknown>;
+      if (key === "search") return { ...cfg, queries: [{ keywords: "Go", location: "Indonesia", enabled: true, remoteOnly: false }], maxPagesPerQuery: 1, remoteBoards: { ...(cfg.remoteBoards as object), enabled: false } };
+      if (key === "automation") return { ...cfg, autoScore: m.autoScore, shortlistMinScore: 70, requestDelayMs: 0 };
+      return cfg;
+    },
+    getProfile: async () => ({ cv: { name: "x" } }),
+    setProfile: vi.fn(),
+    safeJson: vi.fn(),
+  };
+});
+vi.mock("./filters", async () => ({ ...(await vi.importActual<object>("./filters")), expireStaleJobs: async () => 0 }));
+vi.mock("./repo", () => ({
+  listJobs: m.listJobs, getJob: m.getJob, saveMatch: m.saveMatch, setStage: m.setStage, addEvent: m.addEvent, latestDocument: m.latestDocument,
+  jobExists: vi.fn(), findDuplicate: vi.fn(), insertJob: vi.fn(),
+}));
+vi.mock("./scraper/linkedin", () => ({ searchPage: async () => [], fetchDetail: vi.fn(), politeDelay: async () => {}, RateLimitedError: class extends Error {} }));
+vi.mock("./scraper/sources", () => ({ fetchExtraSources: async () => {} }));
+vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, portfolioEvidence: vi.fn() }));
+vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv" }));
+vi.mock("./notify", () => ({ notifyQueue: async () => {} }));
+
+import { runPipeline } from "./pipeline";
+
+function fakeReporter() {
+  const states: { node: NodeId; status: NodeStatus }[] = [];
+  const jobs: { node: NodeId; id: number }[] = [];
+  const reporter: Reporter = {
+    runId: 3,
+    node(id): NodeReporter {
+      return { state: (status) => states.push({ node: id, status }), progress() {}, count() {}, sub() {}, job: (jobId) => jobs.push({ node: id, id: jobId }), error() {} };
+    },
+    checkStop: async () => {},
+    flush: async () => {},
+  };
+  const last = (node: NodeId) => states.filter((s) => s.node === node).at(-1)?.status;
+  return { reporter, states, jobs, last };
+}
+
+const job = (id: number) => ({ id, stage: "new", title: "Backend", company: "Acme", scored_at: null });
+
+beforeEach(() => {
+  m.autoScore = true;
+  m.listJobs.mockImplementation(async () => [job(1), job(2)]);
+  m.getJob.mockImplementation(async (id: number) => job(id));
+  m.scoreJob.mockImplementation(async (j: { id: number }) => ({ score: j.id === 1 ? 90 : 40 }));
+  m.latestDocument.mockResolvedValue({ id: 1 });
+});
+
+describe("runPipeline reporting", () => {
+  it("reports shortlist: running, a job per shortlisted id, done", async () => {
+    const f = fakeReporter();
+    await runPipeline(() => {}, f.reporter);
+    const shortlist = f.states.filter((s) => s.node === "shortlist").map((s) => s.status);
+    expect(shortlist).toEqual(["running", "done"]);
+    expect(f.jobs.filter((j) => j.node === "shortlist").map((j) => j.id)).toEqual([1]);
+    expect(f.last("rate")).toBe("done");
+    expect(f.last("expire")).toBe("done");
+    expect(f.last("refilter")).toBe("skipped");
+    expect(f.last("enrich")).toBe("skipped");
+    expect(f.last("tailor_notify")).toBe("done");
+  });
+
+  it("marks shortlist skipped when rating is off", async () => {
+    m.autoScore = false;
+    const f = fakeReporter();
+    await runPipeline(() => {}, f.reporter);
+    expect(f.last("rate")).toBe("skipped");
+    expect(f.last("shortlist")).toBe("skipped");
+  });
+});

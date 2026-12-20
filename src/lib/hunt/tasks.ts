@@ -107,9 +107,12 @@ export async function scrapeTask(taskId: number, progress: Progress) {
   return out.result ?? { stopped: true, runId: out.runId };
 }
 
+/** The scheduled pipeline's steps after the sources, as drawn on the graph. */
+export const PIPELINE_STEPS: NodeId[] = ["expire", "refilter", "enrich", "rate", "shortlist", "tailor_notify"];
+
 /** `pipeline`: origin `schedule` when the cron enqueued it (`{ scheduled: true }`), else `button`. */
 export async function pipelineTask(taskId: number, payload: { scheduled?: boolean }, progress: Progress) {
-  const spec: RunSpec = { kind: "pipeline", origin: payload.scheduled ? "schedule" : "button", params: payload, taskId };
+  const spec: RunSpec = { kind: "pipeline", origin: payload.scheduled ? "schedule" : "button", params: payload, taskId, steps: PIPELINE_STEPS };
   const out = await locked(() => withRun(spec, (r) => runPipeline(progress, r), progress));
   return out.result ?? { stopped: true, runId: out.runId };
 }
