@@ -87,8 +87,10 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
     const linkedin = checkLinkedin ? rows.filter((r) => r.source === "linkedin" && !skip.has(r.id)) : [];
     progress(`Checking ${linkedin.length} LinkedIn postings…`);
     node.progress(`Checking ${linkedin.length} LinkedIn postings`);
-    for (const r of linkedin) {
+    for (const [i, r] of linkedin.entries()) {
       await reporter.checkStop();
+      // One graph event per posting, so a long check does not look dead.
+      node.progress(`Checking LinkedIn postings ${i + 1}/${linkedin.length}`);
       try {
         const d = await fetchDetail(r.external_id);
         if (!d) mark(r.id, "posting removed");
@@ -114,8 +116,9 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
       try {
         // A desktop Chrome user agent: Glints' firewall answers 403 to the headless default.
         const page = await browser.newPage({ userAgent: UA, locale: "en-US" });
-        for (const r of others) {
+        for (const [i, r] of others.entries()) {
           await reporter.checkStop();
+          node.progress(`Checking Glints/JobStreet/Kalibrr postings ${i + 1}/${others.length}`);
           try {
             const res = await page.goto(r.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
             await page.waitForTimeout(2_500);

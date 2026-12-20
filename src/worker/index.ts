@@ -11,6 +11,7 @@ import type { TaskRow, TaskType } from "../lib/types";
 import type { MessageKind } from "../lib/llm/prompts";
 import { asStep } from "../lib/outreach";
 import * as huntTasks from "../lib/hunt/tasks";
+import { closeWorkerRuns } from "../lib/hunt/store";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -146,6 +147,9 @@ async function syncSchedules() {
 for (let attempt = 1; ; attempt++) {
   try {
     await repo.requeueStaleTasks();
+    // The runs of those tasks would block their own restart for 10 minutes: close them now.
+    const closed = await closeWorkerRuns();
+    if (closed) log(`Closed ${closed} hunt run(s) left running by the previous worker`);
     await syncSchedules();
     break;
   } catch (error) {

@@ -116,7 +116,13 @@ Stop on the Hunt page also stops a terminal run. The run ends at its next checkp
 STOPPED <runId> by user from the Hunt page
 ```
 
-Ctrl+C in `pnpm hunt` asks for the same stop. Press it again to quit at once.
+A run with no event for 10 minutes can be taken over by a new hunt. If the old run is still going, it stops at its next checkpoint and prints:
+
+```
+STOPPED <runId>: another run took over (no signal for 10 minutes)
+```
+
+Ctrl+C in `pnpm hunt` asks for the same stop. Press it again, or send SIGTERM, to quit at once: the run is closed as `stopped` first (2 seconds at most).
 
 | Variable | Effect |
 |---|---|
@@ -137,7 +143,7 @@ Ctrl+C in `pnpm hunt` asks for the same stop. Press it again to quit at once.
 | `dropped` | Jobs removed before `seen` by the keyword, posted-window or age pre-filters |
 | `reasons` | Why jobs were filtered or dropped: reason text and count |
 
-A `stopped` run prints the `STOPPED` line and no `Done:` line.
+A `stopped` run prints the `STOPPED` line, then the `Done:` line with what was saved before the stop.
 
 ## `pnpm tj`
 

@@ -37,7 +37,13 @@ export interface ScrapeOverrides {
   search?: Partial<SearchConfig>;
 }
 
-export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}, reporter: Reporter = noopReporter): Promise<ScrapeStats> {
+export const emptyScrapeStats = (): ScrapeStats => ({ seen: 0, inserted: 0, filtered: 0, duplicates: 0, errors: 0, known: 0, dropped: 0, reasons: {} });
+
+/**
+ * Scrapes every enabled source. `stats` is filled as it goes and returned; pass your own to read
+ * what was saved when a stop (`StopRequested`) ends the scrape early.
+ */
+export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}, reporter: Reporter = noopReporter, stats: ScrapeStats = emptyScrapeStats()): Promise<ScrapeStats> {
   const [saved, automation] = await Promise.all([getConfig("search"), getConfig("automation")]);
   const cfg: SearchConfig = { ...saved, ...overrides.search };
   if (overrides.linkedinOnly) {
@@ -45,7 +51,6 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
     cfg.extraSources = { ...cfg.extraSources, kalibrr: false, jobstreet: false, glintsBrowser: false, firecrawl: { ...cfg.extraSources.firecrawl, glints: false, threads: false, webQueries: [] }, agentReach: { ...cfg.extraSources.agentReach, enabled: false }, gigs: false };
   }
   const { requestDelayMs } = automation;
-  const stats: ScrapeStats = { seen: 0, inserted: 0, filtered: 0, duplicates: 0, errors: 0, known: 0, dropped: 0, reasons: {} };
   const queries = overrides.skipLinkedin ? [] : cfg.queries.filter((q) => q.enabled);
   const xs = cfg.extraSources;
   const anyExtra = xs.kalibrr || xs.jobstreet || xs.glintsBrowser || xs.firecrawl.glints || xs.firecrawl.threads || xs.firecrawl.webQueries.length > 0 || xs.agentReach.enabled || xs.gigs || (xs.ats.enabled && xs.ats.companies.length > 0) || Object.values(xs.boards).some(Boolean);
@@ -708,7 +713,11 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
       await reporter.checkStop();
       tn.progress(`Tailoring ${j.company} · ${j.title}`);
       try {
-        await tailor(j.id, (m) => progress(`[${j.company}] ${m}`));
+        // Each tailoring step also goes to the graph, so a long tailoring run does not look dead.
+        await tailor(j.id, (m) => {
+          progress(`[${j.company}] ${m}`);
+          tn.progress(`${j.company}: ${m}`);
+        });
         tailored.push(j.id);
         tn.job(j.id);
       } catch (e) {

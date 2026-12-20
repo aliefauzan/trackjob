@@ -8,6 +8,8 @@ export type RunOrigin = "button" | "schedule" | "terminal";
 export type RunStatus = "running" | "done" | "failed" | "stopped";
 export type NodeStatus =
   | "off" | "idle" | "queued" | "running" | "done" | "warn" | "failed" | "rate_limited" | "login_needed" | "skipped" | "stopped";
+/** Why a run stops at a checkpoint: the user pressed Stop, or a newer run closed it as dead. */
+export type StopReason = "user" | "taken_over";
 export type EventKind = "state" | "progress" | "count" | "job" | "error" | "login_needed" | "rate_limited" | "sub";
 
 export interface HuntEvent {

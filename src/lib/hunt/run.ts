@@ -12,11 +12,11 @@ import { enrichAds, enrichLinkedin } from "../enrich";
 import { scoreJobs, scrape, type ScrapeStats } from "../pipeline";
 import { refilterJobs } from "../refilter";
 import { formatDuration, taskProgress } from "../task-progress";
-import { stoppedLine, trackStates, type TrackedReporter } from "./lifecycle";
+import { stoppedLine, stoppedNote, trackStates, type TrackedReporter } from "./lifecycle";
 import { StopRequested, type Reporter } from "./reporter";
 import { resolveScrapeOverrides } from "./scrape-args";
 import { finishRun } from "./store";
-import type { NodeId, RunOrigin, RunStatus } from "./types";
+import type { NodeId, RunOrigin, RunStatus, StopReason } from "./types";
 
 type Progress = (msg: string) => void;
 
@@ -125,6 +125,22 @@ export async function runEnrich(progress: Progress, reporter: Reporter): Promise
   node.state(thrown === 2 ? "failed" : warn || thrown ? "warn" : "done", notes.join("; ") || undefined);
 }
 
+/** Reports `e` on every node still running and closes them as `failed`. */
+function failOpen(t: TrackedReporter, e: unknown) {
+  const msg = errorText(e).slice(0, 200);
+  for (const [id, s] of t.statuses) if (s === "running" || s === "queued") t.node(id).error(msg);
+  t.closeOpen("failed", msg);
+}
+
+/** A step that threw: its node (and any node it left running) ends `failed` with the error. */
+function stepFailed(t: TrackedReporter, id: NodeId, e: unknown) {
+  const msg = errorText(e).slice(0, 200);
+  const open = t.statuses.get(id) === "running" || t.statuses.get(id) === "queued";
+  if (!open) t.node(id).error(msg);
+  failOpen(t, e);
+  if (t.statuses.get(id) !== "failed") t.node(id).state("failed", msg);
+}
+
 /** Scrape step: on an error (often a LinkedIn guest 429) the other sources run without LinkedIn, as before. */
 async function scrapeStep(opts: HuntOptions, progress: Progress, t: TrackedReporter): Promise<ScrapeStats | null> {
   const args = huntScrapeArgs(opts);
@@ -137,7 +153,7 @@ async function scrapeStep(opts: HuntOptions, progress: Progress, t: TrackedRepor
     if (e instanceof StopRequested) throw e;
     progress(errorText(e));
     // The node that was scraping when it broke.
-    t.closeOpen("failed", errorText(e).slice(0, 200));
+    failOpen(t, e);
   };
   try {
     return await once(args);
@@ -205,7 +221,7 @@ async function rateStep(opts: HuntOptions, progress: Progress, t: TrackedReporte
   } catch (e) {
     if (e instanceof StopRequested) throw e;
     progress(`Rating failed: ${errorText(e)}`);
-    t.closeOpen("failed", errorText(e).slice(0, 200));
+    stepFailed(t, "rate", e);
     return null;
   }
 }
@@ -248,11 +264,12 @@ export async function runHunt(opts: HuntOptions, progress: Progress, reporter: R
   let rated: { scored: number; failed: number } | null = null;
   let summary: Awaited<ReturnType<typeof whatsNew>> | null = null;
 
-  const finish = async (status: Exclude<RunStatus, "running">, extra: Record<string, unknown> = {}) => {
-    t.closeOpen(status === "stopped" ? "stopped" : "failed", status === "stopped" ? "stopped by user" : undefined);
+  const finish = async (status: Exclude<RunStatus, "running">, extra: Record<string, unknown> = {}, reason?: StopReason) => {
+    t.closeOpen(status === "stopped" ? "stopped" : "failed", status === "stopped" ? stoppedNote(reason) : undefined);
     for (const s of STEPS) if (!t.statuses.has(s)) t.node(s).state("skipped", status === "stopped" ? "hunt stopped" : status === "failed" ? "hunt failed" : undefined);
     await t.flush();
-    if (t.runId != null) {
+    // A run taken over by a newer one was already closed `failed`: leave it so.
+    if (t.runId != null && reason !== "taken_over") {
       await finishRun(t.runId, status, { scrape: scraped, rated, perSource: summary?.perSource ?? {}, total: summary?.total ?? 0, best: summary?.best.map((b) => b.id) ?? [], ...extra });
     }
   };
@@ -290,42 +307,61 @@ export async function runHunt(opts: HuntOptions, progress: Progress, reporter: R
       } catch (e) {
         if (e instanceof StopRequested) throw e;
         progress(errorText(e));
-        t.node("refilter").error(errorText(e).slice(0, 200));
-        t.closeOpen("failed", errorText(e).slice(0, 200));
+        stepFailed(t, "refilter", e);
         progress("Refilter ended with an error; continuing.");
       }
     }
     await t.checkStop();
     // Ads whose full text could not be fetched during the scrape (LinkedIn 429, a JobStreet/Glints page timeout).
     progress(`[${clock()}] Filling in missing job descriptions…`);
-    await runEnrich(progress, t);
+    try {
+      await runEnrich(progress, t);
+    } catch (e) {
+      if (e instanceof StopRequested) throw e;
+      progress(errorText(e));
+      stepFailed(t, "enrich", e);
+      progress("Filling in descriptions ended with an error; continuing.");
+    }
     await t.checkStop();
 
     // 4. Rate
-    rated = await rateStep(opts, progress, t, owner, since, step);
+    try {
+      rated = await rateStep(opts, progress, t, owner, since, step);
+    } catch (e) {
+      if (e instanceof StopRequested) throw e;
+      progress(`Rating failed: ${errorText(e)}`);
+      stepFailed(t, "rate", e);
+    }
     await t.checkStop();
 
     // 5. What's new
     step(5, "What's new");
     const shortlist = t.node("shortlist");
     shortlist.state("running");
-    summary = await whatsNew(opts, progress, owner, since);
-    for (const b of summary.best) shortlist.job(b.id);
-    shortlist.state("done", undefined, { total: summary.total, perSource: summary.perSource });
+    try {
+      summary = await whatsNew(opts, progress, owner, since);
+      for (const b of summary.best) shortlist.job(b.id);
+      shortlist.state("done", undefined, { total: summary.total, perSource: summary.perSource });
+    } catch (e) {
+      if (e instanceof StopRequested) throw e;
+      progress(errorText(e));
+      stepFailed(t, "shortlist", e);
+      progress("What's new ended with an error.");
+    }
     await finish("done");
-    return { status: "done", perSource: summary.perSource, best: summary.best };
+    return { status: "done", perSource: summary?.perSource ?? {}, best: summary?.best ?? [] };
   } catch (e) {
     if (!(e instanceof StopRequested)) {
       await finish("failed", { error: errorText(e) }).catch(() => {});
       throw e;
     }
-    progress(stoppedLine(t.runId ?? 0));
+    progress(stoppedLine(t.runId ?? 0, e.reason));
     // Still show what was saved before the stop.
     if (!summary && owner) {
       step(5, "What's new");
       summary = await whatsNew(opts, progress, owner, since).catch(() => null);
     }
-    await finish("stopped");
+    await finish("stopped", {}, e.reason);
     return { status: "stopped", perSource: summary?.perSource ?? {}, best: summary?.best ?? [] };
   }
 }

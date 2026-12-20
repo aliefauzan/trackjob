@@ -71,6 +71,7 @@ const stats = { seen: 1, inserted: 1, filtered: 0, duplicates: 0, errors: 0, kno
 const opts = (o: Partial<HuntOptions> = {}): HuntOptions => ({ ...DEFAULT_HUNT_OPTIONS, scrapeExtra: ["--only", "kalibrr"], ...o });
 
 beforeEach(() => {
+  vi.clearAllMocks();
   m.scrape.mockImplementation(stepping("kalibrr", stats));
   m.refilterJobs.mockImplementation(stepping("refilter", { checked: 1, tally: {}, unchanged: 1 }));
   m.enrichLinkedin.mockImplementation(stepping("enrich", { attempted: 0, updated: 0, closed: 0, missing: 0, rateLimited: false }));
@@ -200,21 +201,95 @@ describe("runHunt", () => {
     expect(f.last("enrich")).toBe("warn");
   });
 
-  it("a failing step closes running nodes as failed and ends the run failed", async () => {
+  it("a scrape that throws: refilter, enrich, rate and shortlist still run, the run ends done with the source failed", async () => {
+    m.scrape.mockImplementation(async (_p: unknown, _o: unknown, r: Reporter) => {
+      r.node("kalibrr").state("running");
+      throw new TypeError("Cannot read properties of undefined (reading 'title')");
+    });
+    const f = fakeReporter();
+    const lines: string[] = [];
+    const res = await runHunt(opts(), (l) => lines.push(l), f.reporter);
+
+    expect(res.status).toBe("done");
+    expect(f.last("kalibrr")).toBe("failed");
+    expect(f.errors).toContainEqual({ node: "kalibrr", msg: "Cannot read properties of undefined (reading 'title')" });
+    for (const node of ["refilter", "enrich", "rate", "shortlist"] as NodeId[]) expect(f.last(node)).toBe("done");
+    expect(m.refilterJobs).toHaveBeenCalled();
+    expect(m.scoreJobs).toHaveBeenCalled();
+    expect(lines).toContain("Scrape ended with an error; continuing with what was saved.");
+    expect(lines).toContain("\nBest matches:");
+    expect(m.finishRun).toHaveBeenCalledWith(7, "done", expect.anything());
+  });
+
+  it("a whole scrape that throws twice still goes on to rate and list", async () => {
+    m.scrape.mockRejectedValue(new Error("boom"));
+    const f = fakeReporter();
+    const lines: string[] = [];
+    const res = await runHunt(opts({ scrapeExtra: [] }), (l) => lines.push(l), f.reporter);
+    expect(res.status).toBe("done");
+    expect(lines).toContain("Other sources ended with an error; continuing with what was saved.");
+    expect(f.last("shortlist")).toBe("done");
+  });
+
+  it("a failing rate step ends rate failed and the hunt still lists the matches", async () => {
     const base = m.query.getMockImplementation()!;
     m.query.mockImplementation((t: string) => {
       if (t.includes("score is null")) throw new Error("db gone");
       return base(t);
     });
-    m.enrichAds.mockImplementation(async (_o: unknown, _p: unknown, r: Reporter) => {
-      r.node("enrich").state("running");
-      return { attempted: 0, updated: 0, closed: 0, failed: 0 };
+    const f = fakeReporter();
+    const lines: string[] = [];
+    const res = await runHunt(opts(), (l) => lines.push(l), f.reporter);
+    expect(res.status).toBe("done");
+    expect(f.last("rate")).toBe("failed");
+    expect(f.errors).toContainEqual({ node: "rate", msg: "db gone" });
+    expect(lines).toContain("Rating failed: db gone");
+    expect(f.last("shortlist")).toBe("done");
+    expect(m.finishRun).toHaveBeenCalledWith(7, "done", expect.anything());
+  });
+
+  it("a failing enrich or shortlist step does not fail the hunt", async () => {
+    m.enrichLinkedin.mockRejectedValue(new Error("x"));
+    m.enrichAds.mockRejectedValue(new Error("y"));
+    const base = m.query.getMockImplementation()!;
+    m.query.mockImplementation((t: string) => {
+      if (t.includes("group by source")) throw new Error("list gone");
+      return base(t);
+    });
+    const f = fakeReporter();
+    const lines: string[] = [];
+    const res = await runHunt(opts(), (l) => lines.push(l), f.reporter);
+    expect(res.status).toBe("done");
+    expect(f.last("enrich")).toBe("failed");
+    expect(f.last("rate")).toBe("done");
+    expect(f.last("shortlist")).toBe("failed");
+    expect(f.errors).toContainEqual({ node: "shortlist", msg: "list gone" });
+    expect(lines).toContain("What's new ended with an error.");
+  });
+
+  it("a database that is down fails the hunt: the steps are skipped and the run ends failed", async () => {
+    m.query.mockImplementation((t: string) => {
+      if (t.includes("select 1")) throw new Error("db gone");
+      return [];
     });
     const f = fakeReporter();
     await expect(runHunt(opts(), () => {}, f.reporter)).rejects.toThrow("db gone");
+    expect(f.last("start")).toBe("failed");
     expect(f.last("rate")).toBe("skipped");
     expect(f.last("shortlist")).toBe("skipped");
     expect(m.finishRun).toHaveBeenCalledWith(7, "failed", expect.objectContaining({ error: "db gone" }));
+  });
+
+  it("taken over by a newer run: prints the takeover line and leaves the run failed", async () => {
+    const f = fakeReporter();
+    f.checkStop.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new StopRequested("taken_over"));
+    const lines: string[] = [];
+    const res = await runHunt(opts(), (l) => lines.push(l), f.reporter);
+    expect(res.status).toBe("stopped");
+    expect(lines).toContain("STOPPED 7: another run took over (no signal for 10 minutes)");
+    expect(lines.some((l) => l.includes("by user from the Hunt page"))).toBe(false);
+    expect(m.finishRun).not.toHaveBeenCalled();
+    expect(f.last("refilter")).toBe("skipped");
   });
 
   it("without a run id it never touches the run store", async () => {

@@ -1,9 +1,10 @@
-import { appendEvents, isStopRequested } from "./store";
-import type { EventKind, HuntEvent, NodeCounts, NodeId, NodeStatus } from "./types";
+import { appendEvents, stopReason } from "./store";
+import type { EventKind, HuntEvent, NodeCounts, NodeId, NodeStatus, StopReason } from "./types";
 
+/** Thrown at a checkpoint: `user` pressed Stop, or the run was `taken_over` (closed as dead by a newer run). */
 export class StopRequested extends Error {
-  constructor() {
-    super("Hunt stopped by user");
+  constructor(public reason: StopReason = "user") {
+    super(reason === "user" ? "Hunt stopped by user" : "Another run took over (no signal for 10 minutes)");
     this.name = "StopRequested";
   }
 }
@@ -38,6 +39,8 @@ type PendingEvent = Omit<HuntEvent, "id" | "run_id" | "at">;
 
 const FLUSH_MS = 500;
 const STOP_CHECK_MS = 1000;
+/** How often a stop check also marks the run alive, so a long step with no events is not taken for dead. */
+const KEEP_ALIVE_MS = 60_000;
 
 /** Buffers events and writes them in batches. Write failures are logged, never thrown into the hunt. */
 export function dbReporter(runId: number): Reporter {
@@ -45,6 +48,7 @@ export function dbReporter(runId: number): Reporter {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let writing: Promise<void> = Promise.resolve();
   let lastStopCheck = 0;
+  let lastKeepAlive = 0;
 
   const flush = (): Promise<void> => {
     if (timer) {
@@ -83,7 +87,10 @@ export function dbReporter(runId: number): Reporter {
       const now = Date.now();
       if (now - lastStopCheck < STOP_CHECK_MS) return;
       lastStopCheck = now;
-      if (await isStopRequested(runId)) throw new StopRequested();
+      const touch = now - lastKeepAlive >= KEEP_ALIVE_MS;
+      if (touch) lastKeepAlive = now;
+      const reason = await stopReason(runId, touch);
+      if (reason) throw new StopRequested(reason);
     },
     flush,
   };

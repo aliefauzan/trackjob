@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
 vi.mock("../pipeline", () => ({ scrape: vi.fn(), scoreJobs: vi.fn(), runPipeline: m.runPipeline }));
 vi.mock("../refilter", () => ({ refilterJobs: vi.fn() }));
 vi.mock("../enrich", () => ({ enrichLinkedin: vi.fn(), enrichAds: vi.fn() }));
-vi.mock("./store", () => ({ acquireRun: m.acquireRun, finishRun: m.finishRun, listRuns: vi.fn(), appendEvents: m.appendEvents, isStopRequested: vi.fn(), RunBusyError: class extends Error {} }));
+vi.mock("./store", () => ({ acquireRun: m.acquireRun, finishRun: m.finishRun, listRuns: vi.fn(), appendEvents: m.appendEvents, isStopRequested: vi.fn(), stopReason: vi.fn(async () => null), RunBusyError: class extends Error {} }));
 vi.mock("./run", async (orig) => ({ ...(await orig<typeof import("./run")>()), runHunt: m.runHunt }));
 vi.mock("../auth", () => ({ currentOwnerId: async () => "owner-1" }));
 vi.mock("../db", () => ({ getDb: vi.fn() }));

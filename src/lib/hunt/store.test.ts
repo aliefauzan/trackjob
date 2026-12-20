@@ -8,14 +8,24 @@ interface Row {
   [k: string]: unknown;
 }
 
-const { fake } = vi.hoisted(() => {
+interface TaskRow {
+  id: number;
+  owner_id: string;
+  type: string;
+  payload: string;
+  status: string;
+  created_at: string;
+}
+
+const { fake, runHunt } = vi.hoisted(() => {
   const fake = {
     rows: [] as Row[],
+    tasks: [] as TaskRow[],
     nextId: 1,
     lock: Promise.resolve() as Promise<unknown>,
     now: () => new Date(),
   };
-  return { fake };
+  return { fake, runHunt: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({ status: "done", perSource: {}, best: [] })) };
 });
 
 vi.mock("../auth", () => ({ currentOwnerId: async () => "owner-1" }));
@@ -26,6 +36,26 @@ vi.mock("../db", () => {
   const run = async (strings: TemplateStringsArray, values: unknown[]) => {
     const text = strings.join("?").replace(/\s+/g, " ");
     if (text.includes("pg_advisory_xact_lock")) return [];
+    if (text.includes("task_id is not null")) {
+      const closed = fake.rows.filter((r) => r.status === "running" && r.task_id != null);
+      for (const r of closed) {
+        r.status = "failed";
+        r.totals = { ...(r.totals as object), ...(values[0] as object) };
+      }
+      return closed.map((r) => ({ id: r.id }));
+    }
+    if (text.includes("update hunt_runs set last_event_at = now()")) {
+      for (const r of fake.rows) if (r.id === values[1] && r.status === "running") r.last_event_at = fake.now().toISOString();
+      return [];
+    }
+    if (text.includes("from tasks")) {
+      const types = (values[1] as { list: string[] }).list;
+      return fake.tasks
+        .filter((t) => t.owner_id === values[0] && ["queued", "running"].includes(t.status) && types.includes(t.type))
+        .filter((t) => t.type !== "score" || JSON.parse(t.payload).huntRun === true)
+        .sort((a, b) => a.id - b.id)
+        .slice(0, 1);
+    }
     if (text.includes("update hunt_runs set status = 'failed'")) {
       for (const r of fake.rows) {
         if (r.status === "running" && new Date(r.last_event_at).getTime() < fake.now().getTime() - 10 * 60_000) r.status = "failed";
@@ -45,7 +75,8 @@ vi.mock("../db", () => {
     if (text.includes("from hunt_runs") && text.includes("status = 'running'")) return fake.rows.filter((r) => r.status === "running");
     throw new Error(`unexpected sql: ${text}`);
   };
-  const tx = Object.assign((s: TemplateStringsArray, ...v: unknown[]) => run(s, v), {
+  // `sql(array)` (an `in` list) is a plain array, not a template.
+  const tx = Object.assign((s: TemplateStringsArray | string[], ...v: unknown[]) => ("raw" in s ? run(s as TemplateStringsArray, v) : { list: s }), {
     unsafe: (x: string) => x,
     json: (x: unknown) => x,
   });
@@ -65,10 +96,19 @@ vi.mock("../db", () => {
   return { getDb: () => sql };
 });
 
-import { acquireRun, isStopRequested, RunBusyError } from "./store";
+vi.mock("../pipeline", () => ({ scrape: vi.fn(), scoreJobs: vi.fn(), runPipeline: vi.fn() }));
+vi.mock("../refilter", () => ({ refilterJobs: vi.fn() }));
+vi.mock("../enrich", () => ({ enrichLinkedin: vi.fn(), enrichAds: vi.fn() }));
+vi.mock("./run", async (orig) => ({ ...(await orig<typeof import("./run")>()), runHunt }));
+
+import type { Reporter } from "./reporter";
+import { acquireRun, closeWorkerRuns, isStopRequested, pendingHuntTask, RunBusyError, stopReason } from "./store";
+import { huntTask } from "./tasks";
 
 function reset() {
   fake.rows = [];
+  fake.tasks = [];
+  runHunt.mockClear();
   fake.nextId = 1;
   fake.lock = Promise.resolve();
   fake.now = () => new Date();
@@ -127,5 +167,71 @@ describe("isStopRequested (mocked db)", () => {
     fake.rows[0].status = "done";
     expect(await isStopRequested(run.id)).toBe(true);
     expect(await isStopRequested(999)).toBe(true);
+  });
+});
+
+describe("stopReason (mocked db)", () => {
+  it("user for a stop request, taken_over for a run closed by another or gone, null while live", async () => {
+    reset();
+    const run = await acquireRun("hunt", "button");
+    expect(await stopReason(run.id)).toBeNull();
+    fake.rows[0].stop_requested = true;
+    expect(await stopReason(run.id)).toBe("user");
+    fake.rows[0].status = "failed";
+    expect(await stopReason(run.id)).toBe("taken_over");
+    expect(await stopReason(999)).toBe("taken_over");
+  });
+
+  it("touch keeps a quiet live run from counting as dead", async () => {
+    reset();
+    const run = await acquireRun("hunt", "button");
+    fake.rows[0].last_event_at = new Date(Date.now() - 9 * 60_000).toISOString();
+    expect(await stopReason(run.id)).toBeNull();
+    expect(Date.now() - Date.parse(fake.rows[0].last_event_at)).toBeGreaterThan(8 * 60_000);
+    expect(await stopReason(run.id, true)).toBeNull();
+    expect(Date.now() - Date.parse(fake.rows[0].last_event_at)).toBeLessThan(5_000);
+    // A minute later another hunt still finds it alive.
+    fake.now = () => new Date(Date.now() + 60_000);
+    await expect(acquireRun("hunt", "terminal")).rejects.toBeInstanceOf(RunBusyError);
+  });
+});
+
+describe("closeWorkerRuns (mocked db)", () => {
+  it("closes only runs started by worker tasks, with a note", async () => {
+    reset();
+    const worker = await acquireRun("hunt", "button", {}, 5);
+    fake.rows.push({ ...fake.rows[0], id: 50, task_id: null, origin: "terminal" });
+    expect(await closeWorkerRuns()).toBe(1);
+    expect(fake.rows.find((r) => r.id === worker.id)).toMatchObject({ status: "failed", totals: { note: "The worker restarted; its task was queued again." } });
+    expect(fake.rows.find((r) => r.id === 50)?.status).toBe("running");
+  });
+});
+
+describe("pendingHuntTask (mocked db)", () => {
+  const task = (id: number, type: string, payload = "{}", status = "queued", owner_id = "owner-1"): TaskRow => ({ id, owner_id, type, payload, status, created_at: "2026-12-21T05:00:00Z" });
+
+  it("finds a queued or running hunt-group task of this owner", async () => {
+    reset();
+    fake.tasks = [task(1, "signin"), task(2, "tailor"), task(3, "score"), task(4, "hunt", "{}", "done"), task(5, "hunt", "{}", "queued", "owner-2")];
+    expect(await pendingHuntTask()).toBeNull();
+    fake.tasks.push(task(8, "score", JSON.stringify({ huntRun: true })), task(7, "hunt"));
+    expect(await pendingHuntTask()).toMatchObject({ id: 7, type: "hunt" });
+  });
+});
+
+describe("worker restart (mocked db)", () => {
+  it("a requeued hunt task is blocked by its own old run until the worker closes it, then starts a new run", async () => {
+    reset();
+    // First claim: the run starts, then the worker restarts mid-hunt (runHunt never finishes it).
+    await huntTask(5, {}, () => {});
+    expect(fake.rows).toMatchObject([{ id: 1, task_id: 5, status: "running" }]);
+    // Reclaimed without closing: its own run blocks it.
+    await expect(huntTask(5, {}, () => {})).rejects.toThrow("Another hunt is running (run #1");
+
+    expect(await closeWorkerRuns()).toBe(1);
+    await huntTask(5, {}, () => {});
+    expect(fake.rows.map((r) => [r.id, r.status])).toEqual([[1, "failed"], [2, "running"]]);
+    expect(fake.rows[1].task_id).toBe(5);
+    expect((runHunt.mock.calls.at(-1)![2] as Reporter).runId).toBe(2);
   });
 });

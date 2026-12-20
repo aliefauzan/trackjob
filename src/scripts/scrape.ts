@@ -28,7 +28,7 @@ import { closeDb, getDb } from "../lib/db";
 import { busyMessage, runIdFromEnv, withRun } from "../lib/hunt/lifecycle";
 import { parseArgs, resolveScrapeOverrides } from "../lib/hunt/scrape-args";
 import { RunBusyError } from "../lib/hunt/store";
-import { scrape } from "../lib/pipeline";
+import { emptyScrapeStats, scrape } from "../lib/pipeline";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -40,11 +40,17 @@ async function main() {
   const [owner] = await getDb()<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
   if (!owner) throw new Error("No user found. Sign in once first.");
   const log = (m: string) => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
-  // Inside `pnpm hunt` (HUNT_RUN_ID set) report into that run; on its own, start a terminal run.
-  const out = await runAsOwner(owner.id, () =>
-    withRun({ kind: "scrape", origin: "terminal", params: { argv }, attachTo: runIdFromEnv() }, async (r) => scrape(log, await resolveScrapeOverrides(argv), r), (m) => console.log(m)),
-  );
-  if (out.status === "done") console.log(`Done: ${JSON.stringify(out.result)}`);
+  await runAsOwner(owner.id, () => scrapeAsRun(argv, log, (m) => console.log(m)));
+}
+
+/**
+ * One terminal scrape as a hunt run. Inside `pnpm hunt` (HUNT_RUN_ID set) it reports into that run;
+ * on its own it starts a terminal run. Prints `Done: {…}` with what was saved, also after a stop.
+ */
+export async function scrapeAsRun(argv: string[], log: (m: string) => void, print: (m: string) => void) {
+  const stats = emptyScrapeStats();
+  await withRun({ kind: "scrape", origin: "terminal", params: { argv }, attachTo: runIdFromEnv() }, async (r) => scrape(log, await resolveScrapeOverrides(argv), r, stats), print);
+  print(`Done: ${JSON.stringify(stats)}`);
 }
 
 // Run only when started as a script, not when a test imports parseArgs.

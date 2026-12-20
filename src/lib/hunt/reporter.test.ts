@@ -1,17 +1,21 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { appendEvents, isStopRequested } = vi.hoisted(() => ({
+const { appendEvents, stopReason } = vi.hoisted(() => ({
   appendEvents: vi.fn(async () => {}),
-  isStopRequested: vi.fn(async () => false),
+  stopReason: vi.fn<(runId: number, touch?: boolean) => Promise<"user" | "taken_over" | null>>(async () => null),
 }));
-vi.mock("./store", () => ({ appendEvents, isStopRequested }));
+vi.mock("./store", () => ({ appendEvents, stopReason }));
 
 import { dbReporter, noopReporter, StopRequested } from "./reporter";
 
 beforeEach(() => {
   appendEvents.mockClear();
-  isStopRequested.mockReset();
-  isStopRequested.mockResolvedValue(false);
+  stopReason.mockReset();
+  stopReason.mockResolvedValue(null);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("noopReporter", () => {
@@ -52,8 +56,36 @@ describe("dbReporter", () => {
   });
 
   it("checkStop rejects with StopRequested when stop was requested", async () => {
-    isStopRequested.mockResolvedValue(true);
+    stopReason.mockResolvedValue("user");
     const r = dbReporter(7);
-    await expect(r.checkStop()).rejects.toBeInstanceOf(StopRequested);
+    const err = await r.checkStop().catch((e) => e);
+    expect(err).toBeInstanceOf(StopRequested);
+    expect(err.reason).toBe("user");
+  });
+
+  it("checkStop tells a takeover from a user stop", async () => {
+    stopReason.mockResolvedValue("taken_over");
+    const err = await dbReporter(7).checkStop().catch((e) => e);
+    expect(err).toBeInstanceOf(StopRequested);
+    expect(err.reason).toBe("taken_over");
+    expect(err.message).toBe("Another run took over (no signal for 10 minutes)");
+  });
+
+  it("checkStop keeps the run alive at most once a minute", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-21T10:00:00Z"));
+    const r = dbReporter(7);
+    const touches = () => stopReason.mock.calls.map((c) => c[1]);
+    await r.checkStop(); // first check marks the run alive
+    vi.advanceTimersByTime(500);
+    await r.checkStop(); // throttled: no read at all
+    vi.advanceTimersByTime(1000);
+    await r.checkStop(); // read, no touch
+    vi.advanceTimersByTime(30_000);
+    await r.checkStop(); // read, no touch
+    vi.advanceTimersByTime(30_000);
+    await r.checkStop(); // a minute since the last touch: touch
+    expect(touches()).toEqual([true, false, false, true]);
+    expect(stopReason.mock.calls.every((c) => c[0] === 7)).toBe(true);
   });
 });

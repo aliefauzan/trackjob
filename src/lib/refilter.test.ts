@@ -77,6 +77,13 @@ describe("refilterJobs", () => {
     expect(node.state).toHaveBeenLastCalledWith("done", undefined, { checked: 4, tally: expect.any(Object), unchanged: 1 });
   });
 
+  it("sends one graph event per LinkedIn posting checked, so a long check does not look dead", async () => {
+    const node = { state: vi.fn(), progress: vi.fn(), count: vi.fn(), sub: vi.fn(), job: vi.fn(), error: vi.fn() };
+    const reporter: Reporter = { runId: 1, node: () => node, checkStop: async () => {}, flush: async () => {} };
+    await refilterJobs(opts, () => {}, reporter);
+    expect(node.progress.mock.calls.map((c) => c[0])).toEqual(["Checking 2 LinkedIn postings", "Checking LinkedIn postings 1/2", "Checking LinkedIn postings 2/2"]);
+  });
+
   it("lets StopRequested propagate and writes nothing", async () => {
     const reporter: Reporter = { runId: 1, node: () => ({ state() {}, progress() {}, count() {}, sub() {}, job() {}, error() {} }), checkStop: async () => { throw new StopRequested(); }, flush: async () => {} };
     await expect(refilterJobs(opts, () => {}, reporter)).rejects.toBeInstanceOf(StopRequested);

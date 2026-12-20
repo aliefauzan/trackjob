@@ -11,6 +11,9 @@ const m = vi.hoisted(() => ({
   addEvent: vi.fn(async () => {}),
   latestDocument: vi.fn(async () => ({ id: 1 })),
   scoreJob: vi.fn(),
+  tailorForJob: vi.fn(async () => {
+    throw new Error("claude timed out");
+  }),
 }));
 
 vi.mock("./settings", async () => {
@@ -29,13 +32,14 @@ vi.mock("./settings", async () => {
 });
 vi.mock("./filters", async () => ({ ...(await vi.importActual<object>("./filters")), expireStaleJobs: async () => 0 }));
 vi.mock("./repo", () => ({
+  getMatch: () => ({ score: 90 }),
   listJobs: m.listJobs, getJob: m.getJob, saveMatch: m.saveMatch, setStage: m.setStage, addEvent: m.addEvent, latestDocument: m.latestDocument,
   jobExists: vi.fn(), findDuplicate: vi.fn(), insertJob: vi.fn(),
 }));
 vi.mock("./scraper/linkedin", () => ({ searchPage: async () => [], fetchDetail: vi.fn(), politeDelay: async () => {}, RateLimitedError: class extends Error {} }));
 vi.mock("./scraper/sources", () => ({ fetchExtraSources: async () => {} }));
 vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, portfolioEvidence: vi.fn() }));
-vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv" }));
+vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv", tailorForJob: m.tailorForJob }));
 vi.mock("./notify", () => ({ notifyQueue: async () => {} }));
 
 import { runPipeline } from "./pipeline";
@@ -85,5 +89,23 @@ describe("runPipeline reporting", () => {
     await runPipeline(() => {}, f.reporter);
     expect(f.last("rate")).toBe("skipped");
     expect(f.last("shortlist")).toBe("skipped");
+  });
+
+  it("sends tailoring progress to tailor_notify, so a long tailoring run does not look dead", async () => {
+    m.latestDocument.mockResolvedValue(null as never);
+    const progress: { node: NodeId; text: string }[] = [];
+    const errors: { node: NodeId; msg: string }[] = [];
+    const reporter: Reporter = {
+      runId: 3,
+      node: (id): NodeReporter => ({ state() {}, progress: (text) => progress.push({ node: id, text }), count() {}, sub() {}, job() {}, error: (msg) => errors.push({ node: id, msg }) }),
+      checkStop: async () => {},
+      flush: async () => {},
+    };
+    const lines: string[] = [];
+    await runPipeline((l) => lines.push(l), reporter);
+    const tn = progress.filter((p) => p.node === "tailor_notify").map((p) => p.text);
+    expect(tn).toContain("Acme: Tailoring CV and writing cover letter…");
+    expect(lines).toContain("[Acme] Tailoring CV and writing cover letter…");
+    expect(errors.filter((e) => e.node === "tailor_notify").map((e) => e.msg)).toContain("Acme: claude timed out");
   });
 });

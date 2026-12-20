@@ -4,11 +4,16 @@
  */
 import { dbReporter, StopRequested, type NodeReporter, type Reporter } from "./reporter";
 import { acquireRun, finishRun } from "./store";
-import type { HuntRun, NodeId, NodeStatus, RunKind, RunOrigin } from "./types";
+import type { HuntRun, NodeId, NodeStatus, RunKind, RunOrigin, StopReason } from "./types";
 
 type Progress = (msg: string) => void;
 
-export const stoppedLine = (runId: number) => `STOPPED ${runId} by user from the Hunt page`;
+/** The line a stopped run prints: Stop pressed by the user, or the run closed as dead by a newer one. */
+export const stoppedLine = (runId: number, reason: StopReason = "user") =>
+  reason === "user" ? `STOPPED ${runId} by user from the Hunt page` : `STOPPED ${runId}: another run took over (no signal for 10 minutes)`;
+
+/** Note on the nodes a stop leaves open. */
+export const stoppedNote = (reason: StopReason = "user") => (reason === "user" ? "stopped by user" : "another run took over");
 
 /** The line a script prints, and the error a worker task fails with, when another run holds the lock. */
 export function busyMessage(run: Pick<HuntRun, "id" | "started_at" | "origin">): string {
@@ -76,8 +81,9 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Runs `fn` as one hunt run. Throws `RunBusyError` when another run holds the lock. A stop
- * request ends the run `stopped` (and prints the STOPPED line); any other error ends it
- * `failed` and is rethrown. Must run inside `runAsOwner`.
+ * request ends the run `stopped` (and prints the STOPPED line); a run taken over by a newer one
+ * keeps the `failed` status it was closed with; any other error ends it `failed` and is
+ * rethrown. Must run inside `runAsOwner`.
  */
 export async function withRun<T>(spec: RunSpec, fn: (reporter: TrackedReporter) => Promise<T>, progress?: Progress): Promise<RunOutcome<T>> {
   const attached = spec.attachTo != null;
@@ -90,12 +96,61 @@ export async function withRun<T>(spec: RunSpec, fn: (reporter: TrackedReporter) 
     return { runId, status: "done", result };
   } catch (e) {
     const stopped = e instanceof StopRequested;
-    reporter.closeOpen(stopped ? "stopped" : "failed", stopped ? "stopped by user" : errorText(e).slice(0, 200));
+    const reason = stopped ? e.reason : undefined;
+    reporter.closeOpen(stopped ? "stopped" : "failed", stopped ? stoppedNote(reason) : errorText(e).slice(0, 200));
     for (const step of spec.steps ?? []) if (!reporter.statuses.has(step)) reporter.node(step).state("skipped", stopped ? "run stopped" : "run failed");
     await reporter.flush();
-    if (!attached) await finishRun(runId, stopped ? "stopped" : "failed", stopped ? {} : { error: errorText(e) });
+    // A taken-over run was already closed `failed` by the run that took over: leave it so.
+    if (!attached && reason !== "taken_over") await finishRun(runId, stopped ? "stopped" : "failed", stopped ? {} : { error: errorText(e) });
     if (!stopped) throw e;
-    progress?.(stoppedLine(runId));
+    progress?.(stoppedLine(runId, reason));
     return { runId, status: "stopped", result: null };
   }
+}
+
+export interface StopSignalDeps {
+  /** Asks the run to stop at its next checkpoint (Stop on the Hunt page does the same). */
+  requestStop: () => Promise<void>;
+  /** Writes the events still buffered. */
+  flush?: () => Promise<void>;
+  /** Closes the run as `stopped` (inside `runAsOwner`). */
+  finishStopped: () => Promise<void>;
+  log: (line: string) => void;
+  exit: (code: number) => void;
+  /** Longest wait for flush + finish before exiting anyway. Default 2 s. */
+  timeoutMs?: number;
+}
+
+/**
+ * Signal handling for a terminal run. The first Ctrl-C asks for a stop at the next checkpoint. A
+ * second Ctrl-C, or SIGTERM, closes the run as `stopped` (waiting 2 s at most) and exits with
+ * 130 (SIGINT) or 143 (SIGTERM), so the run does not stay open until it counts as dead.
+ */
+export function stopSignalHandler(deps: StopSignalDeps): (signal: "SIGINT" | "SIGTERM") => Promise<void> {
+  let interrupted = false;
+  let quitting = false;
+  const quit = async (code: number) => {
+    if (quitting) return;
+    quitting = true;
+    const close = (async () => {
+      await deps.flush?.().catch(() => {});
+      await deps.finishStopped();
+    })().catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, deps.timeoutMs ?? 2000);
+    });
+    await Promise.race([close, timeout]);
+    clearTimeout(timer);
+    deps.exit(code);
+  };
+  return async (signal) => {
+    if (signal === "SIGINT" && !interrupted) {
+      interrupted = true;
+      deps.log("\nStopping after the current step… (Ctrl-C again to quit now)");
+      await deps.requestStop().catch(() => quit(130));
+      return;
+    }
+    await quit(signal === "SIGTERM" ? 143 : 130);
+  };
 }

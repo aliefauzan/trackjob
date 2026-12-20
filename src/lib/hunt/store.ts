@@ -1,7 +1,7 @@
 import { currentOwnerId } from "../auth";
 import { getDb } from "../db";
 import { isRunDead } from "./state";
-import type { HuntEvent, HuntRun, RunKind, RunOrigin, RunStatus } from "./types";
+import type { HuntEvent, HuntRun, RunKind, RunOrigin, RunStatus, StopReason } from "./types";
 
 export class RunBusyError extends Error {
   constructor(public run: HuntRun) {
@@ -90,15 +90,29 @@ export async function requestStop(runId: number): Promise<void> {
 }
 
 /**
+ * Why the run should stop at its next checkpoint, or null to go on: `user` when Stop was requested,
+ * `taken_over` when the run is no longer `running` or gone (closed as dead by a newer run while this
+ * process was asleep). `touch` also bumps `last_event_at` of a live run, so a long quiet step is not
+ * taken for dead.
+ */
+export async function stopReason(runId: number, touch = false): Promise<StopReason | null> {
+  const ownerId = await currentOwnerId();
+  const sql = getDb();
+  const [row] = await sql<{ stop_requested: boolean; status: string }[]>`
+    select stop_requested, status from hunt_runs where owner_id = ${ownerId} and id = ${runId}
+  `;
+  if (!row || row.status !== "running") return "taken_over";
+  if (row.stop_requested) return "user";
+  if (touch) await sql`update hunt_runs set last_event_at = now() where owner_id = ${ownerId} and id = ${runId} and status = 'running'`;
+  return null;
+}
+
+/**
  * True when the run should stop at its next checkpoint: stop was requested, or the run is no longer
  * `running` (finished, or closed as dead by a newer run while this process was asleep).
  */
 export async function isStopRequested(runId: number): Promise<boolean> {
-  const ownerId = await currentOwnerId();
-  const [row] = await getDb()<{ stop_requested: boolean; status: string }[]>`
-    select stop_requested, status from hunt_runs where owner_id = ${ownerId} and id = ${runId}
-  `;
-  return !row || row.stop_requested || row.status !== "running";
+  return (await stopReason(runId)) !== null;
 }
 
 export async function finishRun(runId: number, status: Exclude<RunStatus, "running">, totals: Record<string, unknown> = {}): Promise<void> {
@@ -107,6 +121,37 @@ export async function finishRun(runId: number, status: Exclude<RunStatus, "runni
     update hunt_runs set status = ${status}, finished_at = now(), totals = ${getDb().json(totals as never)}
     where owner_id = ${ownerId} and id = ${runId}
   `;
+}
+
+/**
+ * Worker start: closes the runs an earlier worker process left `running` (only the worker starts
+ * runs with a task id). Their tasks were requeued and start a new run. Every owner. Returns how many.
+ */
+export async function closeWorkerRuns(): Promise<number> {
+  const sql = getDb();
+  const rows = await sql<{ id: number }[]>`
+    update hunt_runs set status = 'failed', finished_at = now(),
+      totals = coalesce(totals, '{}'::jsonb) || ${sql.json({ note: "The worker restarted; its task was queued again." } as never)}
+    where status = 'running' and task_id is not null
+    returning id
+  `;
+  return rows.length;
+}
+
+/** Task types that take the hunt-run lock (`score` only with `huntRun`). Signing in is not one. */
+const HUNT_TASK_TYPES = ["pipeline", "scrape", "score", "hunt", "hunt_source", "refilter", "enrich"];
+
+/** The oldest queued or running hunt task of this owner, if any: a second Run must wait for it. */
+export async function pendingHuntTask(): Promise<{ id: number; type: string; created_at: string } | null> {
+  const ownerId = await currentOwnerId();
+  const sql = getDb();
+  const [row] = await sql<{ id: number; type: string; created_at: string }[]>`
+    select id, type, created_at from tasks
+    where owner_id = ${ownerId} and status in ('queued', 'running') and type in ${sql(HUNT_TASK_TYPES)}
+      and (type <> 'score' or payload::jsonb @> '{"huntRun": true}'::jsonb)
+    order by id limit 1
+  `;
+  return row ?? null;
 }
 
 export interface RunJobRow {

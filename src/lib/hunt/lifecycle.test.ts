@@ -5,15 +5,16 @@ const m = vi.hoisted(() => ({
   finishRun: vi.fn(async () => {}),
   appendEvents: vi.fn(async () => {}),
   isStopRequested: vi.fn(async () => false),
+  stopReason: vi.fn(async () => null),
 }));
 vi.mock("./store", async () => {
   const actual = await vi.importActual<typeof import("./store")>("./store");
-  return { RunBusyError: actual.RunBusyError, acquireRun: m.acquireRun, finishRun: m.finishRun, appendEvents: m.appendEvents, isStopRequested: m.isStopRequested };
+  return { RunBusyError: actual.RunBusyError, acquireRun: m.acquireRun, finishRun: m.finishRun, appendEvents: m.appendEvents, isStopRequested: m.isStopRequested, stopReason: m.stopReason };
 });
 vi.mock("../auth", () => ({ currentOwnerId: async () => "owner-1" }));
 vi.mock("../db", () => ({ getDb: vi.fn() }));
 
-import { busyMessage, runIdFromEnv, trackStates, withRun } from "./lifecycle";
+import { busyMessage, runIdFromEnv, stopSignalHandler, trackStates, withRun } from "./lifecycle";
 import { noopReporter, StopRequested, type Reporter } from "./reporter";
 import type { HuntRun } from "./types";
 
@@ -26,6 +27,7 @@ type Event = { node: string; kind: string; data: Record<string, unknown> };
 const written = () => (m.appendEvents.mock.calls as unknown as [number, Event[]][]).flatMap(([, events]) => events);
 
 beforeEach(() => {
+  vi.clearAllMocks();
   m.acquireRun.mockResolvedValue(run(9));
   m.isStopRequested.mockResolvedValue(false);
 });
@@ -85,6 +87,18 @@ describe("withRun", () => {
     expect(lines).toEqual(["STOPPED 9 by user from the Hunt page"]);
   });
 
+  it("taken over: keeps the failed status the newer run set and prints the takeover line, not the user line", async () => {
+    const lines: string[] = [];
+    const out = await withRun({ kind: "scrape", origin: "terminal" }, async (r) => {
+      r.node("kalibrr").state("running");
+      throw new StopRequested("taken_over");
+    }, (l) => lines.push(l));
+    expect(out.status).toBe("stopped");
+    expect(m.finishRun).not.toHaveBeenCalled();
+    expect(written().filter((e) => e.kind === "state").map((e) => [e.data.status, e.data.note])).toEqual([["running", undefined], ["stopped", "another run took over"]]);
+    expect(lines).toEqual(["STOPPED 9: another run took over (no signal for 10 minutes)"]);
+  });
+
   it("on failure closes running nodes as failed, finishes failed and rethrows", async () => {
     await expect(withRun({ kind: "enrich", origin: "terminal" }, async (r) => {
       r.node("enrich").state("running");
@@ -117,5 +131,63 @@ describe("withRun", () => {
     const { RunBusyError } = await import("./store");
     m.acquireRun.mockRejectedValueOnce(new RunBusyError(run(12)));
     await expect(withRun({ kind: "scrape", origin: "terminal" }, async () => 1)).rejects.toBeInstanceOf(RunBusyError);
+  });
+});
+
+describe("stopSignalHandler", () => {
+  const deps = (over: Partial<Parameters<typeof stopSignalHandler>[0]> = {}) => {
+    const calls: string[] = [];
+    const d = {
+      requestStop: vi.fn(async () => void calls.push("requestStop")),
+      flush: vi.fn(async () => void calls.push("flush")),
+      finishStopped: vi.fn(async () => void calls.push("finishStopped")),
+      log: vi.fn(),
+      exit: vi.fn((code: number) => void calls.push(`exit ${code}`)),
+      ...over,
+    };
+    return { d, calls };
+  };
+
+  it("first Ctrl-C asks for a stop and keeps running", async () => {
+    const { d, calls } = deps();
+    await stopSignalHandler(d)("SIGINT");
+    expect(calls).toEqual(["requestStop"]);
+    expect(d.log).toHaveBeenCalledWith("\nStopping after the current step… (Ctrl-C again to quit now)");
+  });
+
+  it("second Ctrl-C flushes, closes the run as stopped, then exits 130", async () => {
+    const { d, calls } = deps();
+    const on = stopSignalHandler(d);
+    await on("SIGINT");
+    await on("SIGINT");
+    expect(calls).toEqual(["requestStop", "flush", "finishStopped", "exit 130"]);
+  });
+
+  it("SIGTERM closes the run at once and exits 143", async () => {
+    const { d, calls } = deps();
+    await stopSignalHandler(d)("SIGTERM");
+    expect(calls).toEqual(["flush", "finishStopped", "exit 143"]);
+    expect(d.requestStop).not.toHaveBeenCalled();
+  });
+
+  it("exits after the timeout when the database does not answer", async () => {
+    vi.useFakeTimers();
+    try {
+      const { d } = deps({ finishStopped: vi.fn(() => new Promise<void>(() => {})) });
+      const done = stopSignalHandler({ ...d, timeoutMs: 2000 })("SIGTERM");
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(d.exit).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(d.exit).toHaveBeenCalledWith(143);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a failing stop request quits, still closing the run", async () => {
+    const { d, calls } = deps({ requestStop: vi.fn(async () => { throw new Error("db down"); }) });
+    await stopSignalHandler(d)("SIGINT");
+    expect(calls).toEqual(["flush", "finishStopped", "exit 130"]);
   });
 });
