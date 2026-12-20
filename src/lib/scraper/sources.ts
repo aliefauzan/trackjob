@@ -869,9 +869,14 @@ export async function fetchExtraSources(
     if (ar.web) await hooks.beforeSource?.("web");
     if (ar.threads) await hooks.beforeSource?.("threads");
     const r = await guard("agent-reach", () => agentReach(cfg, keywords, window, progress, errors));
-    const isThreadsError = (e: string) => /^web search ".*threads/i.test(e) || (!ar.web && e.startsWith("agent-reach"));
-    if (onSource && ar.web) await onSource("web", r.jobs.filter((j) => j.source !== "threads"), r.errors.filter((e) => !isThreadsError(e)));
-    if (onSource && ar.threads) await onSource("threads", r.jobs.filter((j) => j.source === "threads"), r.errors.filter(isThreadsError));
+    if (onSource && ar.web && ar.threads) {
+      // Split only when both run. A web search can also return Threads posts, and those stay with the web node otherwise.
+      const isThreadsError = (e: string) => /^web search ".*threads/i.test(e);
+      await onSource("web", r.jobs.filter((j) => j.source !== "threads"), r.errors.filter((e) => !isThreadsError(e)));
+      await onSource("threads", r.jobs.filter((j) => j.source === "threads"), r.errors.filter(isThreadsError));
+    } else if (onSource && (ar.web || ar.threads)) {
+      await onSource(ar.web ? "web" : "threads", r.jobs, r.errors);
+    }
   }
   // The free Threads search failed or found nothing: search Threads itself, signed in as you.
   if (cfg.sessionFallback.threads && cfg.agentReach.enabled && cfg.agentReach.threads) {

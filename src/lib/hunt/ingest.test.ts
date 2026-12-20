@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extraSourcesSchema, searchConfigSchema, type SearchConfig } from "@/lib/config";
 import type { SourceJob } from "@/lib/scraper/sources";
 import type { ScrapeStats } from "@/lib/pipeline";
@@ -12,7 +12,8 @@ const repo = vi.hoisted(() => ({
   insertJob: vi.fn<(job: Record<string, unknown>) => Promise<number | null>>(),
 }));
 vi.mock("@/lib/repo", () => repo);
-vi.mock("@/lib/settings", () => ({ getConfig: vi.fn() }));
+const settings = vi.hoisted(() => ({ getConfig: vi.fn() }));
+vi.mock("@/lib/settings", () => settings);
 
 // Glints runs in headless Chrome: hand it a page that shows two job cards.
 const glintsCards = [
@@ -27,6 +28,7 @@ vi.mock("playwright", () => {
 
 import { ingestSourceJobs } from "./ingest";
 import { fetchExtraSources } from "@/lib/scraper/sources";
+import { scrape } from "@/lib/pipeline";
 
 /** A reporter that keeps its events, so the real reducer can fold them. */
 function memoryReporter(runId: number | null = 7) {
@@ -72,6 +74,10 @@ function job(over: Partial<SourceJob>): SourceJob {
 }
 
 const newStats = (): ScrapeStats => ({ seen: 0, inserted: 0, filtered: 0, duplicates: 0, errors: 0, known: 0, dropped: 0, reasons: {} });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   repo.jobExists.mockReset().mockResolvedValue(false);
@@ -152,6 +158,35 @@ describe("fetchExtraSources onSource", () => {
     // The return value is unchanged for callers that pass no onSource.
     expect(out.jobs).toHaveLength(2);
     expect(out.errors).toEqual([expect.stringMatching(/^JobStreet: HTTP 500/)]);
-    vi.unstubAllGlobals();
+  });
+
+  /** Exa's reply with one result, as its hosted MCP sends it. */
+  const exaReply = (url: string, title: string, text: string) =>
+    new Response(JSON.stringify({ result: { content: [{ type: "text", text: `Title: ${title}\nURL: ${url}\nPublished: N/A\nHighlights:\n${text}` }] } }));
+  const webOnly = { enabled: true, web: true, threads: false, queries: ["backend threads jobs"] };
+
+  it("web search alone keeps the Threads posts it finds", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => exaReply("https://www.threads.com/@acme/post/DarHc9OD91L", "We are hiring a Backend Developer", "Remote, apply now")));
+    const cfg = extraSourcesSchema.parse({ agentReach: webOnly });
+    const onSource = vi.fn<(node: NodeId, jobs: SourceJob[], errors: string[]) => Promise<void>>(async () => {});
+
+    await fetchExtraSources(cfg, ["Backend"], "any", () => {}, onSource);
+
+    expect(onSource).toHaveBeenCalledTimes(1);
+    expect(onSource).toHaveBeenCalledWith("web", [expect.objectContaining({ source: "threads", external_id: "DarHc9OD91L" })], []);
+  });
+
+  it("a failed web search that names threads is still counted and printed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 500 })));
+    const search = searchConfigSchema.parse({ queries: [], remoteBoards: { enabled: false }, extraSources: { agentReach: webOnly } });
+    settings.getConfig.mockImplementation(async (name: string) => (name === "search" ? search : { requestDelayMs: 0 }));
+    const lines: string[] = [];
+    const { reporter, events } = memoryReporter();
+
+    const stats = await scrape((m) => lines.push(m), {}, reporter);
+
+    expect(stats.errors).toBe(1);
+    expect(lines).toContain('Source failed — web search "backend threads jobs": Exa HTTP 500');
+    expect(foldEvents(events).nodes.web).toMatchObject({ status: "failed", counts: { errors: 1 } });
   });
 });
