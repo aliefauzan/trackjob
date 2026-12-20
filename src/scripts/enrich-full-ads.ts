@@ -13,7 +13,8 @@
 import nextEnv from "@next/env";
 import { closeDb, getDb } from "../lib/db";
 import { runAsOwner } from "../lib/auth";
-import { enrichFullAds, FULL_AD_LIKE, FULL_AD_SOURCES, type FullAdJob } from "../lib/scraper/full-ads";
+import { enrichAds } from "../lib/enrich";
+import { FULL_AD_SOURCES } from "../lib/scraper/full-ads";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -29,24 +30,18 @@ async function main() {
   const db = getDb();
   const [owner] = await db<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
   if (!owner) throw new Error("No user found. Sign in once first.");
-  const jobs = await db<FullAdJob[]>`
-    select id, source, stage, external_id, url, employment_type, salary, job_function from jobs
-    where owner_id = ${owner.id} and source = any(${sources})
-      and (${onlyId}::int is not null and id = ${onlyId}
-           or ${onlyId}::int is null and coalesce(description_html, '') not like ${FULL_AD_LIKE}
-              and (${all} or stage <> 'skipped'))
-    order by scraped_at desc limit ${limit}`;
-  console.log(`${jobs.length} jobs to fetch (${sources.join(", ")})`);
   let last = 0;
   const res = await runAsOwner(owner.id, () =>
-    enrichFullAds(jobs, (m) => {
+    enrichAds({ limit, all, onlyId, sources }, (m) => {
+      // The "N jobs to fetch" line is plain; the per-job ticks are timestamped and printed every 5 s.
+      if (/^\d+ jobs to fetch \(/.test(m)) return console.log(m);
       if (Date.now() - last > 5000 || !m.startsWith("Full job ads")) {
         last = Date.now();
         console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
       }
     }),
   );
-  console.log(`Done: ${JSON.stringify(res)}`);
+  console.log(`Done: ${JSON.stringify({ updated: res.updated, closed: res.closed, failed: res.failed })}`);
 }
 
 main()
