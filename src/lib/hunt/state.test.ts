@@ -64,6 +64,14 @@ describe("foldEvents", () => {
     expect(nodes.remote?.endedAt).toBe("2026-12-21T10:01:00.000Z");
     expect(nodes.kalibrr?.status).toBe("rate_limited");
   });
+
+  it("state extra merges into the node's extra", () => {
+    const events = [
+      ev("linkedin_login", "state", { status: "running", extra: { searchesUsed: 0, maxSearches: 12 } }),
+      ev("linkedin_login", "state", { status: "done", extra: { searchesUsed: 3 } }),
+    ];
+    expect(foldEvents(events).nodes.linkedin_login?.extra).toEqual({ searchesUsed: 3, maxSearches: 12 });
+  });
 });
 
 describe("isRunDead", () => {

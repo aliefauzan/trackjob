@@ -49,6 +49,7 @@ function apply(node: NodeView, e: HuntEvent) {
     case "state": {
       setStatus(node, d.status as NodeStatus, e.at);
       if (typeof d.note === "string") node.now = d.note;
+      if (d.extra && typeof d.extra === "object") Object.assign(node.extra, d.extra);
       break;
     }
     case "progress":

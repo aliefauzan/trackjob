@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { type ExtraSource, type ExtraSourcesConfig, type SearchConfig } from "../config";
+import type { NodeId } from "../hunt/types";
 import { agoToTimestamp, htmlToText } from "./linkedin";
 
 /**
@@ -812,43 +813,92 @@ async function agentReach(cfg: ExtraSourcesConfig, keywords: string[], window: S
 
 // --- Entry point -------------------------------------------------------------
 
-/** Fetch every enabled extra source. A failing source is reported, not fatal. */
-export async function fetchExtraSources(cfg: ExtraSourcesConfig, keywords: string[], window: SearchConfig["postedWithin"], progress: (m: string) => void) {
+/** Called after each source with the new jobs (not seen earlier in this run) and the errors of that source. */
+export type OnSource = (node: NodeId, jobs: SourceJob[], errors: string[], extra?: Record<string, unknown>) => Promise<void>;
+
+export interface SourceHooks {
+  /** Before each source starts (the hunt checks Stop here and marks the node running). */
+  beforeSource?: (node: NodeId) => Promise<void>;
+  /** Before each career-board company. */
+  checkStop?: () => Promise<void>;
+}
+
+/**
+ * Fetch every enabled extra source. A failing source is reported, not fatal.
+ * With `onSource`, each source's jobs and errors are handed over as soon as it finishes.
+ */
+export async function fetchExtraSources(
+  cfg: ExtraSourcesConfig,
+  keywords: string[],
+  window: SearchConfig["postedWithin"],
+  progress: (m: string) => void,
+  onSource?: OnSource,
+  hooks: SourceHooks = {},
+) {
   const jobs: SourceJob[] = [];
   const errors: string[] = [];
+  // One posting can turn up under several keywords, or in two sources: keep the first.
+  const seen = new Set<string>();
+  const fresh = (list: SourceJob[]) => list.filter((j) => (seen.has(`${j.source}:${j.external_id}`) ? false : (seen.add(`${j.source}:${j.external_id}`), true)));
   const guard = async (name: string, fn: () => Promise<SourceJob[]>) => {
+    const from = errors.length;
+    let got: SourceJob[] = [];
     try {
-      jobs.push(...(await fn()));
+      got = fresh(await fn());
+      jobs.push(...got);
     } catch (e) {
+      if ((e as Error)?.name === "StopRequested") throw e;
       errors.push(`${name}: ${(e as Error).message.slice(0, 200)}`);
     }
+    return { jobs: got, errors: errors.slice(from) };
   };
-  if (cfg.kalibrr) await guard("Kalibrr", () => kalibrr(keywords, progress));
-  if (cfg.jobstreet) await guard("JobStreet", () => jobstreet(keywords, window, progress));
-  if (cfg.glintsBrowser) await guard("Glints", () => glintsBrowser(keywords, progress));
-  if (cfg.firecrawl.glints || cfg.firecrawl.threads || cfg.firecrawl.webQueries.length) await guard("Firecrawl", () => firecrawlSources(cfg, keywords, window, progress, errors));
-  if (cfg.agentReach.enabled) await guard("agent-reach", () => agentReach(cfg, keywords, window, progress, errors));
+  const step = async (node: NodeId, name: string, fn: () => Promise<SourceJob[]>, extra?: () => Record<string, unknown>) => {
+    await hooks.beforeSource?.(node);
+    const r = await guard(name, fn);
+    if (!onSource) return;
+    if (extra) await onSource(node, r.jobs, r.errors, extra());
+    else await onSource(node, r.jobs, r.errors);
+  };
+  if (cfg.kalibrr) await step("kalibrr", "Kalibrr", () => kalibrr(keywords, progress));
+  if (cfg.jobstreet) await step("jobstreet", "JobStreet", () => jobstreet(keywords, window, progress));
+  if (cfg.glintsBrowser) await step("glints", "Glints", () => glintsBrowser(keywords, progress));
+  if (cfg.firecrawl.glints || cfg.firecrawl.threads || cfg.firecrawl.webQueries.length) await step("firecrawl", "Firecrawl", () => firecrawlSources(cfg, keywords, window, progress, errors));
+  if (cfg.agentReach.enabled) {
+    // One search run feeds two nodes: Threads posts and the rest of the web.
+    const ar = cfg.agentReach;
+    if (ar.web) await hooks.beforeSource?.("web");
+    if (ar.threads) await hooks.beforeSource?.("threads");
+    const r = await guard("agent-reach", () => agentReach(cfg, keywords, window, progress, errors));
+    const isThreadsError = (e: string) => /^web search ".*threads/i.test(e) || (!ar.web && e.startsWith("agent-reach"));
+    if (onSource && ar.web) await onSource("web", r.jobs.filter((j) => j.source !== "threads"), r.errors.filter((e) => !isThreadsError(e)));
+    if (onSource && ar.threads) await onSource("threads", r.jobs.filter((j) => j.source === "threads"), r.errors.filter(isThreadsError));
+  }
   // The free Threads search failed or found nothing: search Threads itself, signed in as you.
   if (cfg.sessionFallback.threads && cfg.agentReach.enabled && cfg.agentReach.threads) {
     const failed = errors.some((e) => /^web search ".*threads/i.test(e) || e.startsWith("agent-reach"));
     if (failed || !jobs.some((j) => j.source === "threads")) {
       const { threadsSessionSearch } = await import("./session");
-      await guard("Threads (your login)", () => threadsSessionSearch(keywords, cfg.sessionFallback.maxSearches, progress, errors));
+      const maxSearches = cfg.sessionFallback.maxSearches;
+      let searchesUsed = 0;
+      // One progress line per search page opened.
+      const counted = (m: string) => {
+        searchesUsed++;
+        progress(m);
+      };
+      await step("threads_login", "Threads (your login)", () => threadsSessionSearch(keywords, maxSearches, counted, errors), () => ({ searchesUsed, maxSearches }));
     }
   }
   if (cfg.ats.enabled && cfg.ats.companies.length) {
     const { fetchAts } = await import("./boards");
-    await guard("Career boards", () => fetchAts(cfg.ats, progress, errors));
+    await step("ats", "Career boards", () => fetchAts(cfg.ats, progress, errors, hooks.checkStop));
   }
   if (cfg.boards.dealls || cfg.boards.techinasia || cfg.boards.karirhub || cfg.boards.mycareersfuture) {
     const { fetchBoards } = await import("./boards");
-    await guard("Job boards", () => fetchBoards(cfg.boards, keywords, progress, errors));
+    await step("boards", "Job boards", () => fetchBoards(cfg.boards, keywords, progress, errors));
   }
   if (cfg.gigs) {
     const { fetchGigs } = await import("./gigs");
-    await guard("Hiring posts", () => fetchGigs(keywords, window, progress, errors));
+    await step("gigs", "Hiring posts", () => fetchGigs(keywords, window, progress, errors));
   }
-  // One posting can turn up under several keywords.
-  const seen = new Set<string>();
-  return { jobs: jobs.filter((j) => (seen.has(`${j.source}:${j.external_id}`) ? false : (seen.add(`${j.source}:${j.external_id}`), true))), errors };
+  return { jobs, errors };
 }

@@ -43,6 +43,14 @@ describe("dbReporter", () => {
     expect(events[1].data).toEqual({ status: "done", note: "ok" });
   });
 
+  it("state carries extra only when given", async () => {
+    const r = dbReporter(7);
+    r.node("linkedin_guest").state("done", undefined, { requests: 4, rateLimitedAt: null });
+    await r.flush();
+    const [, events] = appendEvents.mock.calls[0] as unknown as [number, { data: Record<string, unknown> }[]];
+    expect(events[0].data).toEqual({ status: "done", extra: { requests: 4, rateLimitedAt: null } });
+  });
+
   it("checkStop rejects with StopRequested when stop was requested", async () => {
     isStopRequested.mockResolvedValue(true);
     const r = dbReporter(7);

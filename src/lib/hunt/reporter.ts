@@ -9,7 +9,8 @@ export class StopRequested extends Error {
 }
 
 export interface NodeReporter {
-  state(s: NodeStatus, note?: string): void;
+  /** `extra` merges into the node's `extra` (e.g. LinkedIn requests made, login searches used). */
+  state(s: NodeStatus, note?: string, extra?: Record<string, unknown>): void;
   progress(text: string): void;
   count(key: keyof NodeCounts, n?: number, reason?: string): void;
   sub(name: string, key: string, n?: number): void;
@@ -70,7 +71,7 @@ export function dbReporter(runId: number): Reporter {
     runId,
     node(id) {
       return {
-        state: (status, note) => push(id, "state", note === undefined ? { status } : { status, note }),
+        state: (status, note, extra) => push(id, "state", { status, ...(note === undefined ? {} : { note }), ...(extra ? { extra } : {}) }),
         progress: (text) => push(id, "progress", { text }),
         count: (key, n = 1, reason) => push(id, "count", reason === undefined ? { key, n } : { key, n, reason }),
         sub: (name, key, n = 1) => push(id, "sub", { name, key, n }),

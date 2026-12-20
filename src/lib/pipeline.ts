@@ -13,11 +13,14 @@ import * as repo from "./repo";
 import { fetchDetail, politeDelay, RateLimitedError, searchPage } from "./scraper/linkedin";
 import { fetchRemoteBoards, matchesKeywords, openToRegion, withinWindow } from "./scraper/remote";
 import { fetchExtraSources } from "./scraper/sources";
+import { ingestSourceJobs, tallyReason } from "./hunt/ingest";
+import { noopReporter, StopRequested, type NodeReporter, type Reporter } from "./hunt/reporter";
+import type { NodeId } from "./hunt/types";
 import { getConfig, getProfile, setProfile, safeJson } from "./settings";
 import { cvSchema, type Cv, type JobRow } from "./types";
 import { runApplyAssistant } from "./apply/linkedin";
 import { notifyQueue } from "./notify";
-import { enrichFullAds, FULL_AD_SOURCES, type FullAdJob } from "./scraper/full-ads";
+import { enrichFullAds, type FullAdJob } from "./scraper/full-ads";
 
 type Progress = (msg: string) => void;
 
@@ -34,7 +37,7 @@ export interface ScrapeOverrides {
   search?: Partial<SearchConfig>;
 }
 
-export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}) {
+export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}, reporter: Reporter = noopReporter): Promise<ScrapeStats> {
   const [saved, automation] = await Promise.all([getConfig("search"), getConfig("automation")]);
   const cfg: SearchConfig = { ...saved, ...overrides.search };
   if (overrides.linkedinOnly) {
@@ -42,38 +45,62 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
     cfg.extraSources = { ...cfg.extraSources, kalibrr: false, jobstreet: false, glintsBrowser: false, firecrawl: { ...cfg.extraSources.firecrawl, glints: false, threads: false, webQueries: [] }, agentReach: { ...cfg.extraSources.agentReach, enabled: false }, gigs: false };
   }
   const { requestDelayMs } = automation;
-  const stats: ScrapeStats = { seen: 0, inserted: 0, filtered: 0, duplicates: 0, errors: 0 };
+  const stats: ScrapeStats = { seen: 0, inserted: 0, filtered: 0, duplicates: 0, errors: 0, known: 0, dropped: 0, reasons: {} };
   const queries = overrides.skipLinkedin ? [] : cfg.queries.filter((q) => q.enabled);
   const xs = cfg.extraSources;
   const anyExtra = xs.kalibrr || xs.jobstreet || xs.glintsBrowser || xs.firecrawl.glints || xs.firecrawl.threads || xs.firecrawl.webQueries.length > 0 || xs.agentReach.enabled || xs.gigs || (xs.ats.enabled && xs.ats.companies.length > 0) || Object.values(xs.boards).some(Boolean);
   if (!queries.length && !cfg.remoteBoards.enabled && !anyExtra && !overrides.skipLinkedin) throw new Error("No enabled search queries. Add one in Settings.");
 
   let current = 0;
+  const guest = reporter.node("linkedin_guest");
+  const guestExtra = { requests: 0, rateLimitedAt: null as string | null };
+  let guestErrors = 0;
+  const guestError = (msg: string) => {
+    stats.errors++;
+    guestErrors++;
+    guest.error(msg);
+  };
+  if (queries.length) guest.state("running", undefined, guestExtra);
   try {
   for (const [qi, q] of queries.entries()) {
     current = qi;
+    const label = `"${q.keywords}" in ${q.location}${q.remoteOnly ? " (remote)" : ""}`;
     for (let page = 0; page < cfg.maxPagesPerQuery; page++) {
-      progress(`"${q.keywords}" in ${q.location}${q.remoteOnly ? " (remote)" : ""} — page ${page + 1}/${cfg.maxPagesPerQuery}`);
+      await reporter.checkStop();
+      progress(`${label} — page ${page + 1}/${cfg.maxPagesPerQuery}`);
+      guest.progress(`${label} — page ${page + 1}/${cfg.maxPagesPerQuery}`);
       let cards;
       try {
+        guestExtra.requests++;
         cards = await searchPage(q.keywords, q.location, cfg, page, q.remoteOnly);
       } catch (e) {
-        if (e instanceof RateLimitedError) throw e;
-        stats.errors++;
+        if (e instanceof RateLimitedError) {
+          guestExtra.rateLimitedAt = label;
+          throw e;
+        }
+        guestError(`${label} page ${page + 1}: ${(e as Error).message.slice(0, 200)}`);
         break;
       }
       if (!cards.length) break;
 
       for (const card of cards) {
         stats.seen++;
-        if (await repo.jobExists("linkedin", card.externalId)) continue;
+        guest.count("seen");
+        if (await repo.jobExists("linkedin", card.externalId)) {
+          stats.known++;
+          guest.count("known");
+          continue;
+        }
         if (await repo.findDuplicate(card.company, card.title)) {
           stats.duplicates++;
+          guest.count("duplicates");
           continue;
         }
         // Already past the age limit (LinkedIn's "past week" is approximate): not worth a request.
         if (cfg.maxJobAgeDays && card.postedAt && ageDays({ posted_at: card.postedAt, scraped_at: "" }) > cfg.maxJobAgeDays + 1) {
           stats.filtered++;
+          tallyReason(stats, "too old");
+          guest.count("filtered", 1, "too old");
           continue;
         }
         // Cheap title/company filter before spending a request on the detail page.
@@ -82,10 +109,14 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
         if (!early) {
           await politeDelay(requestDelayMs);
           try {
+            guestExtra.requests++;
             detail = await fetchDetail(card.externalId);
           } catch (e) {
-            if (e instanceof RateLimitedError) throw e;
-            stats.errors++;
+            if (e instanceof RateLimitedError) {
+              guestExtra.rateLimitedAt = label;
+              throw e;
+            }
+            guestError(`${card.title} — ${card.company}: ${(e as Error).message.slice(0, 200)}`);
           }
         }
         const job = {
@@ -110,49 +141,83 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
           search_query: `${q.keywords} @ ${q.location}${q.remoteOnly ? " (remote)" : ""}${cfg.postedWithinHours ? ` · past ${cfg.postedWithinHours}h` : ""}`,
         };
         const reason = early ?? (detail?.closed ? "no longer accepting applications" : null) ?? filterReason(job, cfg) ?? (q.remoteOnly && detail && !looksRemote(job) ? "not remote (LinkedIn ignored the remote filter)" : null);
-        const id = await repo.insertJob({ ...job, filter_reason: reason });
-        if (id && reason) stats.filtered++;
-        else if (id) stats.inserted++;
+        const id = await repo.insertJob({ ...job, filter_reason: reason, hunt_run_id: reporter.runId, source_node: "linkedin_guest" });
+        countInsert(stats, guest, id, reason);
       }
       await politeDelay(requestDelayMs);
     }
   }
+  if (queries.length) guest.state(guestErrors ? "warn" : "done", undefined, guestExtra);
   } catch (e) {
+    if (e instanceof RateLimitedError) guest.state("rate_limited", `HTTP 429 at ${guestExtra.rateLimitedAt}`, guestExtra);
     // LinkedIn's guest pages are rate limited: finish the remaining queries signed in as you, then go on with the other sources.
     if (!(e instanceof RateLimitedError) || !xs.sessionFallback.linkedin) throw e;
     progress(`LinkedIn rate limit (HTTP 429). Searching the remaining ${queries.length - current} queries with your LinkedIn login…`);
-    await scrapeLinkedinSession(queries.slice(current), cfg, stats, progress);
+    await scrapeLinkedinSession(queries.slice(current), cfg, stats, progress, reporter);
   }
-  if (cfg.remoteBoards.enabled) await scrapeRemoteBoards(cfg, stats, progress);
-  await scrapeExtraSources(cfg, stats, progress);
+  if (cfg.remoteBoards.enabled) await scrapeRemoteBoards(cfg, stats, progress, reporter);
+  await scrapeExtraSources(cfg, stats, progress, reporter);
   return stats;
+}
+
+/** Counts one inserted LinkedIn or remote-board job; an insert that hit an existing row counts as already known. */
+function countInsert(stats: ScrapeStats, node: NodeReporter, id: number | null, reason: string | null) {
+  if (!id) {
+    stats.known++;
+    node.count("known");
+  } else if (reason) {
+    stats.filtered++;
+    tallyReason(stats, reason);
+    node.count("filtered", 1, reason);
+  } else {
+    stats.inserted++;
+    node.count("inserted");
+    node.job(id);
+  }
 }
 
 /**
  * LinkedIn search in TrackJob's browser profile, signed in as you. One results page
  * per query and a capped number of job pages, with pauses: it is your account.
  */
-async function scrapeLinkedinSession(queries: SearchConfig["queries"], cfg: SearchConfig, stats: ScrapeStats, progress: Progress) {
+async function scrapeLinkedinSession(queries: SearchConfig["queries"], cfg: SearchConfig, stats: ScrapeStats, progress: Progress, reporter: Reporter) {
   const { LoginNeededError, openLinkedinSession } = await import("./scraper/session");
   const limit = cfg.extraSources.sessionFallback.maxSearches;
+  const node = reporter.node("linkedin_login");
+  const extra = { searchesUsed: 0, maxSearches: limit };
+  node.state("running", undefined, extra);
+  const fail = (e: unknown, msg: string) => {
+    stats.errors++;
+    progress(msg);
+    node.error(msg);
+    node.state(e instanceof LoginNeededError ? "login_needed" : "failed", undefined, extra);
+  };
   let session;
   try {
     session = await openLinkedinSession();
   } catch (e) {
-    stats.errors++;
-    progress(e instanceof LoginNeededError ? e.message : `LinkedIn (your login) failed — ${(e as Error).message.slice(0, 200)}`);
+    fail(e, e instanceof LoginNeededError ? e.message : `LinkedIn (your login) failed — ${(e as Error).message.slice(0, 200)}`);
     return;
   }
   let details = 0;
   try {
     for (const q of queries.slice(0, limit)) {
+      await reporter.checkStop();
       progress(`LinkedIn (your login) — "${q.keywords}" in ${q.location}${q.remoteOnly ? " (remote)" : ""}`);
+      node.progress(`"${q.keywords}" in ${q.location}${q.remoteOnly ? " (remote)" : ""}`);
+      extra.searchesUsed++;
       const cards = await session.search(q.keywords, q.location, cfg, q.remoteOnly);
       for (const card of cards) {
         stats.seen++;
-        if (await repo.jobExists("linkedin", card.externalId)) continue;
+        node.count("seen");
+        if (await repo.jobExists("linkedin", card.externalId)) {
+          stats.known++;
+          node.count("known");
+          continue;
+        }
         if (await repo.findDuplicate(card.company, card.title)) {
           stats.duplicates++;
+          node.count("duplicates");
           continue;
         }
         const early = filterReason({ title: card.title, company: card.company }, { ...cfg, requireAnyKeywords: [], excludeDescriptionKeywords: [] });
@@ -180,50 +245,80 @@ async function scrapeLinkedinSession(queries: SearchConfig["queries"], cfg: Sear
           search_query: `${q.keywords} @ ${q.location}${q.remoteOnly ? " (remote)" : ""} · signed in`,
         };
         const reason = early ?? (detail?.closed ? "no longer accepting applications" : null) ?? (detail ? filterReason(job, cfg) : null);
-        const id = await repo.insertJob({ ...job, filter_reason: reason });
-        if (id && reason) stats.filtered++;
-        else if (id) stats.inserted++;
+        const id = await repo.insertJob({ ...job, filter_reason: reason, hunt_run_id: reporter.runId, source_node: "linkedin_login" });
+        countInsert(stats, node, id, reason);
       }
     }
+    node.state("done", undefined, extra);
   } catch (e) {
-    stats.errors++;
-    progress(e instanceof LoginNeededError ? e.message : `LinkedIn (your login) stopped — ${(e as Error).message.split("\n")[0].slice(0, 200)}`);
+    if (e instanceof StopRequested) throw e;
+    fail(e, e instanceof LoginNeededError ? e.message : `LinkedIn (your login) stopped — ${(e as Error).message.split("\n")[0].slice(0, 200)}`);
   } finally {
     await session.close();
   }
 }
 
-type ScrapeStats = {
+export type ScrapeStats = {
+  /** Jobs that passed the keyword/date pre-filters (see `dropped`). */
   seen: number;
   inserted: number;
   filtered: number;
   duplicates: number;
   errors: number;
+  /** Already in TrackJob by source + external id (not counted anywhere before). */
+  known: number;
+  /** Dropped before `seen` by the keyword, posted-window or age pre-filters. */
+  dropped: number;
+  /** Why jobs were filtered or dropped, with counts. */
+  reasons: Record<string, number>;
   /** Per remote board: fetched from the feed → matched your keywords/date → new and kept. Shows which boards are worth keeping on. */
   boards?: Record<string, { fetched: number; matched: number; inserted: number; skipped: number }>;
 };
 
 /** International remote boards: keyword + region + date filters, then the same rules as LinkedIn jobs. */
-async function scrapeRemoteBoards(cfg: SearchConfig, stats: ScrapeStats, progress: Progress) {
+async function scrapeRemoteBoards(cfg: SearchConfig, stats: ScrapeStats, progress: Progress, reporter: Reporter) {
   const rb = cfg.remoteBoards;
   const keywords = [...new Set((rb.keywords.length ? rb.keywords : cfg.queries.filter((q) => q.enabled).map((q) => q.keywords)).map((k) => k.trim()).filter(Boolean))];
   if (!keywords.length) return;
+  await reporter.checkStop();
+  const node = reporter.node("remote");
+  node.state("running");
   const { jobs, errors } = await fetchRemoteBoards(rb, keywords, progress);
   stats.errors += errors.length;
-  for (const err of errors) progress(`Remote board failed — ${err}`);
+  for (const err of errors) {
+    progress(`Remote board failed — ${err}`);
+    node.error(err);
+  }
   const boards: NonNullable<ScrapeStats["boards"]> = {};
   for (const src of rb.sources) boards[src] = { fetched: 0, matched: 0, inserted: 0, skipped: 0 };
   stats.boards = boards;
   for (const j of jobs) {
     const b = (boards[j.source] ??= { fetched: 0, matched: 0, inserted: 0, skipped: 0 });
     b.fetched++;
-    if (!matchesKeywords(j, keywords) || !withinWindow(j.posted_at, cfg.postedWithin)) continue;
-    if (cfg.maxJobAgeDays && j.posted_at && ageDays({ posted_at: j.posted_at, scraped_at: "" }) > cfg.maxJobAgeDays + 1) continue;
+    const drop = !matchesKeywords(j, keywords)
+      ? "no keyword in title"
+      : !withinWindow(j.posted_at, cfg.postedWithin)
+        ? "outside posted window"
+        : cfg.maxJobAgeDays && j.posted_at && ageDays({ posted_at: j.posted_at, scraped_at: "" }) > cfg.maxJobAgeDays + 1
+          ? "too old"
+          : null;
+    node.count("seen");
+    if (drop) {
+      stats.dropped++;
+      tallyReason(stats, drop);
+      node.count("filtered", 1, drop);
+      continue;
+    }
     b.matched++;
     stats.seen++;
-    if (await repo.jobExists(j.source, j.external_id)) continue;
+    if (await repo.jobExists(j.source, j.external_id)) {
+      stats.known++;
+      node.count("known");
+      continue;
+    }
     if (await repo.findDuplicate(j.company, j.title)) {
       stats.duplicates++;
+      node.count("duplicates");
       continue;
     }
     const job = {
@@ -248,80 +343,68 @@ async function scrapeRemoteBoards(cfg: SearchConfig, stats: ScrapeStats, progres
       search_query: `${BOARD_LABEL[j.source]} (remote)`,
     };
     const reason = openToRegion(j.region, rb) ? filterReason(job, cfg) : `remote region "${j.region}" excludes you`;
-    const id = await repo.insertJob({ ...job, filter_reason: reason });
-    if (id && reason) {
-      stats.filtered++;
-      b.skipped++;
-    } else if (id) {
-      stats.inserted++;
-      b.inserted++;
-    }
+    const id = await repo.insertJob({ ...job, filter_reason: reason, hunt_run_id: reporter.runId, source_node: "remote" });
+    if (id && reason) b.skipped++;
+    else if (id) b.inserted++;
+    countInsert(stats, node, id, reason);
   }
+  for (const [board, v] of Object.entries(boards)) for (const [key, n] of Object.entries(v)) node.sub(BOARD_LABEL[board as keyof typeof BOARD_LABEL] ?? board, key, n);
   progress(
     `Remote boards: ${Object.entries(boards)
       .map(([k, v]) => `${BOARD_LABEL[k as keyof typeof BOARD_LABEL] ?? k} ${v.fetched}→${v.matched}→${v.inserted} new (${v.skipped} filtered)`)
       .join(" · ")}`,
   );
+  node.state(errors.length ? (jobs.length ? "warn" : "failed") : "done");
 }
 
-/** Sources that search by keyword: drop results whose title has none of your keywords. Social/web posts skip this. */
-const KEYWORD_CHECKED = new Set(["kalibrr", "jobstreet", "glints", "greenhouse", "lever", "ashby", "dealls", "techinasia", "karirhub", "mycareersfuture"]);
-
-/** Kalibrr, JobStreet, Glints, Threads and web search: same dedupe and filters as the other sources. */
-async function scrapeExtraSources(cfg: SearchConfig, stats: ScrapeStats, progress: Progress) {
+/** Kalibrr, JobStreet, Glints, Threads and web search: same dedupe and filters as the other sources, counted per source. */
+async function scrapeExtraSources(cfg: SearchConfig, stats: ScrapeStats, progress: Progress, reporter: Reporter) {
   const xs = cfg.extraSources;
   const keywords = [...new Set((xs.keywords.length ? xs.keywords : cfg.queries.filter((q) => q.enabled).map((q) => q.keywords)).map((k) => k.trim()).filter(Boolean))];
-  const { jobs, errors } = await fetchExtraSources(xs, keywords, cfg.postedWithin, progress);
-  if (!jobs.length && !errors.length) return;
-  stats.errors += errors.length;
-  for (const err of errors) progress(`Source failed — ${err}`);
-  const boards = (stats.boards ??= {});
   const needFullAd: FullAdJob[] = [];
-  for (const j of jobs) {
-    const b = (boards[j.source] ??= { fetched: 0, matched: 0, inserted: 0, skipped: 0 });
-    b.fetched++;
-    if (KEYWORD_CHECKED.has(j.source) && !matchesKeywords(j, keywords)) continue;
-    if (!withinWindow(j.posted_at, cfg.postedWithin)) continue;
-    if (cfg.maxJobAgeDays && j.posted_at && ageDays({ posted_at: j.posted_at, scraped_at: "" }) > cfg.maxJobAgeDays + 1) continue;
-    b.matched++;
-    stats.seen++;
-    if (await repo.jobExists(j.source, j.external_id)) continue;
-    if (j.company && (await repo.findDuplicate(j.company, j.title))) {
-      stats.duplicates++;
-      continue;
-    }
-    const job = {
-      source: j.source,
-      external_id: j.external_id,
-      url: j.url,
-      apply_type: "external" as const,
-      title: j.title,
-      company: j.company || EXTRA_SOURCE_LABEL[j.source],
-      company_url: null,
-      company_logo: j.company_logo,
-      location: j.location,
-      employment_type: j.employment_type,
-      seniority: null,
-      industries: null,
-      job_function: null,
-      description_html: j.description_html,
-      description_text: j.description_text,
-      posted_at: j.posted_at,
-      applicants: null,
-      salary: j.salary,
-      search_query: j.query,
-    };
-    const reason = filterReason(job, cfg);
-    const id = await repo.insertJob({ ...job, filter_reason: reason });
-    if (id && reason) {
-      stats.filtered++;
-      b.skipped++;
-    } else if (id) {
-      stats.inserted++;
-      b.inserted++;
-      if ((FULL_AD_SOURCES as readonly string[]).includes(j.source)) needFullAd.push({ id, source: j.source, stage: "new", external_id: j.external_id, url: j.url, employment_type: j.employment_type, salary: j.salary, job_function: null });
-    }
-  }
+  const ctx = { cfg, keywords, stats, reporter, runId: reporter.runId, fullAds: needFullAd };
+  let any = false;
+  // Progress lines also go to the node that is running, as its "now doing" line.
+  let current: NodeId | null = null;
+  const both = xs.agentReach.enabled && xs.agentReach.web && xs.agentReach.threads;
+  const tracked: Progress = (m) => {
+    progress(m);
+    if (!current) return;
+    // agent-reach runs the web and Threads searches as one source.
+    const node = both && (current === "web" || current === "threads") ? (/threads/i.test(m) ? "threads" : "web") : current;
+    reporter.node(node).progress(m);
+  };
+  await fetchExtraSources(
+    xs,
+    keywords,
+    cfg.postedWithin,
+    tracked,
+    async (node, jobs, errors, extra) => {
+      const r = reporter.node(node);
+      if (jobs.length || errors.length) {
+        any = true;
+        stats.boards ??= {};
+      }
+      stats.errors += errors.length;
+      for (const err of errors) {
+        progress(`Source failed — ${err}`);
+        r.error(err);
+      }
+      await ingestSourceJobs(node, jobs, ctx);
+      const status = errors.some((e) => e.includes("LOGIN_NEEDED")) ? "login_needed" : !errors.length ? "done" : jobs.length ? "warn" : "failed";
+      r.state(status, undefined, extra);
+      await reporter.checkStop();
+    },
+    {
+      beforeSource: async (node) => {
+        await reporter.checkStop();
+        current = node;
+        reporter.node(node).state("running");
+      },
+      checkStop: () => reporter.checkStop(),
+    },
+  );
+  if (!any) return;
   // JobStreet and Glints search cards only have a teaser: fetch the full ad for the new jobs.
   if (needFullAd.length) {
     try {
@@ -332,6 +415,7 @@ async function scrapeExtraSources(cfg: SearchConfig, stats: ScrapeStats, progres
       progress(`Full job ads failed — ${(e as Error).message.slice(0, 200)}`);
     }
   }
+  const boards = stats.boards ?? {};
   progress(
     `Extra sources: ${Object.entries(boards)
       .filter(([k]) => k in EXTRA_SOURCE_LABEL)
