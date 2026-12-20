@@ -98,7 +98,7 @@ If you are already signed in, `pnpm signin <site>` prints `LOGIN_OK <site>: alre
 ## Hunt runs
 
 `pnpm hunt` and `pnpm scrape` show live on the Hunt page (`/hunt`), the same as the Run button and the scheduled hunt.
-A plain `pnpm scrape` starts its own run. Inside `pnpm hunt`, the child scripts report into the hunt's run.
+A plain `pnpm scrape` starts its own run. `pnpm hunt` runs its steps in the same process and does not set `HUNT_RUN_ID`. A standalone `pnpm scrape`, `refilter` or enrich script reads `HUNT_RUN_ID` if it is set.
 
 One hunt runs at a time, whoever starts it (button, schedule or terminal).
 If another hunt is running, the command prints this line, starts nothing and exits with code 1:
@@ -120,7 +120,7 @@ Ctrl+C in `pnpm hunt` asks for the same stop. Press it again to quit at once.
 
 | Variable | Effect |
 |---|---|
-| `HUNT_RUN_ID` | Set by `pnpm hunt` for its child scripts (`scrape`, `refilter`, the enrich scripts). They report into that run and do not take the lock. Set it by hand only to attach a script to a run that exists |
+| `HUNT_RUN_ID` | Read by `scrape`, `refilter` and the enrich scripts. They report into that run and do not take the lock. Set it by hand only to attach one of them to an existing run |
 
 ### `Done:` line of `pnpm scrape`
 
@@ -128,7 +128,7 @@ Ctrl+C in `pnpm hunt` asks for the same stop. Press it again to quit at once.
 
 | Key | Counts |
 |---|---|
-| `seen` | Jobs that passed the keyword, posted-window and age pre-filters |
+| `seen` | Remote boards and the extra sources: jobs that passed the keyword, posted-window and age pre-filters. LinkedIn (guest and your login): every card read, so `dropped` stays 0 there |
 | `inserted` | New jobs saved |
 | `filtered` | New jobs saved as filtered out, with the reason in `reasons` |
 | `duplicates` | Jobs whose company and title are already in TrackJob |
