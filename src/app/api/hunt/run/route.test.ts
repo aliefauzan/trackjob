@@ -4,11 +4,12 @@ import { searchConfigSchema } from "@/lib/config";
 const m = vi.hoisted(() => ({
   user: vi.fn(),
   activeRun: vi.fn(),
+  pendingHuntTask: vi.fn(),
   enqueueTask: vi.fn(),
   getConfig: vi.fn(),
 }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: m.user }));
-vi.mock("@/lib/hunt/store", () => ({ activeRun: m.activeRun }));
+vi.mock("@/lib/hunt/store", () => ({ activeRun: m.activeRun, pendingHuntTask: m.pendingHuntTask }));
 vi.mock("@/lib/repo", () => ({ enqueueTask: m.enqueueTask }));
 vi.mock("@/lib/settings", () => ({ getConfig: m.getConfig }));
 
@@ -21,6 +22,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   m.user.mockResolvedValue({ id: "u1" });
   m.activeRun.mockResolvedValue(null);
+  m.pendingHuntTask.mockResolvedValue(null);
   m.enqueueTask.mockResolvedValue(42);
   m.getConfig.mockResolvedValue(searchConfigSchema.parse({ extraSources: { kalibrr: true } }));
 });
@@ -34,6 +36,22 @@ describe("POST /api/hunt/run", () => {
     expect(json.run.id).toBe(7);
     expect(json.error).toMatch(/^Another hunt is running \(run #7, started \d\d:\d\d from the schedule\)\.$/);
     expect(m.enqueueTask).not.toHaveBeenCalled();
+  });
+
+  it("409 while a hunt task is queued, so a second click starts no second hunt", async () => {
+    m.pendingHuntTask.mockResolvedValue({ id: 31, type: "hunt", created_at: "2026-12-21T05:00:00Z" });
+    for (const body of [{ action: "hunt" }, { action: "rate" }, { action: "source", node: "kalibrr" }]) {
+      const res = await post(body);
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toBe("A hunt is queued (task #31) — waiting for the worker.");
+    }
+    expect(m.enqueueTask).not.toHaveBeenCalled();
+  });
+
+  it("202 when no run is active and no hunt task is waiting", async () => {
+    const res = await post({ action: "hunt" });
+    expect(res.status).toBe(202);
+    expect(m.pendingHuntTask).toHaveBeenCalledTimes(1);
   });
 
   it("400 for a node with no Run button", async () => {
@@ -86,6 +104,7 @@ describe("POST /api/hunt/run", () => {
     expect((await post({ action: "signin", site: "threads" })).status).toBe(202);
     expect(m.enqueueTask).toHaveBeenCalledWith("signin", { site: "threads" });
     expect(m.activeRun).not.toHaveBeenCalled();
+    expect(m.pendingHuntTask).not.toHaveBeenCalled();
   });
 
   it("400 for bad site, action, body", async () => {

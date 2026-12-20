@@ -2,7 +2,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { graphNodes } from "@/lib/hunt/catalog";
 import { busyMessage } from "@/lib/hunt/lifecycle";
 import { huntOptionsSchema } from "@/lib/hunt/options";
-import { activeRun } from "@/lib/hunt/store";
+import { activeRun, pendingHuntTask } from "@/lib/hunt/store";
 import type { NodeId } from "@/lib/hunt/types";
 import { z } from "zod";
 import * as repo from "@/lib/repo";
@@ -36,6 +36,9 @@ export async function POST(request: Request) {
       const error = busyMessage(run).replace(/ Not starting\.$/, "");
       return Response.json({ error, run }, { status: 409 });
     }
+    // A Run pressed twice (two tabs, a slow tunnel) must start one hunt, not two back to back.
+    const task = await pendingHuntTask();
+    if (task) return Response.json({ error: `A hunt is queued (task #${task.id}) — waiting for the worker.`, task }, { status: 409 });
   }
 
   let taskId: number;
