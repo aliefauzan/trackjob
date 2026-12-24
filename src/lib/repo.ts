@@ -3,6 +3,7 @@ import { extractSalary } from "./salary";
 import { getDb } from "./db";
 import { isDbId } from "./db-id";
 import { roleKey } from "./role-key";
+import type { VacancyRow } from "./same-vacancy";
 import { sanitizeJobHtml } from "./sanitize-html";
 import { readMatch } from "./stored-json";
 import {
@@ -139,6 +140,14 @@ export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
       : sql`score desc nulls last, scraped_at desc`;
   // Lists never render the HTML description (a third of the table's size); getJob loads it.
   return sql<JobRow[]>`select ${sql.unsafe(LIST_COLUMNS)} from jobs where ${where} order by starred desc, ${order} limit ${f.limit ?? 300}`;
+}
+
+/** Every job that waits for a decision, without its ad: enough to see that two of them are one vacancy (lib/same-vacancy.ts). */
+export async function waitingVacancies(): Promise<VacancyRow[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<VacancyRow[]>`
+    select id, source, title, company, location, score, starred, coalesce(length(description_text), 0) as text_length
+    from jobs where owner_id = ${ownerId} and stage in ('new', 'shortlisted')`;
 }
 
 export async function updateJob(id: number, patch: Partial<Omit<JobRow, "id">>): Promise<void> {
