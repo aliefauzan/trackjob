@@ -5,11 +5,13 @@ const h = vi.hoisted(() => ({
   jobs: [] as Record<string, unknown>[],
   fetchDetail: vi.fn(),
   updateJob: vi.fn(async () => {}),
-  setStage: vi.fn(async () => {}),
+  changeStage: vi.fn(async () => {}),
+  stageNow: "new",
 }));
 
 vi.mock("./db", () => ({ getDb: () => ({}) }));
-vi.mock("./repo", () => ({ listJobs: async () => h.jobs, updateJob: h.updateJob, setStage: h.setStage }));
+vi.mock("./repo", () => ({ listJobs: async () => h.jobs, updateJob: h.updateJob, getJob: async (id: number) => ({ id, stage: h.stageNow }) }));
+vi.mock("./stage-hooks", () => ({ changeStage: h.changeStage }));
 vi.mock("./scraper/linkedin", () => ({
   fetchDetail: h.fetchDetail,
   politeDelay: async () => {},
@@ -27,7 +29,8 @@ const mkReporter = (checkStop: () => Promise<void> = async () => {}) => {
 
 beforeEach(() => {
   h.updateJob.mockClear();
-  h.setStage.mockClear();
+  h.changeStage.mockClear();
+  h.stageNow = "new";
   h.fetchDetail.mockReset();
   h.jobs = [job(1), job(2), job(3)];
 });
@@ -46,9 +49,17 @@ describe("enrichLinkedin", () => {
       "  - c · t: posting not found",
       "Done. Updated 2, closed 1, not found 1.",
     ]);
-    expect(h.setStage).toHaveBeenCalledWith(2, "skipped", expect.any(String));
+    expect(h.changeStage).toHaveBeenCalledWith(2, "skipped", expect.any(String));
     expect(node.sub).toHaveBeenCalledWith("linkedin", "closed");
     expect(node.state).toHaveBeenLastCalledWith("done", undefined, expect.any(Object));
+  });
+
+  it("keeps the stage of a job that was sent during the check", async () => {
+    h.stageNow = "applied";
+    h.jobs = [job(2)];
+    h.fetchDetail.mockResolvedValue({ closed: true, applyType: "unknown" });
+    await enrichLinkedin({ all: false }, () => {}, mkReporter().reporter);
+    expect(h.changeStage).not.toHaveBeenCalled();
   });
 
   it("lets StopRequested propagate and sets no final state", async () => {
