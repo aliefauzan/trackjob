@@ -20,7 +20,7 @@ import { readJobFields } from "@/lib/job-fields";
 import { FOLLOW_UP_NOTE, sentOnDay, withSalary } from "@/lib/apply-rules";
 import { isOpen, latestApplyRuns } from "@/lib/apply-runs";
 import { webUrl } from "@/lib/chrome-tab";
-import { changeStage } from "@/lib/stage-hooks";
+import { changeStage, markSent } from "@/lib/stage-hooks";
 import { addWorkingDays } from "@/lib/working-days";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
 import { cvSourceKind, docxText, fetchGoogleDocText } from "@/lib/cv/read-source";
@@ -133,7 +133,8 @@ export async function cancelTask(id: number) {
 
 export async function setJobStage(jobId: number, stage: Stage, message?: string) {
   if (!STAGES.includes(stage)) throw new Error("Invalid stage");
-  await changeStage(jobId, stage, message);
+  // Also after a rejection by mistake: the follow-up went away with it.
+  await (stage === "applied" ? markSent(jobId, message) : changeStage(jobId, stage, message));
   refresh();
 }
 
