@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { searchConfigSchema } from "@/lib/config";
 import { firecrawlOn, isWeakQuery, parseBoard, placeLabel, queryKey, remoteBoardOn, searchProblem, setRemoteBoard, setWeb, webOn } from "./search-config";
 
-const base = searchConfigSchema.parse({});
+const base = searchConfigSchema.parse({ queries: [{ keywords: "Akuntan" }] });
 
 describe("remote boards", () => {
   it("turns the master switch off with the last board", () => {

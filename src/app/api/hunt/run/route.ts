@@ -1,5 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
-import { graphNodes } from "@/lib/hunt/catalog";
+import { graphNodes, hasKeywords } from "@/lib/hunt/catalog";
 import { busyMessage } from "@/lib/hunt/lifecycle";
 import { huntOptionsSchema } from "@/lib/hunt/options";
 import { activeRun, pendingHuntTask } from "@/lib/hunt/store";
@@ -44,6 +44,7 @@ export async function POST(request: Request) {
   let taskId: number;
   switch (body.action) {
     case "hunt":
+      if (!hasKeywords(await getConfig("search"))) return Response.json({ error: "No search keywords", reason: "keywords" }, { status: 400 });
       taskId = await repo.enqueueTask("hunt", { options: body.options });
       break;
     case "source": {

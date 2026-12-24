@@ -6,7 +6,7 @@ import { activeRun } from "@/lib/hunt/store";
 import { latestApplyRuns, listMail } from "@/lib/apply-runs";
 import { bestMatches } from "@/lib/best-matches";
 import { place } from "@/lib/job-text";
-import { setupSteps } from "@/lib/onboarding";
+import { hasPastApplications, setupSteps } from "@/lib/onboarding";
 import * as repo from "@/lib/repo";
 import { loginsNeeded } from "@/lib/session-status";
 import { setupCopy } from "@/lib/setup-copy";
@@ -31,7 +31,7 @@ export default async function Today() {
   const required = setup.filter((s) => !s.optional);
   const next = required.find((s) => !s.done);
   // Someone who already has applications or matches keeps their day; the open step becomes a notice.
-  if (next && jobs.length === 0 && matches.jobs.length === 0) return <FirstRun steps={required} hunting={(await activeRun()) != null} />;
+  if (next && jobs.length === 0 && matches.jobs.length === 0 && !hasPastApplications(counts)) return <FirstRun steps={required} hunting={(await activeRun()) != null} />;
 
   const tasks = todayTasks(jobs, await latestApplyRuns(jobs.filter((j) => j.stage === "ready").map((j) => j.id)));
   const logins = loginsNeeded();

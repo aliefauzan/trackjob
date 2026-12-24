@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { REMOTE_BOARDS, type ExtraSourcesConfig } from "./config";
+import { REMOTE_BOARDS, type ExtraSourcesConfig, type SearchConfig } from "./config";
 import { lastAssistantStatus } from "./llm/assistants";
 import { runLightweight } from "./llm/lightweight";
 import { cvToText } from "./llm/prompts";
 import * as repo from "./repo";
 import { readSessionStatus } from "./session-status";
 import { getConfig, getProfile, hasLlmApiKey, setConfig } from "./settings";
-import type { Cv } from "./types";
+import type { Cv, Stage } from "./types";
 
 /**
  * First-run helpers shared by the setup script, the `tj` CLI and the app:
@@ -136,9 +136,10 @@ export async function suggestKeywords(cv: Cv): Promise<string[]> {
   return out.keywords.map((k) => k.trim()).filter((k) => k && !seen.has(k.toLowerCase()) && seen.add(k.toLowerCase()));
 }
 
-/** The untouched default query that ships with a new account. */
-export function isDefaultQueries(queries: { keywords: string }[]): boolean {
-  return queries.length === 0 || (queries.length === 1 && queries[0].keywords === "Frontend Developer");
+/** No keywords yet, or the example query that older versions saved. The same job title in another place is a real choice. */
+export function isDefaultQueries(queries: SearchConfig["queries"]): boolean {
+  const [q, ...more] = queries;
+  return !q || (!more.length && q.keywords === "Frontend Developer" && q.location === "Worldwide" && q.remoteOnly);
 }
 
 /**
@@ -155,6 +156,9 @@ export async function setKeywordsFromCv(location = "Indonesia"): Promise<string[
   await setConfig("search", { ...now, queries: keywords.map((k) => ({ keywords: k, location, enabled: true, remoteOnly: false })) });
   return keywords;
 }
+
+/** Applications that ended keep Hari ini too: a first rejection must not bring the start page back. */
+export const hasPastApplications = (counts: Pick<Record<Stage, number>, "accepted" | "rejected" | "withdrawn">) => counts.accepted + counts.rejected + counts.withdrawn > 0;
 
 // --- Setup checklist -----------------------------------------------------------
 
