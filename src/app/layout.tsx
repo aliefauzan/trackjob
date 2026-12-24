@@ -102,7 +102,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </NavLink>
         </nav>
 
-        <div className="pointer-events-none fixed right-4 bottom-24 z-50 w-[min(22rem,calc(100vw-2rem))] lg:right-7 lg:bottom-7">
+        {/* Task cards: over the bottom of the page on a phone, in the empty part of the sidebar on a laptop. */}
+        <div className="pointer-events-none fixed right-4 bottom-24 z-50 w-[min(22rem,calc(100vw-2rem))] lg:right-auto lg:bottom-3 lg:left-3 lg:w-50">
           <div className="pointer-events-auto">
             <TaskWatcher />
           </div>

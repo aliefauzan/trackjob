@@ -225,7 +225,7 @@ function FoundCard({ rows }: { rows: SiteRow[] }) {
           {found.map((r) => <li key={r.key}><BarRow logo label={r.name} value={r.found} max={found[0].found} tone="bar" /></li>)}
         </ul>
       ) : (
-        <p className="mt-2 text-[14px] leading-5 text-muted-foreground">Semua yang ketemu sudah pernah masuk TrackJob atau nggak lolos saringan.</p>
+        <p className="mt-2 text-[14px] leading-5 text-muted-foreground">{rows.some((r) => r.state === "done") ? "Semua yang ketemu sudah pernah masuk TrackJob atau nggak lolos saringan." : "Pencariannya selesai sebelum ada situs yang beres dicek."}</p>
       )}
       {rest.some(([, v]) => v) && (
         <div className="mt-4 space-y-1 border-t border-border pt-3.5 text-[13px] leading-[18px] text-muted-foreground">

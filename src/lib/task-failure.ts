@@ -39,3 +39,10 @@ export function failureReason(error: string | null | undefined): string {
   if (known) return known[1];
   return e ? e.slice(0, 300) : "Alasannya nggak kecatat.";
 }
+
+/** What the failure card says: the same reason as Aktivitas, and where to fix it when that is the assistant's settings. */
+export function failureCard(error: string | null | undefined): { text: string; fix: { href: string; label: string } | null } {
+  const text = failureReason(error);
+  const assistant = /^(Claude|Codex|Antigravity) belum login|Pengaturan, Asisten AI/.test(text);
+  return { text, fix: assistant ? { href: "/settings?tab=ai", label: "Buka Pengaturan, Asisten AI" } : null };
+}

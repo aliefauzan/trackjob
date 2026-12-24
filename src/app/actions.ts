@@ -401,7 +401,10 @@ export async function saveAnswer(formData: FormData) {
   const id = Number(formData.get("id") || 0) || undefined;
   const question = String(formData.get("question") ?? "").trim();
   const answer = String(formData.get("answer") ?? "").trim();
-  if (!question) return;
+  if (!question) return { ok: false as const, error: "Tulis pertanyaannya dulu." };
+  // Two rows for one question: a form could get either of them.
+  const same = (await repo.listAnswers()).find((a) => a.id !== id && a.question.trim().toLowerCase() === question.toLowerCase());
+  if (same) return { ok: false as const, error: "Pertanyaan ini sudah ada. Ubah jawaban yang itu aja." };
   await repo.upsertAnswer({ id, question, answer, tags: String(formData.get("tags") ?? "").trim() || undefined });
   refresh();
 }

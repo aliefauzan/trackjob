@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureReason, taskFailed } from "./task-failure";
+import { failureCard, failureReason, taskFailed } from "./task-failure";
 
 describe("failureReason", () => {
   it.each([
@@ -26,6 +26,19 @@ describe("failureReason", () => {
   });
   it("does not read a job id or count as an HTTP status", () => {
     expect(failureReason("Document 4012 has no text")).toBe("Document 4012 has no text");
+  });
+});
+
+describe("failureCard", () => {
+  it("says a login failure in plain words and links to the assistant settings", () => {
+    const card = failureCard("Claude error: Failed to authenticate: OAuth session expired and could not be refreshed — run `claude auth login`");
+    expect(card.text).toBe("Claude belum login. Jalanin `claude auth login` di terminal, lalu coba lagi.");
+    expect(card.fix).toEqual({ href: "/settings?tab=ai", label: "Buka Pengaturan, Asisten AI" });
+    expect(failureCard("AI API error 401: Incorrect API key provided").fix).not.toBeNull();
+  });
+  it("has no link when the assistant is not the problem", () => {
+    expect(failureCard("Job 5918 not found")).toEqual({ text: "Lokernya sudah dihapus.", fix: null });
+    expect(failureCard("LinkedIn HTTP 429").fix).toBeNull();
   });
 });
 

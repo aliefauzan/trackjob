@@ -66,8 +66,9 @@ export function CvEditor({
           </button>
         </div>
         <div className="flex items-center gap-3">
-          <span role="status" className={`text-[13px] ${dirty && !pending ? "font-medium text-warning" : msg?.ok ? "text-success" : "text-destructive"}`}>
-            {dirty && !pending ? "Belum disimpan" : msg?.text}
+          <span role="status" className={`text-[13px] ${msg && !msg.ok ? "text-destructive" : dirty && !pending ? "font-medium text-warning" : "text-success"}`}>
+            {/* Why it was not saved comes first: a failed save also leaves the edits unsaved. */}
+            {msg && !msg.ok ? msg.text : dirty && !pending ? "Belum disimpan" : msg?.text}
           </span>
           <button type="button" className="btn btn-primary" onClick={save} disabled={pending}>
             {pending && <Loader2 className="size-3.5 animate-spin" />} {saveLabel}

@@ -6,9 +6,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { cancelTask, runTask, setJobStage } from "@/app/actions";
 import { STAGE_LABEL, STAGES, type Stage, type TaskRow, type TaskType } from "@/lib/types";
+import { failureCard } from "@/lib/task-failure";
 import { reach, reachError } from "./offline";
 import { ageLabel, toDate } from "./ui";
-import { finishClock, formatDuration, STUCK_QUEUE_MS, taskProgress, TOAST_MAX, toastCards } from "@/lib/task-progress";
+import { finishClock, formatDuration, STUCK_QUEUE_MS, taskProgress, toastCards } from "@/lib/task-progress";
 
 // ---------------------------------------------------------------------------
 // Sidebar nav link with active state
@@ -122,25 +123,44 @@ export function TaskWatcher() {
     };
   }, [router]);
 
+  // On a phone the cards float over the page: the page gets that much more room at the bottom,
+  // so every button can be scrolled out from under them. (On a laptop they sit in the sidebar.)
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const root = document.documentElement;
+    const watch = new ResizeObserver(() => root.style.setProperty("--toast-h", `${el.offsetHeight}px`));
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--toast-h");
+    };
+  }, []);
+
   const cards = toastCards(active);
-  const moreFailed = failed.length - TOAST_MAX;
+  const moreFailed = failed.length - 1;
   return (
-    <div className="space-y-2">
+    <div ref={box} className="max-h-[40dvh] space-y-2 overflow-y-auto lg:max-h-[max(9rem,calc(100dvh-27rem))]">
       {moreFailed > 0 && (
         <p className="flex items-center justify-between gap-3 rounded-[14px] bg-tone-red px-3 py-2 text-[13px] text-destructive shadow-lg">
           <Link href="/activity" className="font-medium underline underline-offset-3">{moreFailed} tugas lain juga gagal</Link>
           <button type="button" className="font-medium" onClick={() => setFailed([])}>Tutup semua</button>
         </p>
       )}
-      {failed.slice(-TOAST_MAX).map((f) => (
-        <div key={f.id} className="rounded-[14px] bg-tone-red p-3 text-[13px] text-destructive shadow-lg">
-          <div className="flex justify-between font-medium">
-            {TASK_LABEL[f.type]} gagal
-            <button aria-label="Tutup pesan" onClick={() => setFailed((x) => x.filter((y) => y.id !== f.id))}>×</button>
+      {failed.slice(-1).map((f) => {
+        const { text, fix } = failureCard(f.error);
+        return (
+          <div key={f.id} role="status" className="rounded-[14px] bg-tone-red p-3 text-[13px] text-destructive shadow-lg">
+            <div className="flex items-start justify-between gap-2 font-medium">
+              {TASK_LABEL[f.type]} gagal
+              <button type="button" aria-label="Tutup pesan" className="-m-2 flex size-8 shrink-0 items-center justify-center max-md:size-10" onClick={() => setFailed((x) => x.filter((y) => y.id !== f.id))}>×</button>
+            </div>
+            <div className="mt-0.5 line-clamp-5 [overflow-wrap:anywhere]">{text}</div>
+            {fix && <Link href={fix.href} className="mt-1 inline-block font-medium underline underline-offset-3">{fix.label}</Link>}
           </div>
-          <div className="mt-0.5 line-clamp-4 break-words">{f.error}</div>
-        </div>
-      ))}
+        );
+      })}
       {cards.shown.map((t) => {
         const view = taskProgress(t.progress, t.started_at, now);
         const queuedMs = Math.max(0, now - Date.parse(t.created_at));

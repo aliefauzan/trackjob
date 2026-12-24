@@ -4,6 +4,7 @@ import { Loader2, Plus } from "lucide-react";
 import { useState, useTransition, type ReactNode } from "react";
 import { removeAnswer, saveAnswer } from "@/app/actions";
 import { Modal } from "@/components/modal";
+import { reachError } from "@/components/offline";
 import { questionName } from "@/lib/answer-topics";
 
 interface Row {
@@ -25,8 +26,9 @@ export function AnswerButton({ row, className, children }: { row: Row; className
     start(async () => {
       setError(null);
       try {
-        await work();
-        setOpen(false);
+        const problem = reachError(await work());
+        if (problem) setError(problem);
+        else setOpen(false);
       } catch {
         setError(failed);
       }
@@ -37,7 +39,12 @@ export function AnswerButton({ row, className, children }: { row: Row; className
       <button type="button" className={className} onClick={() => setOpen(true)} aria-label={isNew ? undefined : `${row.answer ? "Ubah" : "Jawab"}: ${name}`}>{children}</button>
       <Modal open={open} onClose={() => setOpen(false)} title={isNew ? "Tambah jawaban" : row.answer ? "Ubah jawaban" : name} sub="Tulis sebahasa sama formnya. Buat pertanyaan ya atau tidak, tulis Yes atau No saja">
         <form
-          action={(fd) => run(() => saveAnswer(fd), "Belum kesimpan. Coba lagi.")}
+          // onSubmit, not action: a form action clears what was typed when the answer is refused.
+          onSubmit={(e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            run(() => saveAnswer(fd), "Belum kesimpan. Coba lagi.");
+          }}
           className="space-y-4"
         >
           {row.id && <input type="hidden" name="id" value={row.id} />}
