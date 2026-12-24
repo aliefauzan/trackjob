@@ -213,7 +213,7 @@ What the page must show (spec §2–§5, §9, §10):
 
 **Files:**
 - Modify: `docs/CLI.md` (hunt lock, Stop, `HUNT_RUN_ID`, new `Done:` keys), `README.md` (one paragraph + link to `/hunt`)
-- Modify (outside the repo, not committed there): `/Users/af/af-data/CLAUDE.md` — under "Cara kerja harian TrackJob", one line: hunts started by Claude show live at `http://127.0.0.1:3000/hunt`; a busy lock prints "Another hunt is running".
+- Modify (outside the repo, not committed there): the user's own `CLAUDE.md` — under "Cara kerja harian TrackJob", one line: hunts started by Claude show live at `http://127.0.0.1:3000/hunt`; a busy lock prints "Another hunt is running".
 
 - [ ] **Step 1:** Write the docs.
 - [ ] **Step 2:** `pnpm typecheck && pnpm test && pnpm lint` → all green.

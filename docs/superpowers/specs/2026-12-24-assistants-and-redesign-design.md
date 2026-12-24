@@ -88,7 +88,6 @@ Satu fungsi `applicationTotals()` di `repo.ts`, dipakai halaman Hari ini, Analit
 - Dibalas: terkirim, dan tahapnya bukan `applied`.
 - Lanjut: tahap `screening` sampai `accepted`.
 
-Per 24 Desember hasilnya 128, 34, dan 8. Sekarang halaman Today menampilkan 78 terkirim dan `tj stats` 32, karena sebagian lamaran tidak punya tanggal kirim atau riwayat tahap.
 
 **Fitur lama yang tidak boleh hilang**
 

@@ -12,8 +12,8 @@ describe("todayTasks", () => {
   });
   it("merges the same task at the same company into one card", () => {
     const t = todayTasks([
-      job({ company: "micro1", stage: "assessment", waiting_on: "me", todo: "Ikut interview AI", next_action_at: "2026-11-21T02:10:00Z" }),
-      job({ company: "micro1", stage: "assessment", waiting_on: "me", todo: "Ikut interview AI", next_action_at: "2026-11-21T02:04:00Z" }),
+      job({ company: "Example AI", stage: "assessment", waiting_on: "me", todo: "Ikut interview AI", next_action_at: "2026-11-21T02:10:00Z" }),
+      job({ company: "Example AI", stage: "assessment", waiting_on: "me", todo: "Ikut interview AI", next_action_at: "2026-11-21T02:04:00Z" }),
     ], new Map(), now);
     expect(t).toHaveLength(1);
     expect(t[0]).toMatchObject({ title: "Ikut interview AI", detail: "2 posisi", dueAt: "2026-11-21T02:04:00Z" });
