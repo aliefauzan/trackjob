@@ -27,9 +27,14 @@ export function isListPage(title: string): boolean {
   );
 }
 
+/** Work at a school, or work where you learn: "Bootcamp Instructor", "Program magang ini membekali kamu …". */
+const COURSE_WORK = /\b(instructor|instruktur|mentor|teacher|pengajar|tutor|trainer|manager|coordinator|koordinator|staff|admin|sales|marketing|magang|intern(?:ship)?|trainee|apprentice(?:ship)?)\b/i;
+
 /** Sells or gives lessons instead of a job: "Bootcamp Data", "Program Backend Golang membekali kamu …". */
 export function isCourse(title: string, text: string): boolean {
-  return /\b(bootcamp|kursus|kelas online)\b/i.test(title) || /\bprogram\b[^\n.]{0,60}\bmembekali (?:kamu|anda|peserta)\b/i.test(text);
+  if (COURSE_WORK.test(title)) return false;
+  const lessons = /\bprogram\b[^\n.]{0,60}\bmembekali (?:kamu|anda|peserta)\b/i.exec(text);
+  return /\b(bootcamp|kursus|kelas online)\b/i.test(title) || (!!lessons && !COURSE_WORK.test(lessons[0]));
 }
 
 /** Closed, or the last day to apply has passed. */
