@@ -83,6 +83,9 @@ Jalankan `pnpm check` dulu. Tiap baris yang gagal menampilkan cara memperbaikiny
 | Setup berhenti di "container runtime did not start" | Buka Docker Desktop atau jalankan `colima start`, lalu ulangi `./setup.sh` |
 | App tidak terbuka atau database mati | `pnpm launch`, lalu `pnpm check` |
 | Lowongan ketemu tapi tidak ada skor | `pnpm check`. Kalau asistennya logout: `claude auth login` atau `codex login`, lalu `pnpm hunt` lagi |
+| Halaman login muncul dengan tulisan "Database-nya belum jalan" | Buka Docker, tunggu sebentar, lalu klik "Coba lagi". Kalau tetap mati: `pnpm launch` |
+| CV PDF gagal dibaca | PDF hasil scan tidak punya teks. Tempel isi CV sebagai teks di **Profil dan CV** |
+| Asisten bilang sudah login, tapi TrackJob bilang belum | Login-nya sudah dicabut. Logout dulu, lalu login lagi: `codex logout` dan `codex login`, atau `claude auth logout` dan `claude auth login` |
 | Output berisi `LOGIN_NEEDED threads` atau `LOGIN_NEEDED linkedin` | `pnpm signin <site>`, login sendiri di jendela yang terbuka |
 | Claude Code logout terus | Versi sebelum 2.1.329 punya bug ini di macOS. Jalankan `claude update` (Homebrew: `brew upgrade --cask claude-code`), lalu `claude auth login` |
 | Port 3000 dipakai aplikasi lain | Tidak perlu apa-apa. `pnpm launch` memakai port berikutnya dan membuka alamat yang benar |

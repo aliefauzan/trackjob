@@ -17,6 +17,7 @@ import { runAsOwner } from "../lib/auth";
 import { fullLink } from "../lib/cv/safe-href";
 import { readCvSource } from "../lib/cv/read-source";
 import { closeDb, getDb } from "../lib/db";
+import { failureReason } from "../lib/task-failure";
 import { applySourcePreset, setKeywordsFromCv } from "../lib/onboarding";
 import { getConfig, getProfile, setConfig } from "../lib/settings";
 
@@ -43,7 +44,7 @@ async function main() {
           const res = await importCv(await readCvSource(source), log);
           log(`CV imported: ${res.name}, ${res.experience} experience entries.`);
         } catch (e) {
-          log(`CV import failed: ${(e as Error).message.split("\n")[0].slice(0, 300)} Import it later in the app (Profile).`);
+          log(`CV import failed: ${failureReason((e as Error).message)} Import it later in the app: Profil dan CV.`);
         }
       }
     }
@@ -64,19 +65,19 @@ async function main() {
       };
       if (JSON.stringify(filled) !== JSON.stringify(a)) {
         await setConfig("applicant", filled);
-        log("Applicant details filled from the CV. Check them in Profile.");
+        log("Applicant details filled from the CV. Check them in Profil dan CV.");
       }
       try {
         const kw = await setKeywordsFromCv(arg("--location") ?? "Indonesia");
-        if (kw.length) log(`Search keywords from your CV: ${kw.join(", ")}. Change them in Settings.`);
+        if (kw.length) log(`Search keywords from your CV: ${kw.join(", ")}. Change them in Pengaturan.`);
       } catch (e) {
-        log(`Could not suggest keywords: ${(e as Error).message.split("\n")[0].slice(0, 160)}. Set them in Settings.`);
+        log(`Could not suggest keywords: ${(e as Error).message.split("\n")[0].slice(0, 160)}. Set them in Pengaturan.`);
       }
-    } else log("No master CV yet. Upload one in the app (Profile): scores and tailored CVs need it.");
+    } else log("No master CV yet. Upload one in the app (Profil dan CV): scores and tailored CVs need it.");
 
     const preset = await applySourcePreset();
     log(preset.sources.length || preset.companiesAdded ? `Job sources on: ${preset.sources.join(", ") || "(already on)"}. Career boards added: ${preset.companiesAdded}.` : "Job sources were already on.");
-    log("Next in the app: answer the common form questions once (Answers), so forms fill themselves.");
+    log("Next in the app: answer the common form questions once (Jawaban form), so forms fill themselves.");
   });
 }
 
