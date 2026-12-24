@@ -116,6 +116,7 @@ const MODE = /\s*\((remote|hybrid|on-?\s?site|see post)\)\s*$/i;
 /** A part that says how you work, not where: "on Site", "hybrid", "remote ID". */
 const MODE_PART = /^(remote|hybrid|on-?\s?site)(?: ID)?$/i;
 const NO_PLACE = /^(see post(ing)?|location not stated|local|abroad)$/i;
+const ALMOST_EVERYWHERE = /^almost anywhere$/i;
 const EVERYWHERE = /^(worldwide|anywhere( in the world)?|global)$/i;
 /** More parts than an address has: a list of the countries that may apply. */
 const COUNTRY_LIST = 5;
@@ -129,7 +130,8 @@ export function place(raw: string | null | undefined, short = false): string | n
   const seen = new Set<string>();
   let parts: string[] = [];
   // Boards separate places and work mode with commas or with " · ".
-  for (const piece of (raw ?? "").split(/,| · /)) {
+  // Some add the country code once more: "Jakarta, Indonesia | ID".
+  for (const piece of (raw ?? "").replace(/\s*\|\s*[A-Z]{2}\s*$/, "").split(/,| · /)) {
     const tail = piece.match(MODE)?.[1];
     if (tail && !/^see/i.test(tail)) mode ??= tail;
     const p = piece.replace(MODE, "").trim();
@@ -139,6 +141,7 @@ export function place(raw: string | null | undefined, short = false): string | n
     seen.add(p.toLowerCase());
   }
   const how = mode && mode.toLowerCase().replace(/on-?\s?site/, "di kantor");
+  if (parts.some((p) => ALMOST_EVERYWHERE.test(p))) return how === "remote" ? "Remote, hampir seluruh dunia" : "Hampir seluruh dunia";
   if (parts.some((p) => EVERYWHERE.test(p))) return how === "remote" ? "Remote, seluruh dunia" : "Seluruh dunia";
   if (!parts.length) return how ? how.charAt(0).toUpperCase() + how.slice(1) : null;
   if (short && parts.length >= COUNTRY_LIST) {
@@ -154,7 +157,14 @@ export function place(raw: string | null | undefined, short = false): string | n
 export function pay(raw: string | null | undefined): string | null {
   const text = raw?.trim();
   if (!text) return null;
+  // "Salary/Wage Range or Industry Benchmark: 60000000 - 120000000 IDR Monthly IDR 60000000.00 …"
+  const bare = /(?<!\d)(\d{7,9})(?:\.00)?\s*[–-]\s*(\d{7,9})(?:\.00)?\s*IDR\b\s*(month|year|annual)?/i.exec(text);
+  if (bare) {
+    const [from, to] = [bare[1], bare[2]].map((n) => (Math.round(Number(n) / 10_000) / 100).toLocaleString("id-ID"));
+    return `Rp ${from === to ? from : `${from}–${to}`} juta${bare[3] ? ` per ${/^month/i.test(bare[3]) ? "bulan" : "tahun"}` : ""}`;
+  }
   return text
+    .replace(/(\d)\.00(?!\d)/g, "$1")
     .replace(/^(?:rentang gaji|gaji|(?:salary|pay|compensation)(?: pay)? range|salary|compensation|kompensasi)(?: \(per bulan\))?(?:\s*:\s*|\s+(?=(?:Rp|IDR|USD|\$)))/i, "")
     .replace(/^asked:\s*/i, "Diminta ")
     .replace(/\s*(?:\/\s*(?:mo(?:nth(?:ly)?)?|bulan)\b|per month\b)/gi, " per bulan")
@@ -163,7 +173,7 @@ export function pay(raw: string | null | undefined): string | null {
     .replace(/\b(?:IDR|Rp)\.?\s?(\d{1,3})[.,](\d)(\d)0[.,]000(?:[.,]00)?\b/gi, (_, a, b, c) => `Rp ${a}${b === "0" && c === "0" ? "" : `,${b}${c === "0" ? "" : c}`} juta`)
     .replace(/(\d)\.(\d+)(?=\s*(?:[–-]\s*[\d.]+\s*)?jt\b)/g, "$1,$2")
     .replace(/\s*jt\b/gi, " juta")
-    .replace(/juta(?: per bulan)?\s*(?:[–-]|to|sampai)\s*(?=(?:Rp\s?)?\d)/gi, "juta–")
+    .replace(/juta(?: per (?:bulan|tahun|jam))?\s*(?:[–-]|to|sampai)\s*(?=(?:Rp\s?)?\d)/gi, "juta–")
     .replace(/juta–(\d{1,3})[.,](\d)(\d)0[.,]000/g, (_, a, b, c) => `juta–Rp ${a}${b === "0" && c === "0" ? "" : `,${b}${c === "0" ? "" : c}`} juta`)
     .replace(/Rp\s?([\d,]+) juta–Rp\s?([\d,]+) juta/g, "Rp $1–$2 juta")
     .replace(/^(.*\d) per (bulan|jam|tahun)(\s*[–-].*) per \2$/, "$1$3 per $2")

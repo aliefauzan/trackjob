@@ -77,7 +77,7 @@ describe("pay", () => {
     ["Compensation Range: $140K - $160K", "$140K - $160K"],
     ["Rp 8.000.000 - 12,000,000 per month", "Rp 8–12 juta per bulan"],
     ["Salary IDR 8,000,000 to 11,000,000 per month", "Rp 8–11 juta per bulan"],
-    ["€3,000.00/month - €5,000.00/month", "€3,000.00 - €5,000.00 per bulan"],
+    ["€3,000.00/month - €5,000.00/month", "€3,000 - €5,000 per bulan"],
     ["Asked: USD 1000/month", "Diminta USD 1000 per bulan"],
     ["Rp 12.750.000 per month", "Rp 12,75 juta per bulan"],
     ["Gaji: Rp 8.000.000 - Rp 8.000.000 / monthly", "Rp 8 juta per bulan"],
@@ -85,6 +85,9 @@ describe("pay", () => {
     ["USD 85–85 /hour", "USD 85 per jam"],
     ["Salary Range: $115,200—$162,000 USD", "$115,200—$162,000 USD"],
     ["Rp 5-5.5 jt", "Rp 5-5,5 juta"],
+    ["Salary/Wage Range or Industry Benchmark: 6000000 - 12500000 IDR Monthly IDR 6000000.00 12500000.00", "Rp 6–12,5 juta per bulan"],
+    ["IDR 8,000,000.00/yr - IDR 8,900,000.00/yr", "Rp 8–8,9 juta per tahun"],
+    ["$140,000.00/yr - $180,000.00/yr", "$140,000 - $180,000 per tahun"],
     [null, null],
   ])("%s", (raw, out) => expect(pay(raw)).toBe(out));
 });
@@ -128,4 +131,9 @@ describe("foundVia", () => {
 
 it("shows the salary line of a note in Indonesian", () => {
   expect(noteText("Lewat Rina\nSalary asked: 7000000")).toBe("Lewat Rina\nGaji yang lo isi di form: 7000000");
+});
+
+it("says where in plain words, also for odd spellings", () => {
+  expect(place("Remote · almost anywhere")).toBe("Remote, hampir seluruh dunia");
+  expect(place("Jakarta, , Indonesia | ID")).toBe("Jakarta");
 });
