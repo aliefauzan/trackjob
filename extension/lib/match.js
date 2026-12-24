@@ -117,6 +117,24 @@
     }
   };
 
+  /** Query keys that name the job, as in src/lib/chrome-tab.ts: "embed/job_app?token=1" and "?token=2" are two forms. */
+  const JOB_KEY = /^(gh_jid|jk|jid|id|token|job|job_?id|currentjobid|req|req_?id|requisition_?id|posting_?id|vacancy_?id)$/i;
+  const jobKeys = (url) => {
+    try {
+      return [...new URL(url).searchParams].filter(([k]) => JOB_KEY.test(k));
+    } catch {
+      return [];
+    }
+  };
+
+  /** Of the jobs on the page's path, the one its query names. Null when the query names another, or it could be several. */
+  const sameForm = (jobs, tabUrl) => {
+    const tab = new Map(jobKeys(tabUrl));
+    const open = jobs.filter((j) => jobKeys(j.url).every(([k, v]) => !tab.has(k) || tab.get(k) === v));
+    const named = open.find((j) => jobKeys(j.url).some(([k]) => tab.has(k)));
+    return named ?? open.find((j) => !jobKeys(j.url).length) ?? (open.length === 1 ? open[0] : null);
+  };
+
   const words = (s) => new Set(norm(s).split(" ").filter((w) => w.length > 2));
 
   /**
@@ -134,7 +152,7 @@
     }
     const key = urlKey(tabUrl);
     if (key) {
-      const hit = jobs.find((j) => urlKey(j.url) === key);
+      const hit = sameForm(jobs.filter((j) => urlKey(j.url) === key), tabUrl);
       if (hit) return hit;
     }
     let haystackUrl = "";

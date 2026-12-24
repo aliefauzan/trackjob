@@ -130,6 +130,15 @@ describe("matchJob", () => {
     expect(M.matchJob(jobs, "https://jobs.lever.co/acme/abc-123/?lever-source=LinkedIn", "")?.id).toBe(2);
   });
 
+  it("tells forms on one address apart by the job in the query, so the CV of another job is never attached", () => {
+    const at = "https://job-boards.greenhouse.io/embed/job_app";
+    const forms = [job({ id: 1, company: "Zeta", url: `${at}?for=zeta&token=11` }), job({ id: 2, company: "Beta", url: `${at}?for=beta&token=22` })];
+    expect(M.matchJob(forms, `${at}?token=22&utm_source=x`, "")?.id).toBe(2);
+    expect(M.matchJob(forms, `${at}?token=33`, "")).toBeNull();
+    expect(M.matchJob(forms, at, "")).toBeNull();
+    expect(M.matchJob(forms.slice(1), at, "")?.id).toBe(2);
+  });
+
   it("falls back to the company in the ATS URL, tie-broken by job title", () => {
     expect(M.matchJob(jobs, "https://jobs.lever.co/acme/zzz-999/apply", "Acme - iOS Developer")?.id).toBe(3);
     expect(M.matchJob(jobs, "https://boards.greenhouse.io/gojek/jobs/55", "Job Application for iOS Engineer")?.id).toBe(1);
