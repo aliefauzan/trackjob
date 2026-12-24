@@ -427,6 +427,16 @@ export async function cancelTask(id: number): Promise<void> {
   `;
 }
 
+/** Interview material, a CV or a message for a job that is over would only cost AI time. Running work ends by itself. */
+export async function cancelQueuedForJob(jobId: number): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`
+    update tasks set status = 'cancelled', finished_at = now()
+    where owner_id = ${ownerId} and status = 'queued' and type in ('prep', 'tailor', 'message', 'outreach')
+    and (payload::jsonb ->> 'jobId')::integer = ${jobId}
+  `;
+}
+
 /** Worker-only recovery across all owners. */
 export async function requeueStaleTasks(): Promise<void> {
   await getDb()`update tasks set status = 'queued', started_at = null where status = 'running'`;

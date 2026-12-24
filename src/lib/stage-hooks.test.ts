@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ closeApplyRun: vi.fn(async () => {}), reopenSentRun: vi.fn(async () => {}), setStage: vi.fn(async () => undefined), updateJob: vi.fn(async () => {}), enqueueTask: vi.fn(async () => 1), job: undefined as object | undefined }));
+const m = vi.hoisted(() => ({ closeApplyRun: vi.fn(async () => {}), reopenSentRun: vi.fn(async () => {}), setStage: vi.fn(async () => undefined), updateJob: vi.fn(async () => {}), cancelQueuedForJob: vi.fn(async () => {}), enqueueTask: vi.fn(async () => 1), job: undefined as object | undefined }));
 vi.mock("./auth", () => ({ currentOwnerId: async () => "o" }));
 vi.mock("./db", () => ({ getDb: () => vi.fn() }));
 vi.mock("./settings", () => ({ getConfig: async () => ({ autoPrepOnInterview: true, followUpAfterDays: 7 }) }));
-vi.mock("./repo", () => ({ getJob: async () => m.job, setStage: m.setStage, updateJob: m.updateJob, enqueueTask: m.enqueueTask }));
+vi.mock("./repo", () => ({ getJob: async () => m.job, setStage: m.setStage, updateJob: m.updateJob, enqueueTask: m.enqueueTask, cancelQueuedForJob: m.cancelQueuedForJob }));
 vi.mock("./apply-runs", async () => ({ ...(await vi.importActual<object>("./apply-runs")), closeApplyRun: m.closeApplyRun, reopenSentRun: m.reopenSentRun }));
 
 const { changeStage, markSent } = await import("./stage-hooks");
@@ -57,4 +57,12 @@ it("an application marked as sent outside the dialog gets a follow-up too, but k
   m.job = { id: 1, stage: "ready", applied_at: null, next_action_at: "2027-01-04T02:00:00Z" };
   await markSent(1, "x");
   expect(m.updateJob).not.toHaveBeenCalled();
+});
+
+it("drops waiting AI work when the application is over, and only then", async () => {
+  await changeStage(1, "rejected");
+  expect(m.cancelQueuedForJob).toHaveBeenCalledWith(1);
+  m.cancelQueuedForJob.mockClear();
+  await changeStage(1, "interview_hr");
+  expect(m.cancelQueuedForJob).not.toHaveBeenCalled();
 });

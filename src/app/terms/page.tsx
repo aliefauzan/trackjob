@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Contact, LegalPage } from "@/components/legal";
+import { LegalPage } from "@/components/legal";
 
 export const metadata = { title: "Ketentuan" };
 
@@ -29,12 +29,12 @@ export default function TermsPage() {
 
       <section>
         <h2>Berhenti pakai</h2>
-        <p>Lo bisa berhenti pakai TrackJob dan minta data lo dihapus kapan aja. Akses bisa ditangguhkan buat akun yang menyalahgunakan layanan.</p>
+        <p>Lo bisa berhenti pakai TrackJob dan menghapus data lo kapan aja. Akses bisa ditangguhkan buat akun yang menyalahgunakan layanan.</p>
       </section>
 
       <section>
-        <h2>Perubahan dan kontak</h2>
-        <p>Ketentuan ini bisa diperbarui; tanggal di atas menunjukkan versi terbarunya. Kontak: <Contact />.</p>
+        <h2>Perubahan</h2>
+        <p>Ketentuan ini bisa diperbarui; tanggal di atas menunjukkan versi terbarunya.</p>
       </section>
     </LegalPage>
   );

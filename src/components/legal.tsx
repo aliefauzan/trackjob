@@ -3,13 +3,9 @@ import type { ReactNode } from "react";
 import { PageHead } from "@/components/ui";
 import { getCurrentUser } from "@/lib/auth";
 
-export const LEGAL_CONTACT = "uumaarrrrr22@gmail.com";
-export const LEGAL_UPDATED = "10 Oktober 2026";
+export const LEGAL_UPDATED = "25 Desember 2026";
 
 const BODY = "space-y-5 text-[15px] leading-[23px] text-[#45413f] [&_a]:font-medium [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-3 [&_h2]:mb-1 [&_h2]:text-[16px] [&_h2]:leading-[22px] [&_h2]:font-semibold [&_h2]:text-foreground [&_li]:mt-1.5 [&_strong]:font-semibold [&_strong]:text-foreground [&_ul]:list-disc [&_ul]:pl-5";
-
-/** The email address in the running text. */
-export const Contact = () => <a href={`mailto:${LEGAL_CONTACT}`} className="[overflow-wrap:anywhere]">{LEGAL_CONTACT}</a>;
 
 /** Privasi and Ketentuan. Signed out it is a page of its own; signed in it sits in the app's sheet. */
 export async function LegalPage({ title, children }: { title: string; children: ReactNode }) {

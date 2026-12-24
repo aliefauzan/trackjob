@@ -298,13 +298,12 @@ export function ageLabel(iso: string | null | undefined, now: number = Date.now(
   return `${Math.floor(days / 365)} tahun lalu`;
 }
 
-/** "Hari ini", "Kemarin", or "20 Nov". */
+/** "Hari ini" or "20 Nov". Its age stands next to it, so "Kemarin" would say the same thing twice. */
 export function fmtPosted(iso: string | null | undefined): string {
   if (!iso) return "–";
   if (isDateOnly(iso)) return fmtDate(iso);
   const dayDiff = Math.round((startOfDay(new Date()) - startOfDay(toDate(iso))) / 86_400_000);
   if (dayDiff === 0) return "Hari ini";
-  if (dayDiff === 1) return "Kemarin";
   return fmtDate(iso);
 }
 

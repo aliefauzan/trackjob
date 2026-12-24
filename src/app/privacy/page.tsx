@@ -1,4 +1,4 @@
-import { Contact, LegalPage } from "@/components/legal";
+import { LegalPage } from "@/components/legal";
 
 export const metadata = { title: "Privasi" };
 
@@ -29,22 +29,17 @@ export default function PrivacyPage() {
 
       <section>
         <h2>Penyimpanan dan akses</h2>
-        <p>Data akun dan tempat kerja disimpan di Supabase (PostgreSQL) dengan aturan akses per baris, jadi tiap akun cuma bisa baca datanya sendiri. File yang dibuat disimpan di server TrackJob, di folder yang terikat ke akun lo.</p>
+        <p>Data akun dan tempat kerja disimpan di Supabase (PostgreSQL) dengan aturan akses per baris, jadi tiap akun cuma bisa baca datanya sendiri. File yang dibuat disimpan di komputer yang menjalankan TrackJob, di folder yang terikat ke akun lo.</p>
       </section>
 
       <section>
         <h2>Pilihan lo</h2>
-        <p>Lo bisa ubah atau hapus isi di aplikasi kapan aja. Buat hapus akun lo dan semua data yang terkait, kirim email ke <Contact /> dari alamat yang lo pakai buat masuk.</p>
+        <p>Lo bisa ubah atau hapus isi di aplikasi kapan aja. TrackJob dipasang sendiri, jadi semua datanya ada di komputer tempat dia dipasang. Buat hapus semuanya, hapus database Supabase-nya dan folder <code>data</code> di folder TrackJob. Kalau yang masang orang lain, minta ke orang itu.</p>
       </section>
 
       <section>
         <h2>Data pengguna Google</h2>
         <p>Pemakaian informasi yang TrackJob terima dari API Google mengikuti Google API Services User Data Policy, termasuk syarat Limited Use.</p>
-      </section>
-
-      <section>
-        <h2>Kontak</h2>
-        <p>Pertanyaan soal kebijakan ini: <Contact />.</p>
       </section>
     </LegalPage>
   );

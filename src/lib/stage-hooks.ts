@@ -1,5 +1,5 @@
 import { closeApplyRun, FOLLOW_UP_NOTE, reopenSentRun, runStatusForStage, stagePatch } from "./apply-runs";
-import { enqueueTask, getJob, setStage, updateJob } from "./repo";
+import { cancelQueuedForJob, enqueueTask, getJob, setStage, updateJob } from "./repo";
 import { getConfig } from "./settings";
 import { INTERVIEW_STAGES, type Stage } from "./types";
 import { addWorkingDays } from "./working-days";
@@ -16,6 +16,7 @@ export async function changeStage(jobId: number, stage: Stage, message?: string)
   if (Object.keys(patch).length) await updateJob(jobId, patch);
   const runStatus = runStatusForStage(stage);
   if (runStatus) await closeApplyRun(jobId, runStatus);
+  if (["rejected", "withdrawn", "skipped"].includes(stage)) await cancelQueuedForJob(jobId);
   if (unsent && stage === "ready") await reopenSentRun(jobId);
   if (before.stage !== stage && automation.autoPrepOnInterview && INTERVIEW_STAGES.includes(stage) && stage !== "assessment") {
     await enqueueTask("prep", { jobId, stage });
