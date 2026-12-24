@@ -103,10 +103,20 @@ export function yesNo(value: string): boolean {
 export function localIso(value: string): string {
   const v = value.trim();
   const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T12:00:00` : v.replace(" ", "T"));
-  const typed = /^\d{4}-\d{2}-(\d{2})(?:$|[ T]\d{1,2}:\d{2}(?::\d{2})?$)/.exec(v);
-  // JavaScript reads "2026-02-31" as 3 March.
-  if (Number.isNaN(d.getTime()) || (typed && d.getDate() !== Number(typed[1]))) throw new Error(`Not a date: "${value}". Use 2026-12-14 or "2026-12-18 14:45".`);
+  // Only this form: JavaScript reads "5" as May 2001, "1/2/2027" as 2 January and "2026-02-31" as 3 March.
+  const typed = /^\d{4}-\d{2}-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(v);
+  if (Number.isNaN(d.getTime()) || !typed || (!typed[2] && d.getDate() !== Number(typed[1]))) throw new Error(`Not a date: "${value}". Use 2026-12-14 or "2026-12-18 14:45".`);
   return d.toISOString();
+}
+
+/** What to say about an interview time that was stored, so a slip in the year or an invented hour is seen at once. */
+export function interviewNote(typed: string, iso: string, now: Date = new Date()): string {
+  const at = new Date(iso).toLocaleString("sv-SE").slice(0, 16);
+  const doubts = [
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(typed.trim()) ? ["no time given, so 12:00 is only a guess: ask the user"] : []),
+    ...(Date.parse(iso) < now.getTime() ? ["this is in the past: check the year"] : []),
+  ];
+  return `interview ${at}${doubts.length ? ` (${doubts.join("; ")})` : ""}`;
 }
 
 /** When an application was sent: a day, or a day and time, that is not still to come. */
@@ -254,7 +264,7 @@ export async function stage({ pos, opt }: Ctx) {
     if (["rejected", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
     if (Object.keys(patch).length) await repo.updateJob(id, patch);
     const after = (await repo.getJob(id))!;
-    console.log(`#${id} ${before.stage} → ${after.stage}  ${cut(after.title, 50)} — ${cut(after.company, 30)}${after.applied_at ? ` · applied ${day(after.applied_at)}` : ""}${after.next_action_at ? ` · follow up ${day(after.next_action_at)}` : ""}`);
+    console.log(`#${id} ${before.stage} → ${after.stage}  ${cut(after.title, 50)} — ${cut(after.company, 30)}${after.applied_at ? ` · applied ${day(after.applied_at)}` : ""}${after.next_action_at ? ` · follow up ${day(after.next_action_at)}` : ""}${opt.interview && interviewAt ? ` · ${interviewNote(opt.interview, interviewAt)}` : ""}`);
     if (copies.length) console.log(`  also skipped, the same job on another site: ${copies.map((c) => `#${c}`).join(", ")}`);
   }
 }
@@ -262,17 +272,23 @@ export async function stage({ pos, opt }: Ctx) {
 const SETTABLE = ["notes", "next_action_note", "next_action_at", "contact_name", "contact_email", "cv_doc_url", "cv_doc_label", "interview_at", "applied_at", "salary_offer", "starred", "waiting_on", "todo"] as const;
 const DATE_FIELDS = new Set(["next_action_at", "interview_at"]);
 
-async function set({ pos }: Ctx) {
+export async function set({ pos }: Ctx) {
   const id = jobNumber(pos[0]);
   const pairs = pos.slice(1);
   if (!id || !pairs.length) throw new Error(`Usage: tj set <id> field=value…  Fields: ${SETTABLE.join(", ")}`);
   const patch: Record<string, string | number | null> = {};
+  let note = "";
   for (const p of pairs) {
-    const [key, value] = pair(p);
+    const [key, raw] = pair(p);
+    const value = raw.trim();
     if (!(SETTABLE as readonly string[]).includes(key)) throw new Error(`Cannot set "${key}". Fields: ${SETTABLE.join(", ")}`);
-    if (value === "") patch[key] = null;
+    if (value === "") patch[key] = key === "starred" ? 0 : null;
     else if (key === "applied_at") patch[key] = sentIso(value);
-    else if (DATE_FIELDS.has(key)) patch[key] = localIso(value);
+    else if (DATE_FIELDS.has(key)) {
+      const at = localIso(value);
+      patch[key] = at;
+      if (key === "interview_at") note = ` · ${interviewNote(value, at)}`;
+    } else if (key === "contact_email" && !/^[^\s@<>]+@[^\s@<>]+$/.test(value)) throw new Error(`Not a mail address: "${value}". The name goes in contact_name`);
     else if (key === "starred") patch[key] = yesNo(value) ? 1 : 0;
     else if (key === "cv_doc_url") patch[key] = cvUrl(value, await cvDocBase());
     else if (key === "waiting_on" && value !== "me" && value !== "them") throw new Error("waiting_on is me, them, or empty (TrackJob decides)");
@@ -281,7 +297,7 @@ async function set({ pos }: Ctx) {
   }
   if (!(await repo.getJob(id))) throw new Error(`No job #${id}`);
   await repo.updateJob(id, patch as Partial<JobRow>);
-  console.log(`#${id} updated: ${Object.keys(patch).join(", ")}`);
+  console.log(`#${id} updated: ${Object.keys(patch).join(", ")}${note}`);
 }
 
 async function add({ ownerId, opt, json }: Ctx) {
