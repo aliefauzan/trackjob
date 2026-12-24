@@ -50,5 +50,6 @@ export function failureReason(error: string | null | undefined): string {
 export function failureCard(error: string | null | undefined): { text: string; fix: { href: string; label: string } | null } {
   const text = failureReason(error);
   const assistant = /^(Claude|Codex|Antigravity) belum login|Pengaturan, Asisten AI/.test(text);
-  return { text, fix: assistant ? { href: "/settings?tab=ai", label: "Buka Pengaturan, Asisten AI" } : null };
+  if (assistant) return { text, fix: { href: "/settings?tab=ai", label: "Buka Pengaturan, Asisten AI" } };
+  return { text, fix: /^CV utama lo belum ada/.test(text) ? { href: "/profile", label: "Masukin CV" } : null };
 }
