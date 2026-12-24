@@ -43,3 +43,12 @@ export function finishClock(etaMs: number, now = Date.now()): string {
 
 /** A queued task that has waited this long with nothing running means the worker is not picking tasks up. */
 export const STUCK_QUEUE_MS = 20_000;
+
+/** Cards the task toast shows per kind; more would cover the page, on a phone all of it. */
+export const TOAST_MAX = 2;
+
+/** The cards to draw and how many are left out. Running tasks come before waiting ones. */
+export function toastCards<T extends { status: string }>(active: T[]): { shown: T[]; more: number } {
+  const sorted = [...active.filter((t) => t.status === "running"), ...active.filter((t) => t.status !== "running")];
+  return { shown: sorted.slice(0, TOAST_MAX), more: Math.max(0, sorted.length - TOAST_MAX) };
+}

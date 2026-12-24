@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from "reac
 import { cancelTask, runTask, setJobStage } from "@/app/actions";
 import { STAGE_LABEL, STAGES, type Stage, type TaskRow, type TaskType } from "@/lib/types";
 import { ageLabel, toDate } from "./ui";
-import { finishClock, formatDuration, STUCK_QUEUE_MS, taskProgress } from "@/lib/task-progress";
+import { finishClock, formatDuration, STUCK_QUEUE_MS, taskProgress, TOAST_MAX, toastCards } from "@/lib/task-progress";
 
 // ---------------------------------------------------------------------------
 // Sidebar nav link with active state
@@ -121,9 +121,17 @@ export function TaskWatcher() {
     };
   }, [router]);
 
+  const cards = toastCards(active);
+  const moreFailed = failed.length - TOAST_MAX;
   return (
     <div className="space-y-2">
-      {failed.map((f) => (
+      {moreFailed > 0 && (
+        <p className="flex items-center justify-between gap-3 rounded-[14px] bg-tone-red px-3 py-2 text-[13px] text-destructive shadow-lg">
+          <Link href="/activity" className="font-medium underline underline-offset-3">{moreFailed} tugas lain juga gagal</Link>
+          <button type="button" className="font-medium" onClick={() => setFailed([])}>Tutup semua</button>
+        </p>
+      )}
+      {failed.slice(-TOAST_MAX).map((f) => (
         <div key={f.id} className="rounded-[14px] bg-tone-red p-3 text-[13px] text-destructive shadow-lg">
           <div className="flex justify-between font-medium">
             {TASK_LABEL[f.type]} gagal
@@ -132,7 +140,7 @@ export function TaskWatcher() {
           <div className="mt-0.5 line-clamp-4 break-words">{f.error}</div>
         </div>
       ))}
-      {active.map((t) => {
+      {cards.shown.map((t) => {
         const view = taskProgress(t.progress, t.started_at, now);
         const queuedMs = Math.max(0, now - Date.parse(t.created_at));
         const anyRunning = active.some((a) => a.status === "running");
@@ -182,6 +190,11 @@ export function TaskWatcher() {
           </div>
         );
       })}
+      {cards.more > 0 && (
+        <Link href="/activity" className="block rounded-[14px] border border-border bg-card px-3 py-2 text-[13px] font-medium text-[#45413f] shadow-lg hover:text-foreground">
+          {cards.more} tugas lain lagi antre atau jalan
+        </Link>
+      )}
     </div>
   );
 }
