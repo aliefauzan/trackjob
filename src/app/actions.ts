@@ -31,6 +31,7 @@ import { ACTIVE_STAGES, cvSchema, STAGE_LABEL, STAGES, TASK_TYPES, type JobRow, 
 import { refilterJobs } from "@/lib/filters";
 import { saveAnswerSeeds } from "@/lib/answer-seeds";
 import { currentOwnerId } from "@/lib/auth";
+import { ownsThisComputer } from "@/lib/this-computer";
 import { applySourcePreset } from "@/lib/onboarding";
 import { readSessionStatus, type SessionSiteName } from "@/lib/session-status";
 import { appendMessage, asRelation, cleanProfileUrl, readThread } from "@/lib/outreach";
@@ -339,6 +340,8 @@ export async function saveMasterCv(json: string) {
 /** Replace the master CV with the data behind the CV Google Doc, and fill blank applicant fields. */
 export async function syncCvFromDocs() {
   try {
+    // The file is the CV of the person who set up this computer.
+    if (!(await ownsThisComputer(await currentOwnerId()))) return { ok: false as const, error: "Cuma pemilik komputer yang jalanin TrackJob yang bisa pakai file ini." };
     const current = await getProfile();
     const cv = cvFromMasterData(loadMasterData(), current.cv);
     // The old imported text no longer matches the Doc, so it is dropped rather than kept stale.
@@ -478,9 +481,9 @@ export async function scraperLogins() {
  * in there yourself; TrackJob never sees the password. Same as `pnpm signin <site>`.
  */
 export async function startScraperSignIn(site: SessionSiteName) {
-  await currentOwnerId();
+  const ownerId = await currentOwnerId();
   if (site !== "threads" && site !== "linkedin") return { ok: false as const, error: "Situsnya nggak dikenal." };
-  if (!runsLocally()) return { ok: false as const, error: "Jendela login cuma bisa kebuka kalau TrackJob jalan di laptop lo sendiri." };
+  if (!runsLocally() || !(await ownsThisComputer(ownerId))) return { ok: false as const, error: "Jendela login cuma bisa kebuka kalau TrackJob jalan di laptop lo sendiri." };
   try {
     const child = spawn("pnpm", ["-s", "signin", site], { cwd: process.cwd(), detached: true, stdio: "ignore", env: process.env });
     child.on("error", () => {});

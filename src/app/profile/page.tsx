@@ -9,9 +9,11 @@ import { DOCS_TAB_LIMIT, DOCS_TAB_WARN, type CvDocsConfig } from "@/lib/config";
 import { docHome, docLink, type DocHome } from "@/lib/cv/doc-home";
 import { CV_MASTER_DATA_PATH } from "@/lib/cv/master-docs";
 import { renderCvHtml } from "@/lib/cv/render";
+import { currentOwnerId } from "@/lib/auth";
 import * as repo from "@/lib/repo";
 import { getConfig, getProfile } from "@/lib/settings";
 import { failureCard } from "@/lib/task-failure";
+import { ownsThisComputer } from "@/lib/this-computer";
 import type { Cv } from "@/lib/types";
 import { CvDocLinkForm, CvUpload, SyncFromDocs } from "./forms";
 
@@ -22,6 +24,8 @@ export default async function ProfilePage() {
   const parsing = tasks.some((task) => task.type === "parse_cv" && ["queued", "running"].includes(task.status));
   const last = tasks.find((task) => task.type === "parse_cv");
   const failed = last?.status === "failed" ? failureCard(last.error) : null;
+  // The file belongs to the person who set up this computer.
+  const canSync = !!CV_MASTER_DATA_PATH && (await ownsThisComputer(await currentOwnerId()));
   const inDocs = tailoring.cvHome === "docs";
   const { cv } = profile;
   const home = docHome(tailoring.cvDocUrl);
@@ -45,7 +49,7 @@ export default async function ProfilePage() {
             </div>
           )}
 
-          {CV_MASTER_DATA_PATH && (
+          {canSync && (
             <section className="card card-pad flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
               <div className="min-w-[min(100%,18rem)] flex-1">
                 <h3 className="text-[15px] leading-[21px] font-semibold">Samain sama CV utama</h3>

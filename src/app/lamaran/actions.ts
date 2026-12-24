@@ -5,6 +5,7 @@ import { closeApplyRun, isOpen, latestApplyRuns, resumeApplyRun, salaryAnswer, s
 import { requireUser } from "@/lib/auth";
 import { focusChromeTab, type FocusResult } from "@/lib/chrome-tab";
 import * as repo from "@/lib/repo";
+import { ownsThisComputer } from "@/lib/this-computer";
 import { getConfig } from "@/lib/settings";
 import type { ApplyRun } from "@/lib/types";
 
@@ -44,7 +45,8 @@ export async function sentDefaults(jobId: number): Promise<SentDefaults | null> 
 
 /** Only looks at the user's own Chrome on this Mac. Never opens or changes a page. */
 export async function openForm(url: string): Promise<FocusResult> {
-  await requireUser();
+  const { id } = await requireUser();
+  if (!(await ownsThisComputer(id))) return { ok: false, reason: "unsupported", message: "TrackJob ini jalan di komputer orang lain. Cari tab form-nya di browser lo." };
   return focusChromeTab(String(url).slice(0, 4000));
 }
 

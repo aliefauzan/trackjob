@@ -2,17 +2,23 @@ import { currentOwnerId } from "./auth";
 import { getDb } from "./db";
 import { decryptSecret, encryptSecret } from "./secret";
 import { configSchemas, readConfig, type ConfigKey, type ConfigOf } from "./config";
+import { ownsThisComputer, withoutPlaces } from "./this-computer";
 import { cvSchema, type Cv } from "./types";
 
 export async function getConfig<K extends ConfigKey>(key: K): Promise<ConfigOf<K>> {
   const ownerId = await currentOwnerId();
   const [row] = await getDb()<{ value: string }[]>`select value from settings where owner_id = ${ownerId} and key = ${key}`;
-  return readConfig(key, safeJson(row?.value));
+  const config = readConfig(key, safeJson(row?.value));
+  const safe = withoutPlaces(key, config, readConfig(key, null));
+  return safe.changed && !(await ownsThisComputer(ownerId)) ? safe.config : config;
 }
 
 export async function setConfig<K extends ConfigKey>(key: K, value: unknown): Promise<ConfigOf<K>> {
   const ownerId = await currentOwnerId();
   const parsed = configSchemas[key].parse(value) as ConfigOf<K>;
+  if (withoutPlaces(key, parsed, readConfig(key, null)).changed && !(await ownsThisComputer(ownerId))) {
+    throw new Error("Alamat program dan folder cuma bisa diganti sama pemilik komputer yang jalanin TrackJob.");
+  }
   await getDb()`
     insert into settings (owner_id, key, value, updated_at) values (${ownerId}, ${key}, ${JSON.stringify(parsed)}, now())
     on conflict (owner_id, key) do update set value = excluded.value, updated_at = excluded.updated_at
@@ -22,7 +28,7 @@ export async function setConfig<K extends ConfigKey>(key: K, value: unknown): Pr
 
 const LLM_API_KEY_SETTING = "llm_api_key";
 
-/** API key stays server-side. TRACKJOB_AI_API_KEY overrides the saved value. */
+/** API key stays server-side. TRACKJOB_AI_API_KEY overrides the saved value, for the owner of this computer: others choose where a key is sent. */
 export async function getLlmApiKey(): Promise<string> {
   const stored = await storedLlmApiKey();
   try {
@@ -35,8 +41,8 @@ export async function getLlmApiKey(): Promise<string> {
 
 async function storedLlmApiKey(): Promise<string> {
   const fromEnv = process.env.TRACKJOB_AI_API_KEY?.trim();
-  if (fromEnv) return fromEnv;
   const ownerId = await currentOwnerId();
+  if (fromEnv && (await ownsThisComputer(ownerId))) return fromEnv;
   const [row] = await getDb()<{ value: string }[]>`
     select value from settings where owner_id = ${ownerId} and key = ${LLM_API_KEY_SETTING}
   `;

@@ -15,13 +15,14 @@ const send = async (method: string, headers: Record<string, string>) => {
 };
 
 it("does not sign in a request that another website sends, so it cannot start a hunt", async () => {
-  for (const headers of [
+  const foreign: Record<string, string>[] = [
     { "sec-fetch-site": "cross-site", origin: "https://evil.example" },
     { "sec-fetch-site": "same-site", origin: "http://127.0.0.1:8080" },
     { origin: "https://evil.example" },
     { origin: "http://127.0.0.1:8080" },
     { origin: "null" },
-  ]) {
+  ];
+  for (const headers of foreign) {
     expect(await send("POST", headers), JSON.stringify(headers)).toBe(403);
     expect(auth.signInWithPassword).not.toHaveBeenCalled();
   }
