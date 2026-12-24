@@ -282,11 +282,11 @@ export function SettingsForm(props: Props) {
             <div>
               <label className="label">Provider</label>
               <select aria-label="Provider" className="input" value={llm.lightweightProvider} onChange={(e) => setLlm({ ...llm, lightweightProvider: e.target.value as LlmConfig["lightweightProvider"] })}>
-                <option value="claude">Claude CLI</option>
+                <option value="assistant">AI assistant (CLI)</option>
                 <option value="openai_compatible">API (OpenAI-compatible)</option>
               </select>
             </div>
-            {llm.lightweightProvider === "claude" ? (
+            {llm.lightweightProvider === "assistant" ? (
               <div>
                 <label className="label">Claude scoring model</label>
                 <input aria-label="Claude scoring model" className="input" value={llm.scoringModel} onChange={(e) => setLlm({ ...llm, scoringModel: e.target.value })} />
@@ -355,11 +355,11 @@ export function SettingsForm(props: Props) {
                   });
                 }}
               >
-                <option value="claude">Claude CLI</option>
+                <option value="assistant">AI assistant (CLI)</option>
                 <option value="openai_compatible">API (OpenAI-compatible)</option>
               </select>
             </div>
-            {llm.writingProvider === "claude" ? (
+            {llm.writingProvider === "assistant" ? (
               <div>
                 <label className="label">Claude model</label>
                 <input aria-label="Claude model" className="input font-mono" value={llm.writingModel} onChange={(e) => setLlm({ ...llm, writingModel: e.target.value })} />
@@ -425,7 +425,7 @@ export function SettingsForm(props: Props) {
               onChange={(e) => setLlm({ ...llm, extraInstructions: e.target.value })}
             />
           </div>
-          {llm.writingProvider === "claude" && (
+          {llm.writingProvider === "assistant" && (
             <>
               <div className="max-w-xs">
                 <label className="label">Claude CLI path</label>

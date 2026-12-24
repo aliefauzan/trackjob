@@ -71,7 +71,7 @@ Nilai `ASSISTANTS`:
 | `codex` | Codex | Codex | OpenAI | `codex login` | `npm install -g @openai/codex` |
 | `antigravity` | Antigravity | Antigravity | Google | `agy` | `https://antigravity.google/docs/cli` |
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
 
 ```ts
 // config.test.ts
@@ -97,11 +97,11 @@ expect(argsTanpaAlat).not.toContain("--restricted");
 expect(argsDenganRead).toContain("--restricted");
 ```
 
-- [ ] **Step 2: Jalankan `pnpm vitest run src/lib/llm src/lib/config.test.ts`.** Harus gagal: modul belum ada.
-- [ ] **Step 3: Implementasi.** `runClaude` memakai `runCli`, dan `ClaudeError` jadi turunan `AssistantError`. Untuk `codex` dan `antigravity`, `runAssistant` sementara melempar `AssistantError("<label> is not supported yet")`.
-- [ ] **Step 4: Jalankan tes yang sama, lalu `pnpm typecheck && pnpm test && pnpm lint`.** Harus lulus.
+- [x] **Step 2: Jalankan `pnpm vitest run src/lib/llm src/lib/config.test.ts`.** Harus gagal: modul belum ada.
+- [x] **Step 3: Implementasi.** `runClaude` memakai `runCli`, dan `ClaudeError` jadi turunan `AssistantError`. Untuk `codex` dan `antigravity`, `runAssistant` sementara melempar `AssistantError("<label> is not supported yet")`.
+- [x] **Step 4: Jalankan tes yang sama, lalu `pnpm typecheck && pnpm test && pnpm lint`.** Harus lulus.
 - [ ] **Step 5: Tes nyata Claude (user menjalankan `claude auth login` dulu).** Pengaturan → AI models → Test. Harus menjawab `haiku: …`. Lalu panggil `runClaude` dengan `tools: ["Read"]` dan satu `addDirs`, dan suruh ia membaca satu file di folder itu serta satu file di luarnya. File di dalam harus terbaca, dan file di luar harus ditolak.
-- [ ] **Step 6: Commit** `refactor(llm): route AI work through a selectable assistant`
+- [x] **Step 6: Commit** `refactor(llm): route AI work through a selectable assistant`
 
 ---
 
