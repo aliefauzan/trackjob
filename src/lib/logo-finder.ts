@@ -17,7 +17,8 @@ import * as repo from "./repo";
  */
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
-const RETRY_MS = 30 * 86_400_000;
+const DAY_MS = 86_400_000;
+const RETRY_MS = 30 * DAY_MS;
 const MAX_PAGE_BYTES = 4_000_000;
 const PAGES_PER_COMPANY = 3;
 /** LinkedIn stops answering after a handful of quick requests, and the job search needs it more than the logos do. */
@@ -300,6 +301,7 @@ export async function fillLogos(o: { limit?: number; pauseMs?: number; progress?
     let logo: string | null = null;
     // False when a site was not asked or refused to answer: then this company gets another chance later.
     let complete = true;
+    let unreachable = false;
     for (const [host, step] of steps) {
       if (closed(host)) {
         complete = false;
@@ -310,6 +312,7 @@ export async function fillLogos(o: { limit?: number; pauseMs?: number; progress?
         logo = await step();
       } catch (e) {
         if (e instanceof Blocked) checks.rest[host] = Date.now() + REST_MS;
+        else unreachable = true;
         complete = false;
       }
       await wait();
@@ -319,6 +322,8 @@ export async function fillLogos(o: { limit?: number; pauseMs?: number; progress?
       found++;
       await repo.setLogo(company.ids, logo);
     } else if (complete) checks.tried[company.key] = Date.now();
+    // A dead site gets another chance tomorrow. Asked again every time, a handful of them would keep all others waiting for ever.
+    else if (unreachable) checks.tried[company.key] = Date.now() - RETRY_MS + DAY_MS;
     progress(`${logo ? "✓" : "-"} ${name}${logo ? ` (${new URL(logo).hostname})` : complete ? ": its page shows no logo" : ": the site refused, later again"}`);
   }
   if (tried) {
