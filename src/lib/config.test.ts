@@ -86,6 +86,11 @@ describe("mergeEdits", () => {
     const mine = { names: ["B", "C", "Gw"], queries: [query("Satu"), query("Dua", false), query("Tiga"), query("Lima")] };
     expect(mergeEdits(start, mine, other)).toEqual({ names: ["B", "Gw", "Lain"], queries: [query("Satu", false), query("Dua", false), query("Lima"), query("Empat")] });
   });
+
+  it("one keyword with and without \"Remote aja\" is two keywords", () => {
+    const [office, remote, more] = [["Go", false], ["Go", true], ["Rust", false]].map(([keywords, remoteOnly]) => ({ keywords, location: "Indonesia", enabled: true, remoteOnly }));
+    expect(mergeEdits([office], [office, more], [office, remote])).toEqual([office, more, remote]);
+  });
 });
 
 describe("matchSchema (LLM scoring output)", () => {

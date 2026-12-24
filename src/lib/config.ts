@@ -402,8 +402,8 @@ export function mergeEdits<T>(base: T, value: T, current: T): T {
   return Array.isArray(base) && Array.isArray(value) && Array.isArray(current) ? (mergeLists(base, value, current) as T) : value;
 }
 
-/** What an entry of a list is called: its text, or the texts of a keyword or a company. Its switches can change. */
-const entryKey = (x: unknown) => JSON.stringify(isPlain(x) ? Object.values(x).filter((v) => typeof v === "string") : x);
+/** What an entry of a list is called: its text, or the texts of a keyword or a company. Its switch can change. "Remote aja" is another keyword. */
+const entryKey = (x: unknown) => JSON.stringify(isPlain(x) ? Object.entries(x).filter(([k, v]) => typeof v === "string" || k === "remoteOnly") : x);
 
 /** A company added here and one added in another tab are both in the list; one that was removed there stays away. */
 function mergeLists(base: unknown[], value: unknown[], current: unknown[]): unknown[] {
