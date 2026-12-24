@@ -63,17 +63,25 @@ export function identify(rawUrl: string): { source: string; external_id: string;
 
 function hash(s: string) { return crypto.createHash("sha1").update(s).digest("hex").slice(0, 16); }
 
+/** The stored job with this link. The query counts, because it can name the job ("careers?gh_jid=2"); tracking in it does not. */
+export async function findByUrl(ownerId: string, url: string): Promise<{ id: number; stage: string } | undefined> {
+  const at = url.split("?")[0].replace(/\/$/, "");
+  const rows = await getDb()<{ id: number; stage: string; url: string }[]>`
+    select id, stage, url from jobs where owner_id = ${ownerId} and rtrim(split_part(split_part(url, '#', 1), '?', 1), '/') = ${at} order by id`;
+  return rows.find((r) => identify(r.url).url === url);
+}
+
 /** "2026-12-14", "3 days ago", "2 hari lalu", "1 jam yang lalu" → ISO, or null. */
 export function postedToIso(posted: string | undefined, now = new Date()): string | null {
   if (!posted) return null;
   const p = posted.trim().toLowerCase();
   const d = Date.parse(p);
   if (!Number.isNaN(d) && /\d{4}/.test(p)) return new Date(d).toISOString();
-  const m = p.match(/(\d+)\s*\+?\s*(minute|min|menit|hour|jam|day|hari|week|minggu|month|bulan)/);
+  const m = p.match(/(\d+)\s*\+?\s*(minute|mins?\b|menit|hour|jam|day|hari|week|minggu|month|bulan)/);
   if (m) {
     const n = Number(m[1]);
     const unit = m[2];
-    const ms = /min|menit/.test(unit) ? 6e4 : /hour|jam/.test(unit) ? 36e5 : /day|hari/.test(unit) ? 864e5 : /week|minggu/.test(unit) ? 6048e5 : 2592e6;
+    const ms = /^min(ute|s)?$|menit/.test(unit) ? 6e4 : /hour|jam/.test(unit) ? 36e5 : /day|hari/.test(unit) ? 864e5 : /week|minggu/.test(unit) ? 6048e5 : 2592e6;
     return new Date(now.getTime() - n * ms).toISOString();
   }
   if (/today|hari ini|just|baru/.test(p)) return now.toISOString();
@@ -99,7 +107,7 @@ async function main() {
         if (!r.url || !r.title) { stats.error++; out("error", null, "missing url or title"); continue; }
         const id = identify(r.url);
         const [byId] = await db<{ id: number; stage: string }[]>`select id, stage from jobs where owner_id = ${owner.id} and source = ${id.source} and external_id = ${id.external_id}`;
-        const [byUrl] = byId ? [byId] : await db<{ id: number; stage: string }[]>`select id, stage from jobs where owner_id = ${owner.id} and split_part(url, '?', 1) = ${id.url} limit 1`;
+        const byUrl = byId ?? (await findByUrl(owner.id, id.url));
         const byName = byUrl ?? (r.company ? await repo.findDuplicate(r.company, r.title) : undefined);
         if (byName) { stats.dup++; out("dup", byName.id, `already in TrackJob (${byName.stage})`); continue; }
         const where = [r.location, r.remote_or_abroad].filter(Boolean).join(" · ");

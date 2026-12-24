@@ -53,7 +53,7 @@ import { countStaleJobs, skipStaleJobs } from "../lib/stale-jobs";
 import { yourTurn } from "../lib/today";
 import { waitingOn } from "../lib/turn";
 import { ACTIVE_STAGES, STAGES, STAGE_LABEL, type JobRow, type Stage } from "../lib/types";
-import { identify } from "./import-sheet-jobs";
+import { findByUrl, identify } from "./import-sheet-jobs";
 import { apply, docs, mail, tailor } from "./tj-apply";
 
 nextEnv.loadEnvConfig(process.cwd());
@@ -287,8 +287,8 @@ async function add({ ownerId, opt, json }: Ctx) {
   const id = identify(opt.url);
   const source = id.source === "duet" ? "manual" : id.source;
   const externalId = id.source === "duet" ? id.external_id.replace(/^duet:/, "manual:") : id.external_id;
-  const [byId] = await sql<JobRow[]>`select ${sql.unsafe(SLIM)} from jobs where owner_id = ${ownerId} and ((source = ${source} and external_id = ${externalId}) or split_part(url, '?', 1) = ${id.url}) limit 1`;
-  const dup = byId ?? (await repo.findDuplicate(opt.company, opt.title));
+  const [byId] = await sql<JobRow[]>`select ${sql.unsafe(SLIM)} from jobs where owner_id = ${ownerId} and source = ${source} and external_id = ${externalId}`;
+  const dup = byId ?? (await findByUrl(ownerId, id.url)) ?? (await repo.findDuplicate(opt.company, opt.title));
   if (dup) {
     const existing = await repo.getJob(dup.id);
     if (json) console.log(JSON.stringify({ status: "dup", id: dup.id, stage: existing?.stage }));
