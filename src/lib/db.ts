@@ -19,6 +19,8 @@ export function getDb() {
       max: Number(process.env.SUPABASE_DB_POOL_SIZE ?? 5),
       idle_timeout: 20,
       connect_timeout: 15,
+      // Seconds between attempts. The default grows to 20, so pages stayed slow long after Docker was back.
+      backoff: (attempt: number) => Math.min(2, attempt / 2),
       prepare: false,
       ssl: databaseUrl.includes("localhost") || databaseUrl.includes("127.0.0.1") ? false : "require",
       types: {
