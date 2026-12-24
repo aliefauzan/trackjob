@@ -207,7 +207,8 @@ export function quickFit(
   const remote = remoteWord && !otherRegion;
   const local = ctx.home.some((h) => where.includes(h));
   const target = (ctx.targets ?? []).some((t) => where.includes(t));
-  const unknownPlace = !where || /see post/.test(where);
+  // Before the searches, the CV and the city are filled in, nobody knows what is abroad.
+  const unknownPlace = !where || /see post/.test(where) || !ctx.home.length;
   if (remote) {
     score += 10;
     matched.push("remote");

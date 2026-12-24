@@ -125,6 +125,12 @@ describe("quickFit", () => {
     expect(fit.matched).not.toContain("remote");
   });
 
+  it("calls nothing abroad while it does not know where home is", () => {
+    const fit = quickFit(job({ location: "Jakarta" }), { ...ctx, home: [] });
+    expect(fit.gaps).not.toContain("onsite abroad");
+    expect(fit.score).toBeGreaterThan(40);
+  });
+
   it("marks job-board re-listings", () => {
     expect(quickFit(job({ company: "learn4good.com" }), ctx).gaps).toContain("job-board re-listing");
   });
