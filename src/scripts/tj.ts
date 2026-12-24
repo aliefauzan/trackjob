@@ -409,15 +409,20 @@ export function readAnswers(raw: string): { question: string; answer: string; ta
     throw new Error(`Not valid JSON. ${shape}`);
   }
   if (!Array.isArray(rows)) throw new Error(shape);
+  const seen = new Map<string, number>();
   return rows.map((r: Record<string, unknown> | null, i) => {
     const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
     const [question, answer] = [text(r?.question), text(r?.answer)];
     if (!question || !answer) throw new Error(`Entry ${i + 1} has no question or no answer. ${shape}`);
+    // Two rows for one question: a form could get either of them.
+    const first = seen.get(question.toLowerCase());
+    if (first) throw new Error(`Entries ${first} and ${i + 1} are the same question: "${question}". Keep one of them.`);
+    seen.set(question.toLowerCase(), i + 1);
     return { question, answer, ...(r?.tags != null ? { tags: Array.isArray(r.tags) ? r.tags.join(",") : String(r.tags) } : {}) };
   });
 }
 
-async function answers({ pos, json }: Ctx) {
+export async function answers({ pos, json }: Ctx) {
   if (pos[0] === "import") {
     if (!pos[1]) throw new Error("Usage: tj answers import <file.json>");
     const rows = readAnswers(fs.readFileSync(pos[1], "utf8"));
