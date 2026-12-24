@@ -8,7 +8,7 @@ import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { type ConfigKey } from "@/lib/config";
+import type { ApplicantConfig, ConfigKey } from "@/lib/config";
 import { uploadDir } from "@/lib/upload-path";
 import * as repo from "@/lib/repo";
 import {
@@ -29,7 +29,7 @@ import { fullLink } from "@/lib/cv/safe-href";
 import { applicantFromCv, cvFromMasterData, normalizeCvDocUrl, ownMasterData } from "@/lib/cv/master-docs";
 import { ACTIVE_STAGES, cvSchema, STAGE_LABEL, STAGES, TASK_TYPES, type JobRow, type Stage, type TaskType } from "@/lib/types";
 import { refilterJobs } from "@/lib/filters";
-import { saveAnswerSeeds } from "@/lib/answer-seeds";
+import { followApplicant, saveAnswerSeeds } from "@/lib/answer-seeds";
 import { currentOwnerId } from "@/lib/auth";
 import { NOT_YOURS, ownsThisComputer } from "@/lib/this-computer";
 import { applySourcePreset } from "@/lib/onboarding";
@@ -46,7 +46,9 @@ const JOB_GONE = "Loker ini sudah dihapus. Muat ulang halamannya.";
 
 export async function saveConfig(key: ConfigKey, value: unknown) {
   try {
-    await setConfig(key, value);
+    const before = key === "applicant" ? await getConfig(key) : null;
+    const saved = await setConfig(key, value);
+    if (before) await followApplicant(before, saved as ApplicantConfig);
     refresh();
     return { ok: true as const };
   } catch (e) {

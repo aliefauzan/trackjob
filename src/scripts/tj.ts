@@ -38,6 +38,7 @@ import { latestApplyRuns } from "../lib/apply-runs";
 import { addWorkingDays } from "../lib/working-days";
 import fs from "node:fs";
 import nextEnv from "@next/env";
+import { followApplicant } from "../lib/answer-seeds";
 import { runAsOwner } from "../lib/auth";
 import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } from "../lib/config";
 import { bestMatches } from "../lib/best-matches";
@@ -489,7 +490,7 @@ async function applicant({ pos, json }: Ctx) {
     if (!keys.includes(key)) throw new Error(`Unknown field "${key}". Fields: ${keys.join(", ")}`);
     next[key] = key === "willingToRelocate" ? yesNo(value) : key === "preferredLocations" ? value.split(",").map((s) => s.trim()).filter(Boolean) : value;
   }
-  await setConfig("applicant", next);
+  await followApplicant(current, await setConfig("applicant", next));
   console.log(`Applicant details updated: ${pos.map((p) => p.split("=")[0]).join(", ")}`);
 }
 
