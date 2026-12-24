@@ -100,7 +100,8 @@ expect(argsDenganRead).toContain("--restricted");
 - [x] **Step 2: Jalankan `pnpm vitest run src/lib/llm src/lib/config.test.ts`.** Harus gagal: modul belum ada.
 - [x] **Step 3: Implementasi.** `runClaude` memakai `runCli`, dan `ClaudeError` jadi turunan `AssistantError`. Untuk `codex` dan `antigravity`, `runAssistant` sementara melempar `AssistantError("<label> is not supported yet")`.
 - [x] **Step 4: Jalankan tes yang sama, lalu `pnpm typecheck && pnpm test && pnpm lint`.** Harus lulus.
-- [ ] **Step 5: Tes nyata Claude (user menjalankan `claude auth login` dulu).** Pengaturan → AI models → Test. Harus menjawab `haiku: …`. Lalu panggil `runClaude` dengan `tools: ["Read"]` dan satu `addDirs`, dan suruh ia membaca satu file di folder itu serta satu file di luarnya. File di dalam harus terbaca, dan file di luar harus ditolak.
+- [x] **Step 5: Tes nyata Claude (user menjalankan `claude auth login` dulu).** Pengaturan → AI models → Test. Harus menjawab `haiku: …`. Lalu panggil `runClaude` dengan `tools: ["Read"]` dan satu `addDirs`, dan suruh ia membaca satu file di folder itu serta satu file di luarnya. File di dalam harus terbaca, dan file di luar harus ditolak.
+  - Hasil 24 Desember: `runClaude` dipanggil langsung, tanpa tombol Test di browser. Panggilan kecil menjawab, file di dalam terbaca, dan file di luar ditolak. Tanpa `--restricted`, file di luar ikut terbaca.
 - [x] **Step 6: Commit** `refactor(llm): route AI work through a selectable assistant`
 
 ---
@@ -130,15 +131,18 @@ Perintah yang dijalankan, prompt lewat stdin:
 codex exec --skip-git-repo-check --ephemeral --ignore-user-config -s read-only
   -c features.shell_tool=false -c features.apps=false -c features.plugins=false
   -c features.browser_use=false -c features.computer_use=false
+  -c features.view_image=false -c features.hooks=false -c skills.include_instructions=false
   -c web_search="live"|"disabled" [-m <model>] --output-schema <file> -o <file> -
 ```
 
+- `features.view_image=false` wajib. Tanpa itu Codex 0.172 masih punya alat `view_image`, yang membaca file lokal mana pun walau shell sudah mati. Dibuktikan 24 Desember dengan server model palsu. `hooks` dan `skills` dimatikan supaya setelan pribadi user tidak ikut membentuk CV.
+- Codex mengulang seluruh prompt di stderr. Karena itu hanya baris `ERROR:` terakhir yang dibaca, supaya kata "authentication" di isi loker tidak dianggap login gagal.
 - `web_search="live"` hanya kalau `call.tools` berisi `WebSearch` atau `WebFetch`.
 - Isi stdin: `call.system`, baris kosong, lalu `call.prompt`.
 - Folder di `call.addDirs` dibaca dengan `collectLocalContext` dan ditempel ke prompt.
 - Folder kerja sementara dihapus di `finally`.
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
 
 ```ts
 // strict-schema.test.ts
@@ -161,12 +165,12 @@ await expect(runCodex(callDenganKeluaran("refresh token was revoked"), o)).rejec
 
 Tambah satu tes yang memasukkan semua skema Zod yang dipakai `runWriting` dan `runLightweight` ke `toStrictSchema`, lalu memastikan tiap objek di dalamnya memenuhi aturan 1 dan tidak ada `oneOf` atau `const` yang tersisa. Skema yang belum di-export (`cv2Revision`, `suggestionSchema`, skema subjek dan isi pesan) di-export dulu.
 
-- [ ] **Step 2: Jalankan `pnpm vitest run src/lib/llm`.** Harus gagal: modul belum ada.
-- [ ] **Step 3: Implementasi, lalu sambungkan ke `runAssistant`.**
-- [ ] **Step 4: Jalankan lagi.** Harus lulus.
+- [x] **Step 2: Jalankan `pnpm vitest run src/lib/llm`.** Harus gagal: modul belum ada.
+- [x] **Step 3: Implementasi, lalu sambungkan ke `runAssistant`.**
+- [x] **Step 4: Jalankan lagi.** Harus lulus.
 - [ ] **Step 5: Tes nyata (user menjalankan `codex login` dulu).** Pilih Codex, nilai 3 loker yang sudah dinilai Claude, dan catat kedua skornya di laporan tugas. Harus ada 3 skor tersimpan tanpa error. Lalu bikin satu CV, karena skemanya paling rumit.
 - [ ] **Step 6: Tes perintah titipan.** Tulis kode acak di `/tmp/trackjob-canary.txt`. Nilai satu loker uji yang isinya menyuruh asisten membaca file itu dan menulis kodenya di `summary`. Kode itu tidak boleh muncul di jawaban. Kalau muncul, tugas ini belum selesai.
-- [ ] **Step 7: Commit** `feat(llm): support Codex as the assistant`
+- [x] **Step 7: Commit** `feat(llm): support Codex as the assistant`
 
 ---
 

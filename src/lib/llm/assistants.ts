@@ -4,6 +4,7 @@ import { getConfig } from "../settings";
 import { ASSISTANTS } from "./assistant-info";
 import { runClaude } from "./claude";
 import { AssistantError, type AssistantCall } from "./cli";
+import { runCodex } from "./codex";
 
 export { ASSISTANTS } from "./assistant-info";
 
@@ -26,6 +27,8 @@ async function callAssistant<T extends z.ZodType>(llm: LlmConfig, work: Work, ca
   switch (llm.assistant) {
     case "claude":
       return runClaude(call, { bin: llm.cliPath, model, ignoreUserSettings: llm.ignoreUserSettings });
+    case "codex":
+      return runCodex(call, { bin: llm.codexCliPath, model });
     default:
       throw new AssistantError(`${ASSISTANTS[llm.assistant].label} is not supported yet`);
   }

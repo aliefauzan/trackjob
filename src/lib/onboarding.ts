@@ -117,7 +117,7 @@ export const STARTER_QUESTIONS: { question: string; tags: string }[] = [
 
 // --- Search keywords from the CV -----------------------------------------------
 
-const suggestionSchema = z.object({ keywords: z.array(z.string().min(2).max(40)).min(1).max(10) });
+export const suggestionSchema = z.object({ keywords: z.array(z.string().min(2).max(40)).min(1).max(10) });
 
 /** Job titles a recruiter would post for this CV, most fitting first. Titles only: no seniority words, no company names. */
 export async function suggestKeywords(cv: Cv): Promise<string[]> {

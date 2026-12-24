@@ -41,3 +41,9 @@ export function collectLocalContext(dirs: string[]): string {
   if (used >= LOCAL_CONTEXT_LIMIT) blocks.push("[Local evidence truncated at 180,000 characters]");
   return blocks.join("\n\n");
 }
+
+/** The prompt with the readable files of `dirs` attached. */
+export function withLocalContext(prompt: string, dirs: string[] = []): string {
+  const context = collectLocalContext(dirs);
+  return context ? `${prompt}\n\n<local_evidence_files>\n${context}\n</local_evidence_files>` : prompt;
+}
