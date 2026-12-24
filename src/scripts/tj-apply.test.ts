@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   m.job = { id: 7, stage: "shortlisted", title: "Dev", company: "Acme" };
   m.latest = undefined;
-  m.reportApply.mockImplementation(async (_id: number, r: object) => ({ step: "read", status: "working", needs: null, ...r, }));
+  m.reportApply.mockImplementation(async (_id: number, r: Partial<ApplyRun>) => ({ needs: null, ...r, step: r.step ?? "read", status: r.status ?? "working" }));
 });
 
 describe("tj apply", () => {
@@ -35,6 +35,11 @@ describe("tj apply", () => {
     await call({ assistant: "claude" });
     expect(m.reportApply).toHaveBeenCalledWith(7, expect.objectContaining({ assistant: "claude" }));
     expect(m.changeStage).toHaveBeenCalledWith(7, "ready", expect.any(String));
+  });
+  it("a job that cannot be prepared stays where it is", async () => {
+    await call({ assistant: "claude", status: "failed", needs: "Posting closed" });
+    expect(m.reportApply).toHaveBeenCalled();
+    expect(m.changeStage).not.toHaveBeenCalled();
   });
   it("without options it only reads", async () => {
     await call({});

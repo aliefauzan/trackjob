@@ -8,12 +8,14 @@ import { Modal } from "@/components/modal";
 import { CompanyLogo, num } from "@/components/ui";
 import { columnOf, COLUMNS, type ColumnKey } from "@/lib/applications";
 import { INTERVIEW_STAGES, STAGE_LABEL, type Stage } from "@/lib/types";
+import { StepLine } from "./next-step";
 import { StagePicker } from "./stage-picker";
 
 export interface BoardCard extends ApplyJob {
   logo: string | null;
   stage: Stage;
   line: string;
+  when: string | null;
   urgent: boolean;
 }
 
@@ -21,7 +23,7 @@ const FIRST = 5;
 
 export function Board({ cards }: { cards: BoardCard[] }) {
   const [shown, move] = useOptimistic(cards, (state, { id, stage }: { id: number; stage: Stage }) =>
-    state.map((c) => (c.id === id ? { ...c, stage, line: STAGE_LABEL[stage], urgent: false } : c)),
+    state.map((c) => (c.id === id ? { ...c, stage, line: STAGE_LABEL[stage], when: null, urgent: false } : c)),
   );
   const [, start] = useTransition();
   const [over, setOver] = useState<ColumnKey | null>(null);
@@ -90,19 +92,19 @@ export function Board({ cards }: { cards: BoardCard[] }) {
                     }}
                     className="relative cursor-grab rounded-[14px] border border-border bg-card p-3.5 transition-colors hover:border-border-strong active:cursor-grabbing"
                   >
-                    <div className="flex items-start gap-2.5">
+                    <div className="flex items-center gap-2.5">
                       <CompanyLogo src={c.logo} name={c.company} size={38} />
                       <div className="min-w-0 flex-1">
-                        <Link href={c.stage === "ready" ? `/lamaran/kirim?job=${c.id}` : `/jobs/${c.id}`} draggable={false} className="block truncate text-[15px] leading-5 font-semibold after:absolute after:inset-0 after:rounded-[14px] after:content-[''] focus-visible:after:outline-2 focus-visible:after:outline-primary">
+                        <Link href={c.stage === "ready" ? `/lamaran/kirim?job=${c.id}` : `/jobs/${c.id}`} draggable={false} className="block truncate pr-5 text-[15px] leading-5 font-semibold after:absolute after:inset-0 after:rounded-[14px] after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-primary pointer-coarse:pr-7">
                           {c.company}
                         </Link>
-                        <p className="truncate text-[13px] leading-[19px] text-muted-foreground">{c.title}</p>
+                        <p className="truncate text-[13px] leading-[19px] text-muted-foreground" title={c.title}>{c.title}</p>
                       </div>
-                      <span className="relative z-10 -mt-1 -mr-1.5">
-                        <StagePicker look="menu" stage={c.stage} label={`Pindahin ${c.title} di ${c.company} ke`} onPick={(to) => pick(c, to)} />
-                      </span>
                     </div>
-                    <p className={`mt-2.5 truncate text-[13px] leading-[18px] ${c.urgent ? "text-destructive" : "text-[#45413f]"}`} title={c.line}>{c.line}</p>
+                    <span className="absolute top-1.5 right-1.5 z-10">
+                      <StagePicker look="menu" stage={c.stage} label={`Pindahin ${c.title} di ${c.company} ke`} onPick={(to) => pick(c, to)} />
+                    </span>
+                    <p className={`mt-2.5 text-[13px] leading-[18px] ${c.urgent ? "text-destructive" : "text-[#45413f]"}`}><StepLine text={c.line} when={c.when} /></p>
                   </li>
                 ))}
               </ul>
@@ -122,7 +124,7 @@ export function Board({ cards }: { cards: BoardCard[] }) {
       </div>
       <p role="status" className="sr-only">{said}</p>
 
-      {asking?.what === "sent" && <SentDialog job={asking.card} open onClose={() => setAsking(null)} />}
+      {asking?.what === "sent" && <SentDialog job={asking.card} onClose={() => setAsking(null)} />}
       <Modal open={asking?.what === "round"} onClose={() => setAsking(null)} width={440} title="Sampai tahap mana?" sub={asking ? `${asking.card.company}, ${asking.card.title}` : undefined}>
         <div className="space-y-2">
           {INTERVIEW_STAGES.map((s) => (

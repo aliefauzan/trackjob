@@ -27,7 +27,7 @@ export function ListStage({ job, stage }: { job: ApplyJob; stage: Stage }) {
           });
         }}
       />
-      {sending && <SentDialog job={job} open onClose={() => setSending(false)} />}
+      {sending && <SentDialog job={job} onClose={() => setSending(false)} />}
     </>
   );
 }

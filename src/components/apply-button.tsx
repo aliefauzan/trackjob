@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { markApplied } from "@/app/actions";
 import { applyOptions, openForm, sentDefaults, type SentDefaults } from "@/app/lamaran/actions";
-import { ASSISTANT_LABEL } from "@/lib/apply-rules";
+import { applyCommand, ASSISTANT_LABEL } from "@/lib/apply-rules";
 import type { ApplyRun } from "@/lib/types";
 import { addWorkingDays } from "@/lib/working-days";
 import { TaskButton } from "./client";
@@ -44,8 +44,6 @@ function rememberedAssistant(): Assistant {
     return "claude";
   }
 }
-
-export const applyCommand = (jobId: number) => `Lamar loker TrackJob nomor ${jobId}`;
 
 /** One line of text with a copy button. */
 export function CopyLine({ text }: { text: string }) {
@@ -113,8 +111,9 @@ export function ApplyButton({ job, className = "btn btn-primary" }: { job: Apply
       <button type="button" className={className} onClick={show} aria-haspopup="dialog" aria-label={`Lamar ${job.title} di ${job.company}`}>
         Lamar
       </button>
-      <Modal
-        open={open}
+      {/* Mounted on open: a page has dozens of these buttons, and a closed <dialog> may not sit in a <p>. */}
+      {open && <Modal
+        open
         onClose={() => setOpen(false)}
         width={560}
         title={`Lamar ke ${job.company}`}
@@ -158,27 +157,26 @@ export function ApplyButton({ job, className = "btn btn-primary" }: { job: Apply
             <TaskButton type="tailor" payload={{ jobId: job.id }} label={`Siapin CV buat ${job.title} di ${job.company}`}>Siapin CV aja</TaskButton>
           </div>
         )}
-      </Modal>
+      </Modal>}
     </>
   );
 }
 
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-/** Asks once for what was sent, then moves the job to Nunggu balasan. Everything is optional. */
-export function SentDialog({ job, open, onClose }: { job: ApplyJob; open: boolean; onClose: () => void }) {
+/** Asks once for what was sent, then moves the job to Nunggu balasan. Everything is optional. Mount it to open it. */
+export function SentDialog({ job, onClose }: { job: ApplyJob; onClose: () => void }) {
   const [defaults, setDefaults] = useState<SentDefaults | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!open) return;
     let gone = false;
     sentDefaults(job.id).then((d) => !gone && (d ? setDefaults(d) : setFailed(true)), () => !gone && setFailed(true));
     return () => {
       gone = true;
     };
-  }, [open, job.id]);
+  }, [job.id]);
   return (
-    <Modal open={open} onClose={onClose} title={`Lamaran ${job.company} sudah terkirim?`} sub="Catat ini biar lo inget kalau dipanggil">
+    <Modal open onClose={onClose} title={`Lamaran ${job.company} sudah terkirim?`} sub="Catat ini biar lo inget kalau dipanggil">
       {defaults ? <SentForm job={job} defaults={defaults} onClose={onClose} /> : (
         <p role="status" className="py-8 text-center text-[14px] text-muted-foreground">{failed ? "Datanya nggak kebaca. Tutup, lalu coba lagi." : "Sebentar…"}</p>
       )}
@@ -257,7 +255,7 @@ export function MarkSentButton({ job, className = "btn", label = "Sudah gw kirim
       <button type="button" className={className} onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={`${label}: ${job.title} di ${job.company}`}>
         <Check aria-hidden className="size-3.5" /> {label}
       </button>
-      <SentDialog job={job} open={open} onClose={() => setOpen(false)} />
+      {open && <SentDialog job={job} onClose={() => setOpen(false)} />}
     </>
   );
 }

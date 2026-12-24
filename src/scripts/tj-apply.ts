@@ -60,7 +60,7 @@ export async function apply({ pos, opt, json }: Ctx) {
   if (!open && report.status === "stopped") throw new Error(`Job #${job.id} has no open run to stop.`);
 
   const run = await reportApply(job.id, report);
-  if (["new", "shortlisted"].includes(job.stage)) await changeStage(job.id, "ready", "Mulai disiapin asisten");
+  if (isOpen(run.status) && ["new", "shortlisted"].includes(job.stage)) await changeStage(job.id, "ready", "Mulai disiapin asisten");
   if (run.status === "ready" && open?.status !== "ready") await repo.addEvent(job.id, "system", "Form sudah diisi asisten, tinggal dikirim");
   if (json) return console.log(JSON.stringify(run));
   console.log(`#${job.id} ${run.step}, ${run.status}${run.needs ? `: ${run.needs}` : ""}`);

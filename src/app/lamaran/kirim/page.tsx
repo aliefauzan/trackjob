@@ -2,12 +2,12 @@ import Link from "next/link";
 import { Check, Download, ExternalLink, FileText, MousePointerClick } from "lucide-react";
 import type { ReactNode } from "react";
 import { applyAllEasyApply, setJobStage } from "@/app/actions";
-import { ApplyButton, applyCommand, AssistantIcon, CopyLine, MarkSentButton, OpenFormButton, type ApplyJob } from "@/components/apply-button";
+import { ApplyButton, AssistantIcon, CopyLine, MarkSentButton, OpenFormButton, type ApplyJob } from "@/components/apply-button";
 import { ApplyRunCard } from "@/components/apply-run-card";
 import { ActionButton, TaskButton } from "@/components/client";
 import { Banner, Chip, CompanyLogo, EmptyState, num, PageHead, StageBadge, timeAgo } from "@/components/ui";
-import { nextStep, SEND_GROUPS, sendGroup, sortMine, type SendGroup } from "@/lib/applications";
-import { ASSISTANT_LABEL, isApplyLost, latestApplyRuns } from "@/lib/apply-runs";
+import { SEND_GROUPS, sendGroup, sortMine, type SendGroup } from "@/lib/applications";
+import { applyCommand, ASSISTANT_LABEL, isApplyLost, latestApplyRuns } from "@/lib/apply-runs";
 import { webUrl } from "@/lib/chrome-tab";
 import { DOCS_TAB_LIMIT, DOCS_TAB_WARN } from "@/lib/config";
 import { docChanges, readCv2Report, type CheckResult } from "@/lib/cv/cv2";
@@ -91,7 +91,7 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
         </div>
       )}
 
-      <div className="grid items-start gap-3.5 lg:grid-cols-[19.4rem_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-3.5 lg:grid-cols-[19.4rem_minmax(0,1fr)]">
         <nav aria-label="Lamaran yang mau dikirim" className={`card p-2 pt-0 ${wanted ? "max-lg:hidden" : ""}`}>
           {groups.filter((g) => g.jobs.length > 0).map((g) => (
             <section key={g.key} aria-labelledby={`grup-${g.key}`}>
@@ -214,7 +214,7 @@ async function Detail({ job, run, group, lost, waiting, usedToday, limit }: { jo
 
       {group === "needs_you" && open && <NeedsYou job={job} run={open} />}
       {lost && <Continue job={job} title="Asistennya terputus" text={`Laporan terakhir ${timeAgo(open!.last_report_at)}. Kalau sesinya masih kebuka, biarin aja. Kalau sudah ketutup, tempel lagi perintah ini.`} />}
-      {waiting && <Continue job={job} title="Belum ada laporan" text="Kalau belum, tempel perintah ini ke asisten di folder TrackJob." />}
+      {waiting && <Continue job={job} title="Belum ada laporan dari asisten" text="Sudah ditempel? Tunggu sebentar. Kalau belum, tempel ini ke asisten di folder TrackJob." />}
 
       {group === "ready" && open ? <ReadySteps run={open} {...files} />
         : open ? <RunSteps run={open} {...files} />
@@ -223,7 +223,7 @@ async function Detail({ job, run, group, lost, waiting, usedToday, limit }: { jo
 
       {open && group !== "ready" && (open.answers.length > 0 || open.blanks.length > 0) && <div className="border-t border-border py-5"><ApplyRunCard run={open} /></div>}
       {(job.next_action_note || job.notes || match) && (
-        <details className="border-t border-border py-4 text-[14px] leading-5">
+        <details open={group === "none" && !!job.next_action_note} className="border-t border-border py-4 text-[14px] leading-5">
           <summary className="flex min-h-10 cursor-pointer items-center font-medium">Catatan dan kecocokan</summary>
           <div className="space-y-2 pb-2 text-[#45413f] [overflow-wrap:anywhere]">
             {job.next_action_note && <p className="whitespace-pre-line">{job.next_action_note.trim()}</p>}
@@ -317,21 +317,23 @@ const RUN_STEPS: Record<ApplyStep, { title: string; now: string; after: string }
 function RunSteps({ run, ...files }: Files & { run: ApplyRun }) {
   const at = APPLY_STEPS.indexOf(run.step);
   const name = cvName(files);
+  const done = (key: ApplyStep) => (key === "cv" && name ? name : RUN_STEPS[key].after);
   return (
     <>
       <ol>
         {APPLY_STEPS.map((key, i) => {
           const state: State = i < at ? "done" : i === at ? "now" : "later";
-          const { title, now, after } = RUN_STEPS[key];
-          const paused = state === "now" && run.status !== "working";
           return (
-            <Step key={key} n={i + 1} state={state} title={title} sub={paused ? "Berhenti dulu di sini, nunggu lo" : state === "now" ? now : key === "cv" && state === "done" && name ? name : after}>
+            <Step key={key} n={i + 1} state={state} title={RUN_STEPS[key].title} sub={state !== "now" ? done(key) : isApplyLost(run) ? "Terakhir sampai sini" : run.status !== "working" ? "Berhenti dulu di sini, nunggu lo" : RUN_STEPS[key].now}>
               {key === "cv" && name && <CvButtons {...files} />}
             </Step>
           );
         })}
       </ol>
-      <p className="border-t border-border py-4 text-[13px] leading-[18px] text-muted-foreground">Laporan terakhir {timeAgo(run.last_report_at)}. Sudah lo kirim sendiri? <span className="ml-1.5 inline-block"><MarkSentButton job={asApplyJob(files.job)} /></span></p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-4">
+        <p className="text-[13px] leading-[18px] text-muted-foreground">Laporan terakhir {timeAgo(run.last_report_at)}</p>
+        <MarkSentButton job={asApplyJob(files.job)} />
+      </div>
     </>
   );
 }

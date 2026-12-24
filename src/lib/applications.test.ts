@@ -19,6 +19,11 @@ describe("nextStep", () => {
     expect(nextStep(job(due), undefined, now)).toEqual({ text: "Nunggu kabar", when: null, urgent: false });
     expect(nextStep(job({ ...due, contact_name: "Rina" }), undefined, now)).toEqual({ text: "Follow-up", when: { late: 3 }, urgent: true });
   });
+  it("a date to check again is for waiting, not for a task that is yours now", () => {
+    const later = { stage: "assessment", next_action_at: "2027-01-05T04:00:00.000Z", todo: "Balas email" } as const;
+    expect(nextStep(job(later), undefined, now).when).toEqual({ iso: later.next_action_at, kind: "check" });
+    expect(nextStep(job({ ...later, waiting_on: "me" }), undefined, now)).toEqual({ text: "Balas email", when: null, urgent: true });
+  });
   it("prefers the short task over the note, and shows a coming interview first", () => {
     expect(nextStep(job({ stage: "assessment", next_action_note: "[14 Des] Kerjain tes. Batas besok." }), undefined, now).text).toBe("Kerjain tes");
     expect(nextStep(job({ stage: "assessment", todo: "Tes HackerRank", next_action_note: "x" }), undefined, now).text).toBe("Tes HackerRank");

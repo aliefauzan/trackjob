@@ -64,7 +64,8 @@ export function nextStep(job: JobRow, run: ApplyRun | undefined, now: Date = new
   const at = job.next_action_at;
   const late = at && Date.parse(at) <= now.getTime() ? Math.round((startOfDay(now) - startOfDay(new Date(at))) / DAY) : null;
   // A follow-up that is due but has nobody to write to is not a task: see lib/turn.ts.
-  const when: NextStep["when"] = !at ? null : late === null ? { iso: at, kind: "check" } : mine ? { late } : null;
+  // A task that is yours now does not get a "check again" date.
+  const when: NextStep["when"] = !at ? null : late === null ? (mine ? null : { iso: at, kind: "check" }) : mine ? { late } : null;
   const own = job.todo ?? (job.stage === "applied" ? null : shortNote(job.next_action_note));
   const text = own ?? (job.stage === "applied" && mine ? "Follow-up" : job.stage === "offer" ? "Balas offer-nya" : mine ? "Tanya hasilnya" : "Nunggu kabar");
   return { text, when, urgent: mine };

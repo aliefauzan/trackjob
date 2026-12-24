@@ -10,7 +10,7 @@ import { waitingOn } from "@/lib/turn";
 import { STAGE_LABEL, type ApplyRun, type JobRow, type Stage } from "@/lib/types";
 import { Board, type BoardCard } from "./board";
 import { ListStage } from "./list-stage";
-import { stepText } from "./next-step";
+import { StepLine, stepWhen } from "./next-step";
 
 export const metadata = { title: "Lamaran" };
 
@@ -83,9 +83,9 @@ export default async function LamaranPage({ searchParams }: PageProps<"/lamaran"
         )}
         actions={
           <>
-            <Link href="/lamaran/kabar" className={`btn ${view === "board" ? "" : "md:hidden"}`}><Mail aria-hidden className="size-3.5" /> Kabar dari email</Link>
-            <Link href="/jobs/new" className="btn"><Plus aria-hidden className="size-3.5" /> Tambah lamaran</Link>
-            {ready > 0 && <Link href="/lamaran/kirim" className={`btn btn-primary ${view === "board" ? "" : "md:hidden"}`}><Send aria-hidden className="size-3.5" /> Kirim {num(filled || ready)} lamaran</Link>}
+            {ready > 0 && <Link href="/lamaran/kirim" className={`btn btn-primary order-last max-md:order-first ${view === "board" ? "" : "md:hidden"}`}><Send aria-hidden className="size-3.5" /> Kirim {num(filled || ready)} lamaran</Link>}
+            <Link href="/lamaran/kabar" className={`btn max-md:w-10 max-md:px-0 ${view === "board" ? "" : "md:hidden"}`}><Mail aria-hidden className="size-3.5 max-md:size-4" /> <span className="max-md:sr-only">Kabar dari email</span></Link>
+            <Link href="/jobs/new" className="btn max-md:w-10 max-md:px-0"><Plus aria-hidden className="size-3.5 max-md:size-4" /> <span className="max-md:sr-only">Tambah lamaran</span></Link>
           </>
         }
       />
@@ -107,7 +107,6 @@ export default async function LamaranPage({ searchParams }: PageProps<"/lamaran"
             items={[
               { href: url({ view: null, show: null }), label: "Semua", active: view !== "done" && !show },
               ...COLUMNS.filter((c) => c.key !== "offers" || inColumn("offers").length > 0).map((c) => ({ href: url({ view: "list", show: c.key }), label: c.short, count: inColumn(c.key).length, active: show === c.key })),
-              { href: url({ view: "done", show: null }), label: "Selesai", count: allDone.length, active: view === "done" },
             ]}
           />
         </div>
@@ -142,6 +141,7 @@ export default async function LamaranPage({ searchParams }: PageProps<"/lamaran"
             {!mine.length && !waiting.length && nothing}
             {mine.length > 0 && <Group title="Perlu lo kerjain" jobs={mine} {...list} />}
             {waiting.length > 0 && <Group title="Tinggal nunggu" jobs={waiting} {...list} />}
+            {allDone.length > 0 && <Link href={viewHref("done")} className="btn btn-lg w-full md:hidden">Lihat {num(allDone.length)} yang sudah selesai</Link>}
           </div>
         </>
       )}
@@ -165,7 +165,7 @@ function boardCards(jobs: JobRow[], runs: Map<number, ApplyRun>): BoardCard[] {
       const step = nextStep(job, runs.get(job.id));
       // Waiting for a first reply: the date it went out says more than "nunggu kabar".
       const quiet = job.stage === "applied" && !step.urgent && !job.todo;
-      return { id: job.id, title: job.title, company: job.company, score: job.score, logo: job.company_logo, stage: job.stage, urgent: step.urgent, line: quiet ? `Dikirim ${fmtDate(job.applied_at ?? job.stage_updated_at)}` : stepText(step) };
+      return { id: job.id, title: job.title, company: job.company, score: job.score, logo: job.company_logo, stage: job.stage, urgent: step.urgent, ...(quiet ? { line: sentOn(job), when: null } : { line: step.text, when: stepWhen(step) }) };
     });
   });
 }
@@ -187,7 +187,7 @@ function Group({ title, jobs, runs, done, sort, href }: { title: string; jobs: J
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] leading-[21px] font-semibold">{job.company}</span>
                   <span className={`block truncate text-[14px] leading-5 ${step.urgent && !done ? "text-destructive" : "text-muted-foreground"}`}>
-                    {done ? job.title : job.stage === "applied" && !step.urgent && !job.todo ? `Dikirim ${fmtDate(job.applied_at ?? job.stage_updated_at)}` : stepText(step)}
+                    {done ? job.title : job.stage === "applied" && !step.urgent && !job.todo ? sentOn(job) : <StepLine text={step.text} when={stepWhen(step)} />}
                   </span>
                 </span>
                 <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -201,11 +201,11 @@ function Group({ title, jobs, runs, done, sort, href }: { title: string; jobs: J
         <caption className="sr-only">{title}</caption>
         <thead>
           <tr>
-            {header("Lamaran", "title", "w-[34%]")}
-            {header(done ? "Hasil" : "Tahap", "status", "w-[18%]")}
-            {header("Dikirim", "applied", "w-[13%]")}
+            {header("Lamaran", "title", "w-[31%]")}
+            {header(done ? "Hasil" : "Tahap", "status", "w-[172px]")}
+            {header("Dikirim", "applied", "w-[116px]")}
             {done ? <th>Catatan</th> : header("Langkah berikutnya", "next", "")}
-            <th className="w-[74px]">CV</th>
+            <th className="w-[66px]">CV</th>
             <th className="w-14"><span className="sr-only">Buka</span></th>
           </tr>
         </thead>
@@ -227,7 +227,7 @@ function Group({ title, jobs, runs, done, sort, href }: { title: string; jobs: J
                 <td className="text-[#45413f]">{job.applied_at ? fmtDate(job.applied_at) : job.stage === "ready" ? "Belum" : <span className="text-muted-foreground">Tidak dicatat</span>}</td>
                 <td>
                   {done ? <Link href={`/jobs/${job.id}`} className="text-[#45413f] hover:underline" aria-label={`Lihat catatan ${job.title} di ${job.company}`}>Lihat catatan</Link> : (
-                    <span className={`line-clamp-2 ${step.urgent ? "font-medium text-destructive" : "text-[#45413f]"}`}>{stepText(step)}</span>
+                    <span className={step.urgent ? "font-medium text-destructive" : "text-[#45413f]"}><StepLine text={step.text} when={stepWhen(step)} /></span>
                   )}
                 </td>
                 <td>
@@ -249,4 +249,5 @@ function Group({ title, jobs, runs, done, sort, href }: { title: string; jobs: J
   );
 }
 
+const sentOn = (job: JobRow) => `Dikirim ${fmtDate(job.applied_at ?? job.stage_updated_at)}`;
 const jobHref = (job: JobRow) => (job.stage === "ready" ? `/lamaran/kirim?job=${job.id}` : `/jobs/${job.id}`);

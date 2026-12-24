@@ -4,6 +4,9 @@ import { ACTIVE_STAGES, type ApplyRun, type ApplyStatus, type ApplyStep, type Jo
 
 export const ASSISTANT_LABEL: Record<ApplyRun["assistant"], string> = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity" };
 
+/** What the user pastes into the assistant. The job-apply skill answers to it. */
+export const applyCommand = (jobId: number) => `Lamar loker TrackJob nomor ${jobId}`;
+
 /** An open run with no report for this long has lost its assistant session. */
 export const APPLY_LOST_MS = 30 * 60_000;
 

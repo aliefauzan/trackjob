@@ -10,7 +10,7 @@ export function StagePicker({ stage, label, onPick, look, disabled }: { stage: S
   return (
     <span className={`relative inline-flex shrink-0 items-center rounded-full has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary ${disabled ? "opacity-60" : ""} ${look === "menu" ? "size-7 justify-center text-muted-foreground hover:bg-hover hover:text-foreground pointer-coarse:size-10" : "pointer-coarse:min-h-10"}`}>
       {look === "menu" ? <Ellipsis aria-hidden className="size-4" /> : (
-        <span className="relative inline-flex items-center [&>span]:pr-7">
+        <span className="relative inline-flex items-center whitespace-nowrap [&>span]:pr-7">
           <StageBadge stage={stage} />
           <ChevronDown aria-hidden className="pointer-events-none absolute right-2 size-3.5 opacity-70" />
         </span>
