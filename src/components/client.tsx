@@ -313,17 +313,34 @@ export function TaskButton({
   );
 }
 
-/** A form that starts a background task: the task card shows at once, and a refusal is said instead of swallowed. */
-export function TaskForm({ action, ...rest }: { action: (fd: FormData) => Promise<{ ok: boolean; error?: string }> } & Omit<ComponentProps<"form">, "action">) {
+/**
+ * A form for a server action. Refused or no connection: it says why (a dialog covers the task cards) and what was typed stays.
+ * Saved: the form is empty again, the dialog around it closes, and a task that it started shows at once.
+ */
+export function TaskForm({ action, children, ...rest }: { action: (fd: FormData) => Promise<{ ok: boolean; error?: string } | void> } & Omit<ComponentProps<"form">, "action" | "onSubmit">) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   return (
     <form
       {...rest}
-      action={async (fd) => {
-        const failed = reachError(await reach(action(fd)));
-        if (failed) tell(failed);
-        else dispatchEvent(new Event("trackjob:tasks"));
+      // onSubmit, not action: a form action clears the form also when it was refused, and a lost connection replaces the whole page.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const fd = new FormData(form, (e.nativeEvent as SubmitEvent).submitter);
+        start(async () => {
+          const failed = reachError(await reach(action(fd)));
+          setError(failed);
+          if (failed) return;
+          form.reset();
+          form.closest("dialog")?.close();
+          dispatchEvent(new Event("trackjob:tasks"));
+        });
       }}
-    />
+    >
+      <fieldset disabled={pending} className="contents">{children}</fieldset>
+      {error && <p role="alert" className="mt-2 basis-full text-[14px] leading-5 text-destructive">{error}</p>}
+    </form>
   );
 }
 

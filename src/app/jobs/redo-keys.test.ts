@@ -53,3 +53,10 @@ it("\"Saran buat\" moves on to the next step when a message is logged", () => {
   };
   expect(key([])).not.toBe(key([{ from: "them", text: "Halo", at: "2026-12-01T00:00:00Z" }]));
 });
+
+it("every form in Kontak keeps what was typed when it cannot be saved", () => {
+  const contact = { id: 1, name: "Rina", relation: "hr", thread_json: "[]" } as ContactRow;
+  const page = People({ job: { id: 1, company: "Acme" } as JobRow, contacts: [contact], drafting: [] });
+  // A bare form with a server action is cleared when it is refused, and a lost connection takes the whole page with it.
+  expect(find(page, (e) => e.type === "form" || "formAction" in e.props)).toBeUndefined();
+});

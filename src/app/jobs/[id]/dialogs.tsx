@@ -270,9 +270,9 @@ export function DialogButton({ button, className = "btn", title, sub, children, 
   return (
     <>
       <button type="button" className={className} aria-label={label} onClick={() => setOpen(true)}>{button}</button>
-      {/* A saved form closes the dialog: the page re-renders with the new content behind it. */}
+      {/* A saved TaskForm closes the dialog: the page re-renders with the new content behind it. */}
       <Modal open={open} onClose={() => setOpen(false)} title={title} sub={sub}>
-        <div onSubmit={() => setTimeout(() => setOpen(false), 0)}>{children}</div>
+        {children}
       </Modal>
     </>
   );
