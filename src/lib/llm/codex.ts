@@ -65,10 +65,12 @@ export async function runCodex<T extends z.ZodType>(call: AssistantCall<T>, o: {
 }
 
 /**
- * Codex repeats the whole prompt on stderr and ends a failed run with its own "ERROR: …" line.
- * `own` is true only for that line: without it, the text may come from the prompt.
+ * Codex repeats the whole prompt on stderr and ends a failed run with its own "ERROR: …" line, or with
+ * a log line of its login part ("2026-12-24T15:22:28Z ERROR codex_login::…").
+ * `own` is true only for such a line: without it, the text may come from the prompt.
  */
 function lastError(stderr: string, prompt: string): { text: string; own: boolean } {
   const line = stderr.replace(prompt.trim(), () => "").trimEnd().split("\n").at(-1)?.trim() || "no answer";
-  return { text: line.replace(/^error:\s*/i, "").slice(0, 1000), own: /^error:/i.test(line) };
+  const own = /^(error:|\d{4}-\d\d-\d\dT\S+\s+ERROR\s+codex_login\S*:)\s*/i;
+  return { text: line.replace(own, "").slice(0, 1000), own: own.test(line) };
 }

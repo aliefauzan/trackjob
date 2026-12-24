@@ -15,6 +15,11 @@ describe("waitingOn", () => {
     expect(waitingOn(job({ stage: "ready" }), now)).toBe("me");
     expect(waitingOn(job({ stage: "interview_hr", interview_at: future }), now)).toBe("me");
   });
+  it("an interview that started a moment ago is still mine", () => {
+    const at = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
+    expect(waitingOn(job({ stage: "interview_hr", interview_at: at(10) }), now)).toBe("me");
+    expect(waitingOn(job({ stage: "interview_hr", interview_at: at(61) }), now)).toBe("them");
+  });
   it("a test or interview past its date is mine; before it, theirs", () => {
     expect(waitingOn(job({ stage: "assessment", next_action_at: past }), now)).toBe("me");
     expect(waitingOn(job({ stage: "assessment", next_action_at: future }), now)).toBe("them");

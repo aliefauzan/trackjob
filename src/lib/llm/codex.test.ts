@@ -91,6 +91,11 @@ describe("runCodex", () => {
     await expect(p).rejects.toMatchObject({ kind: "login" });
   });
 
+  it("knows a dead login from the log line that Codex 0.x ends with", async () => {
+    const cli = fakeCodex({ stderr: "2026-12-24T15:22:28.762661Z ERROR codex_login::auth::manager: Failed to refresh token: Your access token could not be refreshed because your refresh token was revoked. Please log out and sign in again." });
+    await expect(runCodex(call, { bin: cli.bin, model: "" })).rejects.toMatchObject({ kind: "login" });
+  });
+
   it("does not mistake words from the job ad for a login problem", async () => {
     const cli = fakeCodex({ stderr: "ERROR: stream disconnected before completion" });
     const p = runCodex({ ...call, prompt: "Build authentication. Handle 401 errors." }, { bin: cli.bin, model: "" });

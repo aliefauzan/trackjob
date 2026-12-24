@@ -172,10 +172,10 @@ const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
 /** Asks once for what was sent, then moves the job to Nunggu balasan. Everything is optional. Mount it to open it. */
 export function SentDialog({ job, onClose }: { job: ApplyJob; onClose: () => void }) {
   const [defaults, setDefaults] = useState<SentDefaults | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState("");
   useEffect(() => {
     let gone = false;
-    sentDefaults(job.id).then((d) => !gone && (d ? setDefaults(d) : setFailed(true)), () => !gone && setFailed(true));
+    sentDefaults(job.id).then((d) => !gone && (d ? setDefaults(d) : setFailed("Loker ini sudah dihapus.")), () => !gone && setFailed("TrackJob nggak bisa dihubungi. Tutup, lalu coba lagi."));
     return () => {
       gone = true;
     };
@@ -183,7 +183,7 @@ export function SentDialog({ job, onClose }: { job: ApplyJob; onClose: () => voi
   return (
     <Modal open onClose={onClose} title={`Lamaran ${job.company} sudah terkirim?`} sub="Catat ini biar lo inget kalau dipanggil">
       {defaults ? <SentForm job={job} defaults={defaults} onClose={onClose} /> : (
-        <p role="status" className="py-8 text-center text-[14px] text-muted-foreground">{failed ? "Datanya nggak kebaca. Tutup, lalu coba lagi." : "Sebentar…"}</p>
+        <p role="status" className="py-8 text-center text-[14px] text-muted-foreground">{failed || "Sebentar…"}</p>
       )}
     </Modal>
   );

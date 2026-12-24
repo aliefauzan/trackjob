@@ -84,7 +84,7 @@ export function ApplicantForm({ initial, answers }: { initial: ApplicantConfig; 
         sub="Dipakai buat ngisi form dan kontak di CV"
         actions={
           <>
-            <span role="status" className={`text-[14px] leading-5 empty:-mr-2 ${dirty && !pending ? "text-warning" : msg?.ok ? "text-success" : "text-destructive"}`}>{dirty && !pending ? "Belum disimpan" : msg?.text}</span>
+            <span role="status" className={`text-[14px] leading-5 empty:-mr-2 ${msg && !msg.ok ? "text-destructive" : dirty && !pending ? "text-warning" : "text-success"}`}>{msg && !msg.ok ? msg.text : dirty && !pending ? "Belum disimpan" : msg?.text}</span>
             <button className="btn btn-primary" disabled={pending}>
               {pending && <Loader2 aria-hidden className="size-3.5 animate-spin" />} Simpan
             </button>

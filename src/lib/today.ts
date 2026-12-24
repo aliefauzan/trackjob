@@ -1,5 +1,5 @@
 import { isApplyLost, isOpen } from "./apply-rules";
-import { waitingOn } from "./turn";
+import { INTERVIEW_RUNS_MS, waitingOn } from "./turn";
 import type { ApplyRun, JobRow } from "./types";
 
 export interface TodayTask {
@@ -35,7 +35,7 @@ export function todayTasks(jobs: JobRow[], runs: Map<number, ApplyRun>, now: Dat
   for (const job of mine) {
     const stuck = openRun(job)?.status === "needs_you" ? openRun(job) : undefined;
     if (job.stage === "ready" && !stuck) continue;
-    const coming = !!job.interview_at && Date.parse(job.interview_at) >= now.getTime();
+    const coming = !!job.interview_at && Date.parse(job.interview_at) + INTERVIEW_RUNS_MS >= now.getTime();
     const base = stuck
       ? { title: stuck.needs ?? "Asisten butuh lo", detail: `Lamaran ${job.company}, ${job.title}`, action: { label: "Lanjutin lamaran", href: `/lamaran/kirim?job=${job.id}` } }
       : coming

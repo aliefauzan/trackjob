@@ -514,8 +514,9 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
         // The job can be gone, or the database: a missing history line must not end the other workers' run.
         await repo.addEvent(job.id, "system", `Scoring failed: ${lastError.slice(0, 300)}`).catch(() => {});
       }
-      progress(`Scored ${++done}/${jobs.length}`);
-      node.progress(`Scored ${done}/${jobs.length}`);
+      const note = `Scored ${++done}/${jobs.length}${failed ? ` · ${failed} failed` : ""}`;
+      progress(note);
+      node.progress(note);
     }
   };
   // The first call runs alone. An assistant CLI renews an expired login during a call; several
