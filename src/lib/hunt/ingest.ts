@@ -118,7 +118,7 @@ export async function ingestSourceJobs(node: NodeId, jobs: SourceJob[], ctx: Ing
       tally(j, "inserted");
       r.job(id);
       ids.push(id);
-      if ((FULL_AD_SOURCES as readonly string[]).includes(j.source)) ctx.fullAds?.push({ id, source: j.source, stage: "new", external_id: j.external_id, url: j.url, employment_type: j.employment_type, salary: j.salary, job_function: null });
+      if ((FULL_AD_SOURCES as readonly string[]).includes(j.source)) ctx.fullAds?.push({ id, source: j.source, stage: "new", external_id: j.external_id, url: j.url, employment_type: j.employment_type, salary: j.salary, job_function: null, location: j.location, posted_at: j.posted_at });
     }
   }
   return ids;

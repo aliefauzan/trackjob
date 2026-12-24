@@ -19,7 +19,7 @@ import { isClosedPage, isListPage, webJobFields } from "./web-job";
  * The CLIs use their own stored login, the same way TrackJob uses the Claude CLI.
  */
 
-const UA =
+export const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
 export interface SourceJob {
@@ -96,7 +96,7 @@ export function mapKalibrr(j: Record<string, unknown>, query: string): SourceJob
   const per = INTERVAL[str(j.salary_interval).toLowerCase()] ?? "mo";
   const cur = str(j.salary_currency) || "IDR";
   const f = (x: number) => x.toLocaleString("en-US");
-  const salary = j.salary_shown && (min || max) ? `${cur} ${min && max ? `${f(min)}–${f(max)}` : f(min || max)}/${per}` : null;
+  const salary = j.salary_shown && (min || max) ? `${min ? "" : "Up to "}${cur} ${min && max && min !== max ? `${f(min)}–${f(max)}` : f(min || max)}/${per}` : null;
   return {
     source: "kalibrr",
     external_id: id,
@@ -121,7 +121,8 @@ async function kalibrr(keywords: string[], progress: (m: string) => void): Promi
     progress(`Kalibrr — "${kw}"`);
     if (i) await sleep(800);
     const data = (await fetchJson(`https://www.kalibrr.com/kjs/job_board/search?limit=30&offset=0&sort_field=activation_date&sort_direction=desc&text=${encodeURIComponent(kw)}`)) as { jobs?: Record<string, unknown>[] };
-    for (const j of data.jobs ?? []) {
+    if (!Array.isArray(data.jobs)) throw new Error("the answer has no list of jobs (the site may have changed)");
+    for (const j of data.jobs) {
       const job = mapKalibrr(j, `Kalibrr: ${kw}`);
       if (job) out.push(job);
     }
@@ -173,6 +174,8 @@ export interface JobStreetCard {
   title: string;
   company: string;
   locations: string[];
+  /** "(Jarak jauh)" or "(Hibrid)" next to the place; "" = at the office. */
+  arrangement?: string;
   salary: string;
   teaser: string;
   bullets: string[];
@@ -199,10 +202,18 @@ export function jobStreetAgo(ago: string, now = Date.now()): string | null {
   return null;
 }
 
+/** "(Jarak jauh)", "(Hibrid)", "Bandung, West Java (Remote)": how JobStreet writes the work arrangement. */
+export function jobStreetMode(text: string): "remote" | "hybrid" | null {
+  return /jarak jauh|remote/i.test(text) ? "remote" : /hibrid|hybrid/i.test(text) ? "hybrid" : null;
+}
+
+export const withMode = (place: string, mode: "remote" | "hybrid" | null) => (mode === "remote" ? `Remote · ${place}` : mode && !/hybrid/i.test(place) ? `${place} (${mode})` : place);
+
 export function mapJobStreetCard(c: JobStreetCard, query: string, now = Date.now()): SourceJob | null {
   if (!c.id || !c.title) return null;
   const place = [...new Set(c.locations.map((l) => l.trim()).filter(Boolean))].join(", ") || "Indonesia";
-  const remote = /jarak jauh|remote/i.test(place);
+  const mode = jobStreetMode(`${c.arrangement ?? ""} ${place}`);
+  const remote = mode === "remote";
   const html = `${c.teaser ? `<p>${escapeHtml(c.teaser)}</p>` : ""}${c.bullets.length ? `<ul>${c.bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>` : ""}`;
   return {
     source: "jobstreet",
@@ -211,7 +222,7 @@ export function mapJobStreetCard(c: JobStreetCard, query: string, now = Date.now
     title: c.title,
     company: c.company,
     company_logo: usableLogo(c.logo),
-    location: remote ? `Remote · ${place}` : place,
+    location: withMode(place, mode),
     employment_type: null,
     description_html: html,
     description_text: [c.teaser, ...c.bullets.map((b) => `• ${b}`)].filter(Boolean).join("\n"),
@@ -232,6 +243,7 @@ const READ_JOBSTREET_CARDS = `(() => {
       title: one("jobTitle"),
       company: one("jobCompany"),
       locations: Array.from(a.querySelectorAll('[data-automation="jobLocation"]')).map(text),
+      arrangement: text(a.querySelector('[data-testid="work-arrangement"]')),
       salary: one("jobSalary"),
       teaser: one("jobShortDescription"),
       bullets: Array.from(a.querySelectorAll("ul li")).map(text).filter(Boolean),
@@ -241,11 +253,19 @@ const READ_JOBSTREET_CARDS = `(() => {
   });
 })()`;
 
+/** Every page refused means the site is blocking us, and no job on any page that it has changed: report it instead of "0 new jobs". */
+export function checkSearchPages(keywords: string[], blocked: string[], read: number) {
+  if (keywords.length && blocked.length === keywords.length) throw new Error(`search pages refused: ${blocked.slice(0, 3).join(", ")}`);
+  // One keyword can have no jobs this week; several without a single one is not believable.
+  if (!read && keywords.length - blocked.length >= 3) throw new Error(`no job on any of ${keywords.length} search pages (the site may have changed)`);
+}
+
 /** JobStreet's search API answers 403 to scripts; the search page in headless Chrome still works. */
 async function jobstreetBrowser(keywords: string[], window: SearchConfig["postedWithin"], progress: (m: string) => void): Promise<SourceJob[]> {
   const browser = await openChrome();
   const out: SourceJob[] = [];
   const blocked: string[] = [];
+  let read = 0;
   try {
     const page = await browser.newPage({ userAgent: UA, locale: "id-ID" });
     for (const kw of keywords) {
@@ -260,6 +280,7 @@ async function jobstreetBrowser(keywords: string[], window: SearchConfig["posted
       }
       await page.waitForSelector("article[data-job-id]", { timeout: 20_000, state: "attached" }).catch(() => null);
       const cards = (await page.evaluate(READ_JOBSTREET_CARDS)) as JobStreetCard[];
+      read += cards.length;
       for (const c of cards) {
         const job = mapJobStreetCard(c, `JobStreet: ${kw}`);
         if (job) out.push(job);
@@ -269,8 +290,7 @@ async function jobstreetBrowser(keywords: string[], window: SearchConfig["posted
   } finally {
     await browser.close();
   }
-  // Every page refused means JobStreet is blocking us: report it instead of "0 new jobs".
-  if (blocked.length === keywords.length && keywords.length) throw new Error(`search pages refused: ${blocked.slice(0, 3).join(", ")}`);
+  checkSearchPages(keywords, blocked, read);
   if (blocked.length) progress(`JobStreet (browser): ${blocked.length} pages refused (${blocked.slice(0, 3).join(", ")})`);
   return out;
 }
@@ -427,15 +447,22 @@ async function glintsBrowser(keywords: string[], progress: (m: string) => void):
   // Installed Chrome first: Glints' firewall lets it through, and it needs no Playwright download.
   const browser = await openChrome();
   const out: SourceJob[] = [];
+  const blocked: string[] = [];
+  let read = 0;
   try {
     const page = await browser.newPage({ userAgent: UA, locale: "en-US" });
     for (const kw of keywords) {
       progress(`Glints (browser) — "${kw}"`);
       const url = `https://glints.com/id/en/opportunities/jobs/explore?keyword=${encodeURIComponent(kw)}&country=ID&locationName=All+Cities%2FProvinces&sortBy=LATEST`;
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
+      if (!res || res.status() >= 400) {
+        blocked.push(`"${kw}" HTTP ${res?.status() ?? "no response"}`);
+        continue;
+      }
       await page.waitForSelector('a[href*="/opportunities/jobs/"]', { timeout: 30_000, state: "attached" }).catch(() => null);
       await page.waitForTimeout(1500);
       const cards = (await page.evaluate(READ_GLINTS_CARDS)) as GlintsCard[];
+      read += cards.length;
       for (const c of cards) {
         const job = mapGlintsCard(c, `Glints: ${kw}`);
         if (job) out.push(job);
@@ -445,6 +472,8 @@ async function glintsBrowser(keywords: string[], progress: (m: string) => void):
   } finally {
     await browser.close();
   }
+  checkSearchPages(keywords, blocked, read);
+  if (blocked.length) progress(`Glints (browser): ${blocked.length} pages refused (${blocked.slice(0, 3).join(", ")})`);
   return out;
 }
 

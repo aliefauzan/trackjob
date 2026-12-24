@@ -76,6 +76,21 @@ beforeEach(() => {
   m.addEvent.mockResolvedValue(undefined);
 });
 
+describe("LinkedIn without a connection", () => {
+  it("is failed when no search page opened, and only partly failed when some did", async () => {
+    m.searchPage.mockRejectedValue(new Error("fetch failed"));
+    const off = fakeReporter();
+    await scrape(() => {}, { linkedinOnly: true }, off.reporter);
+    expect(off.last("linkedin_guest")).toBe("failed");
+
+    m.searchPage.mockResolvedValueOnce([]).mockRejectedValue(new Error("fetch failed"));
+    const some = fakeReporter();
+    const queries = ["Go", "Python"].map((keywords) => ({ keywords, location: "Indonesia", enabled: true, remoteOnly: false }));
+    await scrape(() => {}, { linkedinOnly: true, search: { queries } }, some.reporter);
+    expect(some.last("linkedin_guest")).toBe("warn");
+  });
+});
+
 describe("scheduled search", () => {
   it("goes on with the other sites and the rating when LinkedIn refuses and your login may not be used", async () => {
     m.sessionLinkedin = false;

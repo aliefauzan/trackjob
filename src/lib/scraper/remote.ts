@@ -35,11 +35,17 @@ async function fetchText(url: string): Promise<string> {
   return res.text();
 }
 
+/** The jobs in a board's answer. An answer without a list is a changed site, not "no jobs today". */
+const jobsIn = (v: unknown): Record<string, unknown>[] => {
+  if (!Array.isArray(v)) throw new Error("the answer has no list of jobs (the site may have changed)");
+  return v;
+};
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : v == null ? "" : String(v));
 const iso = (v: unknown) => {
   if (v == null || v === "") return null;
   const n = Number(v);
-  const d = Number.isFinite(n) && String(v).length >= 9 ? new Date(n * 1000) : new Date(String(v));
+  // Remotive's "2026-12-18T17:17:18" has no zone: its own page says UTC.
+  const d = Number.isFinite(n) && String(v).length >= 9 ? new Date(n * 1000) : new Date(/\dT[\d:.]+$/.test(String(v)) ? `${v}Z` : String(v));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 const money = (min: unknown, max: unknown, cur = "USD") => {
@@ -58,7 +64,7 @@ const PERIOD: Record<string, string> = { annual: "year", yearly: "year", monthly
 /** Remotive: whole software-dev category in one request (they ask for low request volume). */
 async function remotive(): Promise<RemoteJob[]> {
   const data = JSON.parse(await fetchText("https://remotive.com/api/remote-jobs?category=software-dev"));
-  return (data.jobs ?? []).map((j: Record<string, unknown>) => ({
+  return jobsIn(data.jobs).map((j) => ({
     source: "remotive",
     external_id: str(j.id),
     url: str(j.url),
@@ -78,7 +84,8 @@ async function remotive(): Promise<RemoteJob[]> {
 /** Remote OK: latest ~100 jobs in one request; first element is the legal notice. */
 async function remoteok(): Promise<RemoteJob[]> {
   const data = JSON.parse(await fetchText("https://remoteok.com/api"));
-  return (Array.isArray(data) ? data.slice(1) : [])
+  return jobsIn(data)
+    .slice(1)
     .filter((j: Record<string, unknown>) => j.id && j.position)
     .map((j: Record<string, unknown>) => ({
       source: "remoteok",
@@ -104,7 +111,7 @@ async function himalayas(keywords: string[]): Promise<RemoteJob[]> {
   const out: RemoteJob[] = [];
   for (const q of keywords) {
     const data = JSON.parse(await fetchText(`https://himalayas.app/jobs/api/search?q=${encodeURIComponent(q)}&limit=20`));
-    for (const j of (data.jobs ?? []) as Record<string, unknown>[]) {
+    for (const j of jobsIn(data.jobs)) {
       const restrictions = Array.isArray(j.locationRestrictions) ? j.locationRestrictions.map(str) : [];
       out.push({
         source: "himalayas",
@@ -134,6 +141,7 @@ async function weworkremotely(): Promise<RemoteJob[]> {
   const out: RemoteJob[] = [];
   for (const feed of WWR_FEEDS) {
     const $ = cheerio.load(await fetchText(`https://weworkremotely.com/categories/${feed}.rss`), { xml: true });
+    if (!$("channel").length) throw new Error("the answer is not a job feed (the site may have changed)");
     $("item").each((_, el) => {
       const item = $(el);
       const full = str(item.find("title").first().text());

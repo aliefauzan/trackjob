@@ -56,6 +56,7 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
   const guest = reporter.node("linkedin_guest");
   const guestExtra = { requests: 0, rateLimitedAt: null as string | null };
   let guestErrors = 0;
+  let guestPages = 0;
   const guestError = (msg: string) => {
     stats.errors++;
     guestErrors++;
@@ -82,6 +83,7 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
         guestError(`${label} page ${page + 1}: ${(e as Error).message.slice(0, 200)}`);
         break;
       }
+      guestPages++;
       if (!cards.length) break;
 
       for (const card of cards) {
@@ -148,7 +150,7 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
       await politeDelay(requestDelayMs);
     }
   }
-  if (queries.length) guest.state(guestErrors ? "warn" : "done", undefined, guestExtra);
+  if (queries.length) guest.state(!guestErrors ? "done" : guestPages ? "warn" : "failed", undefined, guestExtra);
   } catch (e) {
     if (e instanceof RateLimitedError) guest.state("rate_limited", `HTTP 429 at ${guestExtra.rateLimitedAt}`, guestExtra);
     // LinkedIn's guest pages are rate limited: finish the remaining queries signed in as you, then go on with the other sources.
@@ -423,9 +425,11 @@ async function scrapeExtraSources(cfg: SearchConfig, stats: ScrapeStats, progres
   // JobStreet and Glints search cards only have a teaser: fetch the full ad for the new jobs.
   if (needFullAd.length) {
     try {
-      const r = await enrichFullAds(needFullAd, progress);
+      // Three seconds a page: Stop has to work here too, and the check keeps the run alive.
+      const r = await enrichFullAds(needFullAd, progress, () => reporter.checkStop());
       if (r.failed || r.closed) progress(`Full job ads: ${r.updated} fetched, ${r.closed} closed (skipped), ${r.failed} failed (teaser kept)`);
     } catch (e) {
+      if (e instanceof StopRequested) throw e;
       stats.errors++;
       progress(`Full job ads failed — ${(e as Error).message.slice(0, 200)}`);
     }

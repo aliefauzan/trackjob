@@ -13,7 +13,7 @@ import { taskProgress } from "@/lib/task-progress";
 import { SearchDialog } from "./search-dialog";
 import { SiteLogin } from "./site-login";
 import {
-  isSearch, KIND_NAME, latestSearch, ORIGIN_NAME, runOutcome, runSteps, runTitle, siteRows, siteText, spell, startedLabel, usualDuration,
+  isSearch, KIND_NAME, latestSearch, ORIGIN_NAME, runOutcome, runSteps, runTitle, nothingFound, siteRows, siteText, spell, startedLabel, usualDuration,
   type BoardNames, type SiteRow, type StepView,
 } from "./sites";
 import { useHuntControl } from "./use-hunt-control";
@@ -226,7 +226,7 @@ function FoundCard({ rows }: { rows: SiteRow[] }) {
           {found.map((r) => <li key={r.key}><BarRow logo label={r.name} value={r.found} max={found[0].found} tone="bar" /></li>)}
         </ul>
       ) : (
-        <p className="mt-2 text-[14px] leading-5 text-muted-foreground">{rows.some((r) => r.state === "done") ? "Semua yang ketemu sudah pernah masuk TrackJob atau nggak lolos saringan." : "Pencariannya selesai sebelum ada situs yang beres dicek."}</p>
+        <p className="mt-2 text-[14px] leading-5 text-muted-foreground">{nothingFound(rows)}</p>
       )}
       {rest.some(([, v]) => v) && (
         <div className="mt-4 space-y-1 border-t border-border pt-3.5 text-[13px] leading-[18px] text-muted-foreground">

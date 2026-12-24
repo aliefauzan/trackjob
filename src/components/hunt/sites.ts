@@ -152,6 +152,13 @@ export function siteText(row: SiteRow): string {
   }
 }
 
+/** Why a finished search shows no new jobs. */
+export function nothingFound(rows: SiteRow[]): string {
+  if (rows.some((r) => r.state === "done")) return "Semua yang ketemu sudah pernah masuk TrackJob atau nggak lolos saringan.";
+  if (rows.length && rows.every((r) => r.state === "failed")) return "Nggak ada situs yang kebuka. Cek internet lo, terus cari lagi.";
+  return "Pencariannya selesai sebelum ada situs yang beres dicek.";
+}
+
 /** Jobs the filters threw out: while searching, and in the re-check after it. */
 export function droppedCount(graph: GraphState): number {
   return [...SOURCE_IDS, "refilter" as const].reduce((a, id) => a + (graph.nodes[id]?.counts.filtered ?? 0), 0);

@@ -171,6 +171,7 @@ export function pay(raw: string | null | undefined): string | null {
     .replace(/(\d)\.00(?!\d)/g, "$1")
     .replace(/^(?:rentang gaji|gaji|(?:salary|pay|compensation)(?: pay)? range|salary|compensation|kompensasi)(?: \(per bulan\))?(?:\s*:\s*|\s+(?=(?:Rp|IDR|USD|\$)))/i, "")
     .replace(/^asked:\s*/i, "Diminta ")
+    .replace(/^up to\s+/i, "Sampai ")
     .replace(/\s*(?:\/\s*(?:mo(?:nth(?:ly)?)?|bulan)\b|per month\b)/gi, " per bulan")
     .replace(/\s*(?:\/\s*(?:hr|hour|jam)\b|per hour\b)/gi, " per jam")
     .replace(/\s*(?:\/\s*(?:yr|year|tahun)\b|per (?:year|annum)\b)/gi, " per tahun")

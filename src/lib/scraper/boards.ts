@@ -22,8 +22,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const iso = (v: unknown) => {
   if (v == null || v === "") return null;
   const n = Number(v);
-  // Epoch seconds (10 digits) or milliseconds (13 digits), else a date string.
-  const d = Number.isFinite(n) && /^\d{9,13}$/.test(String(v)) ? new Date(String(v).length > 11 ? n : n * 1000) : new Date(String(v).replace(" ", "T"));
+  // Epoch seconds (10 digits) or milliseconds (13 digits), else a date string. "2026-12-24 11:12:46" without a zone is UTC.
+  const text = String(v).replace(" ", "T");
+  const d = Number.isFinite(n) && /^\d{9,13}$/.test(String(v)) ? new Date(String(v).length > 11 ? n : n * 1000) : new Date(/T[\d:.]+$/.test(text) ? `${text}Z` : text);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 const money = (min: unknown, max: unknown, cur: string, per: string) => {
@@ -31,7 +32,8 @@ const money = (min: unknown, max: unknown, cur: string, per: string) => {
   const b = Number(max) || 0;
   if (!a && !b) return null;
   const f = (x: number) => x.toLocaleString("en-US");
-  return `${cur} ${a && b && a !== b ? `${f(a)}–${f(b)}` : f(a || b)}${per ? ` /${per}` : ""}`;
+  // Only a top figure: "up to", or it reads as the exact pay.
+  return `${a ? "" : "Up to "}${cur} ${a && b && a !== b ? `${f(a)}–${f(b)}` : f(a || b)}${per ? ` /${per}` : ""}`;
 };
 const para = (text: string) => (text ? `<p>${escapeHtml(text).replace(/\n/g, "<br>")}</p>` : "");
 
@@ -47,6 +49,12 @@ async function getJson(url: string, init?: RequestInit, attempt = 0): Promise<un
     return getJson(url, init, attempt + 1);
   }
 }
+
+/** The jobs in a site's answer. An answer without a list is a changed site, not "no jobs today". */
+const jobsIn = (v: unknown): Rec[] => {
+  if (!Array.isArray(v)) throw new Error("the answer has no list of jobs (the site may have changed)");
+  return list(v);
+};
 
 /** Greenhouse sends the job HTML entity-encoded ("&lt;p&gt;"). */
 const decodeEntities = (s: string) =>
@@ -112,7 +120,7 @@ export function mapLever(j: Rec, c: AtsCompany): SourceJob | null {
     title,
     company: c.name || titleCase(c.slug),
     company_logo: null,
-    location: [str(cat.location), ...all, str(j.workplaceType) === "remote" ? "Remote" : ""].filter((v, i, a) => v && a.indexOf(v) === i).join(" · "),
+    location: [str(cat.location), ...all, /^(remote|hybrid)$/.test(str(j.workplaceType)) ? titleCase(str(j.workplaceType)) : ""].filter((v, i, a) => v && a.indexOf(v) === i).join(" · "),
     employment_type: str(cat.commitment) || null,
     description_html: html,
     description_text: htmlToText(html),
@@ -129,6 +137,8 @@ export function mapAshby(j: Rec, c: AtsCompany): SourceJob | null {
   if (!id || !title || j.isListed === false) return null;
   const secondary = list(j.secondaryLocations).map((l) => str(l.location)).filter(Boolean);
   const html = str(j.descriptionHtml);
+  // Ashby sets isRemote on hybrid jobs too: the workplace type is what the job page shows.
+  const mode = str(j.workplaceType) || (j.isRemote === true ? "Remote" : "");
   return {
     source: "ashby",
     external_id: `${c.slug}:${id}`,
@@ -136,7 +146,7 @@ export function mapAshby(j: Rec, c: AtsCompany): SourceJob | null {
     title,
     company: c.name || titleCase(c.slug),
     company_logo: null,
-    location: [str(j.location), ...secondary, j.isRemote === true ? "Remote" : ""].filter((v, i, a) => v && a.indexOf(v) === i).join(" · "),
+    location: [str(j.location), ...secondary, /^(Remote|Hybrid)$/.test(mode) ? mode : ""].filter((v, i, a) => v && a.indexOf(v) === i).join(" · "),
     employment_type: str(j.employmentType).replace(/([a-z])([A-Z])/g, "$1 $2") || null,
     description_html: html,
     description_text: str(j.descriptionPlain) || htmlToText(html),
@@ -147,18 +157,18 @@ export function mapAshby(j: Rec, c: AtsCompany): SourceJob | null {
   };
 }
 
-async function atsBoard(c: AtsCompany): Promise<SourceJob[]> {
+export async function atsBoard(c: AtsCompany): Promise<SourceJob[]> {
   const slug = encodeURIComponent(c.slug);
   if (c.ats === "greenhouse") {
     const data = rec(await getJson(`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs?content=true`));
-    return list(data.jobs).map((j) => mapGreenhouse(j, c)).filter((j): j is SourceJob => !!j);
+    return jobsIn(data.jobs).map((j) => mapGreenhouse(j, c)).filter((j): j is SourceJob => !!j);
   }
   if (c.ats === "lever") {
     const data = await getJson(`https://api.lever.co/v0/postings/${slug}?mode=json`);
-    return list(data).map((j) => mapLever(j, c)).filter((j): j is SourceJob => !!j);
+    return jobsIn(data).map((j) => mapLever(j, c)).filter((j): j is SourceJob => !!j);
   }
   const data = rec(await getJson(`https://api.ashbyhq.com/posting-api/job-board/${slug}?includeCompensation=true`));
-  return list(data.jobs).map((j) => mapAshby(j, c)).filter((j): j is SourceJob => !!j);
+  return jobsIn(data.jobs).map((j) => mapAshby(j, c)).filter((j): j is SourceJob => !!j);
 }
 
 export async function fetchAts(cfg: ExtraSourcesConfig["ats"], progress: (m: string) => void, errors: string[], checkStop?: () => Promise<void>): Promise<SourceJob[]> {
@@ -214,7 +224,13 @@ export function mapTechInAsia(j: Rec, query: string): SourceJob | null {
   const title = str(j.title);
   if (!id || !title || (j.status && str(j.status) !== "published")) return null;
   const city = rec(j.city);
-  const html = str(j.description);
+  // The list holds every country, whatever country the request names.
+  const country = str(rec(city.country).name);
+  if (country && country !== "Indonesia") return null;
+  // The page shows the years asked in its header, not in the ad text.
+  const [from, to] = [Number(j.experience_min) || 0, Number(j.experience_max) || 0];
+  const years = from ? `<p>Experience: ${to > from ? `${from}–${to}` : `${from}+`} years</p>` : "";
+  const html = `${years}${str(j.description)}`;
   return {
     source: "techinasia",
     external_id: id,
@@ -222,7 +238,7 @@ export function mapTechInAsia(j: Rec, query: string): SourceJob | null {
     title,
     company: str(rec(j.company).name),
     company_logo: str(rec(j.company).avatar) || null,
-    location: [str(city.name), str(rec(city.country).name), j.is_remote === true ? "Remote" : str(j.work_arrangement)].filter(Boolean).join(" · "),
+    location: [str(city.name), country, j.is_remote === true ? "Remote" : str(j.work_arrangement)].filter(Boolean).join(" · "),
     employment_type: str(rec(j.job_type).name) || null,
     description_html: html,
     description_text: htmlToText(html),
@@ -287,26 +303,43 @@ export function mapMyCareersFuture(j: Rec, query: string): SourceJob | null {
 
 type Board = keyof ExtraSourcesConfig["boards"];
 
-const BOARDS: Record<Board, { label: string; search: (kw: string) => Promise<SourceJob[]> }> = {
+const TIA_PAGES = 4;
+
+/** `anyKeyword`: the site ignores the keyword and gives its whole list, so one search does for all of them. */
+const BOARDS: Record<Board, { label: string; anyKeyword?: boolean; search: (kw: string) => Promise<SourceJob[]> }> = {
   dealls: {
     label: "Dealls",
     search: async (kw) => {
       const data = rec(await getJson(`https://api.sejutacita.id/v1/explore-job/job?page=1&limit=30&search=${encodeURIComponent(kw)}&sortParam=publishedAt&sortBy=desc&published=true&status=active`));
-      return list(rec(data.data).docs).map((j) => mapDealls(j, `Dealls: ${kw}`)).filter((j): j is SourceJob => !!j);
+      return jobsIn(rec(data.data).docs).map((j) => mapDealls(j, `Dealls: ${kw}`)).filter((j): j is SourceJob => !!j);
     },
   },
   techinasia: {
     label: "Tech in Asia",
-    search: async (kw) => {
-      const data = rec(await getJson(`https://www.techinasia.com/api/2.0/job-postings?page=1&per_page=30&search=${encodeURIComponent(kw)}&country_name[]=Indonesia`));
-      return list(data.data).map((j) => mapTechInAsia(j, `Tech in Asia: ${kw}`)).filter((j): j is SourceJob => !!j);
+    anyKeyword: true,
+    // Newest first: read on until the ads are more than a month old. The titles are matched with your keywords later.
+    search: async () => {
+      const found: Rec[] = [];
+      for (let page = 1; page <= TIA_PAGES; page++) {
+        const data = rec(await getJson(`https://www.techinasia.com/api/2.0/job-postings?page=${page}&per_page=100`));
+        const jobs = jobsIn(data.data);
+        found.push(...jobs);
+        const last = iso(jobs.at(-1)?.published_at);
+        if (!data.next_page_url || !last || Date.now() - Date.parse(last) > 31 * 86_400_000) break;
+        await sleep(600);
+      }
+      return found.map((j) => mapTechInAsia(j, "Tech in Asia")).filter((j): j is SourceJob => !!j);
     },
   },
   karirhub: {
     label: "Karirhub",
     search: async (kw) => {
       const data = rec(await getJson(`https://api.kemnaker.go.id/karirhub/catalogue/v1/industrial-vacancies?page=1&limit=100&keyword=${encodeURIComponent(kw)}`));
-      return list(data.data).map((j) => mapKarirhub(j, `Karirhub: ${kw}`)).filter((j): j is SourceJob => !!j);
+      const ads = jobsIn(data.data);
+      const newest = Math.max(0, ...ads.map((j) => Number(j.published_at) || 0)) * 1000;
+      // Since November 2026 the site shows its ads from another list, and this one gets no new ones.
+      if (newest && Date.now() - newest > 30 * 86_400_000) throw new Error(`the newest ad is from ${new Date(newest).toISOString().slice(0, 10)}; Karirhub may no longer update this list`);
+      return ads.map((j) => mapKarirhub(j, `Karirhub: ${kw}`)).filter((j): j is SourceJob => !!j);
     },
   },
   mycareersfuture: {
@@ -317,7 +350,7 @@ const BOARDS: Record<Board, { label: string; search: (kw: string) => Promise<Sou
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ search: kw, sortBy: ["new_posting_date"] }),
       }));
-      return list(data.results).map((j) => mapMyCareersFuture(j, `MyCareersFuture: ${kw}`)).filter((j): j is SourceJob => !!j);
+      return jobsIn(data.results).map((j) => mapMyCareersFuture(j, `MyCareersFuture: ${kw}`)).filter((j): j is SourceJob => !!j);
     },
   },
 };
@@ -326,15 +359,15 @@ export async function fetchBoards(cfg: ExtraSourcesConfig["boards"], keywords: s
   const out: SourceJob[] = [];
   for (const board of Object.keys(BOARDS) as Board[]) {
     if (!cfg[board]) continue;
-    const { label, search } = BOARDS[board];
+    const { label, search, anyKeyword } = BOARDS[board];
     let failures = 0;
-    for (const kw of keywords) {
-      progress(`${label} — "${kw}"`);
+    for (const kw of anyKeyword ? keywords.slice(0, 1) : keywords) {
+      progress(anyKeyword ? label : `${label} — "${kw}"`);
       try {
         out.push(...(await search(kw)));
         failures = 0;
       } catch (e) {
-        errors.push(`${label} "${kw}": ${(e as Error).message.slice(0, 160)}`);
+        errors.push(`${anyKeyword ? label : `${label} "${kw}"`}: ${(e as Error).message.slice(0, 160)}`);
         // A board that refuses two keywords in a row refuses the rest: stop asking.
         if (++failures >= 2) break;
         continue;
