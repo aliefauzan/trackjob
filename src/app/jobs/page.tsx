@@ -131,7 +131,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
       <>
         <PageHead title="Loker" sub="Belum ada loker" actions={add} />
         <EmptyState icon={<Search />} title={hunting ? "Lagi nyari loker" : "Belum ada loker"} action={<Link href="/hunt" className="btn btn-glow btn-lg">{hunting ? "Lihat pencarian" : "Cari loker baru"}</Link>}>
-          {hunting ? "Yang ketemu langsung muncul di sini. Lo boleh tutup halaman ini." : "Klik cari, nanti TrackJob ngecek semua situs yang lo pilih. Biasanya sekitar 25 menit."}
+          {hunting ? "Yang ketemu langsung muncul di sini. Lo boleh tutup halaman ini." : "Klik cari, nanti TrackJob ngecek semua situs yang lo pilih. Biasanya sekitar setengah jam."}
         </EmptyState>
         <AddOnPhone />
       </>

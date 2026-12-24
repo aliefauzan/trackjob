@@ -125,3 +125,7 @@ describe("foundVia", () => {
     expect(foundVia(" ")).toBeNull();
   });
 });
+
+it("shows the salary line of a note in Indonesian", () => {
+  expect(noteText("Lewat Rina\nSalary asked: 7000000")).toBe("Lewat Rina\nGaji yang lo isi di form: 7000000");
+});

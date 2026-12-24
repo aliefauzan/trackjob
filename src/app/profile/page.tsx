@@ -11,6 +11,7 @@ import { CV_MASTER_DATA_PATH } from "@/lib/cv/master-docs";
 import { renderCvHtml } from "@/lib/cv/render";
 import * as repo from "@/lib/repo";
 import { getConfig, getProfile } from "@/lib/settings";
+import { failureCard } from "@/lib/task-failure";
 import type { Cv } from "@/lib/types";
 import { CvDocLinkForm, CvUpload, SyncFromDocs } from "./forms";
 
@@ -19,6 +20,8 @@ export const metadata = { title: "CV" };
 export default async function ProfilePage() {
   const [profile, tailoring, docs, answers, tasks] = await Promise.all([getProfile(), getConfig("tailoring"), getConfig("cv_docs"), repo.listAnswers(), repo.listTasks(100)]);
   const parsing = tasks.some((task) => task.type === "parse_cv" && ["queued", "running"].includes(task.status));
+  const last = tasks.find((task) => task.type === "parse_cv");
+  const failed = last?.status === "failed" ? failureCard(last.error) : null;
   const inDocs = tailoring.cvHome === "docs";
   const { cv } = profile;
   const home = docHome(tailoring.cvDocUrl);
@@ -73,14 +76,14 @@ export default async function ProfilePage() {
                   <iframe sandbox="" srcDoc={renderCvHtml(cv)} className="h-[720px] w-full" title="Tampilan CV utama" />
                 </div>
               </Fold>
-              <Fold title="Ganti dari file atau teks" sub="AI baca filenya, lalu isi CV di atas diganti semua" open={parsing}>
-                <CvUpload parsing={parsing} />
+              <Fold title="Ganti dari file atau teks" sub="AI baca filenya, lalu isi CV di atas diganti semua" open={parsing || !!failed}>
+                <CvUpload parsing={parsing} failed={failed} />
               </Fold>
             </>
           ) : (
             <section className="card card-pad">
               <SectionHead title="Masukin CV utama lo" sub="AI baca filenya dan nyusun isinya. Lo bisa ubah lagi setelahnya" />
-              <div className="mt-4"><CvUpload parsing={parsing} /></div>
+              <div className="mt-4"><CvUpload parsing={parsing} failed={failed} /></div>
             </section>
           )}
         </section>

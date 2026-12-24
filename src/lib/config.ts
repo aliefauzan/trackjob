@@ -154,9 +154,8 @@ export type SeniorityKey = keyof typeof SENIORITY_LABEL;
 const SENIORITY_KEYS = Object.keys(SENIORITY_LABEL) as [SeniorityKey, ...SeniorityKey[]];
 
 export const searchConfigSchema = z.object({
-  queries: z.array(searchQuerySchema).default([
-    { keywords: "Frontend Developer", location: "Worldwide", enabled: true, remoteOnly: true },
-  ]),
+  /** Empty until the user picks: an example query would search for a job nobody asked for. */
+  queries: z.array(searchQuerySchema).default([]),
   /** LinkedIn f_TPR window. */
   postedWithin: z.enum(["day", "week", "month", "any"]).default("week"),
   /** LinkedIn f_TPR in hours (1, 6, 12…). When set, it replaces postedWithin for LinkedIn. */

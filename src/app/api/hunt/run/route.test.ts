@@ -24,7 +24,7 @@ beforeEach(() => {
   m.activeRun.mockResolvedValue(null);
   m.pendingHuntTask.mockResolvedValue(null);
   m.enqueueTask.mockResolvedValue(42);
-  m.getConfig.mockResolvedValue(searchConfigSchema.parse({ extraSources: { kalibrr: true } }));
+  m.getConfig.mockResolvedValue(searchConfigSchema.parse({ queries: [{ keywords: "Akuntan" }], extraSources: { kalibrr: true } }));
 });
 
 describe("POST /api/hunt/run", () => {
@@ -52,6 +52,16 @@ describe("POST /api/hunt/run", () => {
     const res = await post({ action: "hunt" });
     expect(res.status).toBe(202);
     expect(m.pendingHuntTask).toHaveBeenCalledTimes(1);
+  });
+
+  it("400 without any keyword, instead of a search that finds nothing", async () => {
+    m.getConfig.mockResolvedValue(searchConfigSchema.parse({ queries: [{ keywords: "Akuntan", enabled: false }], extraSources: { kalibrr: true } }));
+    const res = await post({ action: "hunt" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).reason).toBe("keywords");
+    expect(m.enqueueTask).not.toHaveBeenCalled();
+    m.getConfig.mockResolvedValue(searchConfigSchema.parse({ extraSources: { keywords: ["Akuntan"] } }));
+    expect((await post({ action: "hunt" })).status).toBe(202);
   });
 
   it("400 for a node with no Run button", async () => {

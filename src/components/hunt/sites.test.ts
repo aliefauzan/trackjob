@@ -12,7 +12,7 @@ const run = (over: Partial<HuntRun> = {}): HuntRun => ({
   id: 1, kind: "hunt", origin: "button", task_id: null, params: {}, status: "running", started_at: "2026-12-21T07:00:00.000Z",
   finished_at: null, last_event_at: "2026-12-21T07:05:00.000Z", stop_requested: false, totals: {}, ...over,
 });
-const cfg = searchConfigSchema.parse({ remoteBoards: { sources: ["remotive", "remoteok"] }, extraSources: { kalibrr: true, boards: { dealls: true, techinasia: true } } });
+const cfg = searchConfigSchema.parse({ queries: [{ keywords: "Akuntan" }], remoteBoards: { sources: ["remotive", "remoteok"] }, extraSources: { kalibrr: true, boards: { dealls: true, techinasia: true } } });
 const view = (events: HuntEvent[], over: Partial<RunView> = {}): RunView => ({
   defs: graphNodes(cfg, "hunt"), boards: boardNames(cfg), graph: foldEvents(events), run: run(), dead: false, loaded: true, ...over,
 });

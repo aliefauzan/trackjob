@@ -209,6 +209,7 @@ export const noteText = (raw: string | null | undefined) =>
     ? raw.trim()
         .replace(/^Follow up if there is no reply$/i, "Follow-up kalau belum ada balasan")
         .replace(/^Waiting for reply$/i, "Nunggu balasan")
+        .replace(/^Salary asked: /gm, "Gaji yang lo isi di form: ")
         .replace(USER_DOES, (u) => (u[0] === "U" ? "Lo" : "lo"))
     : null;
 

@@ -3,16 +3,24 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
-/** A native <dialog>: focus stays inside, Esc and a click on the dark area close it. */
+/** Text the user would have to write again. A switch or a choice is one click. */
+export const isTyping = (el: HTMLElement) => el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !["radio", "checkbox"].includes((el as HTMLInputElement).type));
+
+/** A native <dialog>: focus stays inside, Esc closes it, and so does a click on the dark area while nothing is typed. */
 export function Modal({ open, onClose, title, sub, children, footer, width = 540 }: { open: boolean; onClose: () => void; title: string; sub?: ReactNode; children: ReactNode; footer?: ReactNode; width?: number }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   /** Where the press began: selecting text and letting go outside must not close the dialog and lose what was typed. */
   const pressed = useRef<EventTarget | null>(null);
+  /** Something was typed: a tap next to the dialog, for example to put the keyboard away, must not throw it out. */
+  const typed = useRef(false);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) {
+      typed.current = false;
+      d.showModal();
+    }
     if (!open && d.open) d.close();
   }, [open]);
   return (
@@ -20,14 +28,17 @@ export function Modal({ open, onClose, title, sub, children, footer, width = 540
       ref={ref}
       aria-labelledby={id}
       onClose={onClose}
+      onInput={(e) => {
+        typed.current ||= isTyping(e.target as HTMLElement);
+      }}
       onPointerDown={(e) => {
         pressed.current = e.target;
       }}
       onClick={(e) => {
-        if (e.target === ref.current && pressed.current === ref.current) onClose();
+        if (e.target === ref.current && pressed.current === ref.current && !typed.current) onClose();
       }}
       style={{ maxWidth: `min(${width}px, calc(100vw - 2rem))` }}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-[20px] bg-card p-0 text-foreground shadow-[0_18px_50px_rgb(26_26_26/0.22)] backdrop:bg-foreground/40"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-[20px] bg-card p-0 text-left text-foreground shadow-[0_18px_50px_rgb(26_26_26/0.22)] backdrop:bg-foreground/40"
     >
       {open && (
         <div className="p-6">

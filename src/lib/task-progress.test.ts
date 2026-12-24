@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, taskProgress, toastCards } from "./task-progress";
+import { formatDuration, progressText, taskProgress, toastCards } from "./task-progress";
 
 const start = "2026-12-03T05:00:00.000Z";
 const at = (sec: number) => Date.parse(start) + sec * 1000;
@@ -38,4 +38,11 @@ describe("toastCards", () => {
     expect(toastCards(tasks.slice(0, 1))).toEqual({ shown: [tasks[0]], more: 0 });
     expect(toastCards([])).toEqual({ shown: [], more: 0 });
   });
+});
+
+it("says what a task does in plain Indonesian, and keeps terminal lines out", () => {
+  expect(progressText("Structuring your CV with AI…")).toBe("AI lagi nyusun isi CV lo");
+  expect(progressText("Researching Contoh and building your prep pack (takes a few minutes)…")).toMatch(/riset/);
+  expect(progressText("Remote board failed — HTTP 500")).toBeNull();
+  expect(progressText(null)).toBeNull();
 });

@@ -25,9 +25,10 @@ type StartAnswer = { ok: true; taskId: number } | { ok: false; status: number | 
 export async function requestRun(body: Record<string, unknown>): Promise<StartAnswer> {
   try {
     const res = await fetch("/api/hunt/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const out = (await res.json().catch(() => ({}))) as { taskId?: number; run?: HuntRun };
+    const out = (await res.json().catch(() => ({}))) as { taskId?: number; run?: HuntRun; reason?: string };
     if (res.status === 202 && typeof out.taskId === "number") return { ok: true, taskId: out.taskId };
     if (res.status === 409) return { ok: false, status: 409, error: out.run ? busyReason(out.run)! : "Pencarian lain sudah antre. Tunggu sebentar.", run: out.run };
+    if (out.reason === "keywords") return { ok: false, status: res.status, error: "Belum ada kata kunci, jadi TrackJob nggak tau mau cari loker apa. Isi dulu di Pengaturan, Kata kunci." };
     return { ok: false, status: res.status, error: `Belum bisa mulai (HTTP ${res.status}).` };
   } catch {
     return { ok: false, status: null, error: "TrackJob nggak bisa dihubungi. Cek dia masih jalan." };

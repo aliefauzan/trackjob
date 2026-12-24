@@ -22,8 +22,8 @@ vi.mock("./settings", async () => {
 vi.mock("./repo", () => ({ listAnswers: async () => [] }));
 vi.mock("./session-status", () => ({ readSessionStatus: () => ({}) }));
 
-import { applySourcePreset, setupSteps } from "./onboarding";
-import { REMOTE_BOARDS, type SearchConfig } from "./config";
+import { applySourcePreset, hasPastApplications, isDefaultQueries, setupSteps } from "./onboarding";
+import { REMOTE_BOARDS, searchConfigSchema, type SearchConfig } from "./config";
 
 const first = async () => (await setupSteps())[0];
 
@@ -57,4 +57,20 @@ it("the free preset brings back remote boards that were switched off one by one"
   const res = await applySourcePreset();
   expect(res.sources).toContain("Remote boards");
   expect((m.setConfig.mock.calls[0][1] as SearchConfig).remoteBoards).toMatchObject({ enabled: true, sources: [...REMOTE_BOARDS] });
+});
+
+it("a new account searches for nothing, and a picked job title counts as a choice", async () => {
+  m.search = {};
+  const step = async () => (await setupSteps()).find((s) => s.href.includes("keywords"))!.done;
+  expect(searchConfigSchema.parse({}).queries).toEqual([]);
+  expect(await step()).toBe(false);
+  const example = { keywords: "Frontend Developer", location: "Worldwide", enabled: true, remoteOnly: true };
+  expect(isDefaultQueries([example])).toBe(true);
+  m.search = { queries: [{ ...example, location: "Jakarta", remoteOnly: false }] };
+  expect(await step()).toBe(true);
+});
+
+it("a first rejection does not bring the start page back", () => {
+  expect(hasPastApplications({ accepted: 0, rejected: 0, withdrawn: 0 })).toBe(false);
+  expect(hasPastApplications({ accepted: 0, rejected: 1, withdrawn: 0 })).toBe(true);
 });

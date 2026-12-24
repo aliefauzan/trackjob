@@ -3,9 +3,9 @@ import { automationConfigSchema, configSchemas, llmConfigSchema, mergeEdits, rea
 import { matchSchema } from "./types";
 
 describe("config schemas", () => {
-  it("fill sensible defaults so a fresh account works without setup", () => {
+  it("fill sensible defaults so a fresh account needs only its keywords", () => {
     const search = searchConfigSchema.parse({});
-    expect(search.queries).toHaveLength(1);
+    expect(search.queries).toEqual([]);
     expect(search.maxJobAgeDays).toBe(7);
     expect(search.remoteBoards.sources).toEqual(["remotive", "remoteok", "himalayas", "weworkremotely"]);
 

@@ -73,7 +73,7 @@ describe("mainMetric and wireLabel", () => {
 
 describe("layoutPositions", () => {
   it("one column per stage, sources in pipeline order down two sub-columns, other columns centred", () => {
-    const defs = graphNodes(searchConfigSchema.parse({ extraSources: { kalibrr: true, jobstreet: true } }), "hunt");
+    const defs = graphNodes(searchConfigSchema.parse({ queries: [{ keywords: "Akuntan" }], extraSources: { kalibrr: true, jobstreet: true } }), "hunt");
     const pos = layoutPositions(defs);
     expect(Object.keys(pos).sort()).toEqual(defs.map((d) => d.id).sort());
     const sources = defs.filter((d) => d.column === 1);
@@ -90,7 +90,7 @@ describe("layoutPositions", () => {
     expect(pos.start.y).toBeGreaterThan(pos[a[0].id].y);
   });
   it("pipeline runs stack expire with start and tailor_notify with shortlist", () => {
-    const pos = layoutPositions(graphNodes(searchConfigSchema.parse({}), "pipeline"));
+    const pos = layoutPositions(graphNodes(searchConfigSchema.parse({ queries: [{ keywords: "Akuntan" }] }), "pipeline"));
     expect(pos.expire.x).toBe(pos.start.x);
     expect(pos.start.y).toBeGreaterThan(pos.expire.y);
     expect(pos.tailor_notify.x).toBe(pos.shortlist.x);
@@ -98,7 +98,7 @@ describe("layoutPositions", () => {
 });
 
 describe("initialViewport", () => {
-  const defs = graphNodes(searchConfigSchema.parse({ extraSources: { kalibrr: true, jobstreet: true } }), "hunt");
+  const defs = graphNodes(searchConfigSchema.parse({ queries: [{ keywords: "Akuntan" }], extraSources: { kalibrr: true, jobstreet: true } }), "hunt");
   const pos = layoutPositions(defs);
   it("a 1211x908 window: readable zoom, anchored top left (start and sources first)", () => {
     // Canvas about 890 x 640 css px on that window.

@@ -27,6 +27,19 @@ export function taskProgress(progress: string | null, startedAt: string | null, 
   return { done, total, percent, elapsedMs, etaMs };
 }
 
+/** What a task says while it runs, in the user's words. The first match wins. */
+const DOING: [RegExp, string][] = [
+  [/^Extracting text from PDF/, "Lagi baca file-nya"],
+  [/^Structuring your CV/, "AI lagi nyusun isi CV lo"],
+  [/^Scoring first/, "Nilai lokernya dulu"],
+  [/^(Tailoring CV|Mapping requirements)/, "AI lagi nulis CV dan surat lamaran, beberapa menit"],
+  [/^(Re-)?rendering/i, "Lagi bikin PDF-nya"],
+  [/^Researching/, "AI lagi riset perusahaannya, beberapa menit"],
+];
+
+/** The line under a running task, or null for text that only means something in the terminal. */
+export const progressText = (progress: string | null): string | null => DOING.find(([re]) => re.test(progress ?? ""))?.[1] ?? null;
+
 /** 75_000 -> "1m 15s"; 3_900_000 -> "1h 5m"; under a minute -> "45s". */
 export function formatDuration(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));

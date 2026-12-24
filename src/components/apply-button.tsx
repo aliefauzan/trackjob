@@ -40,12 +40,12 @@ export function AssistantIcon({ id, size = 36 }: { id: Assistant; size?: number 
 export const NOT_SAVED = "Nggak kesimpan. TrackJob atau database-nya lagi nggak bisa dihubungi. Coba lagi.";
 
 const REMEMBER = "trackjob:assistant";
-function rememberedAssistant(): Assistant {
+function rememberedAssistant(): Assistant | null {
   try {
     const v = localStorage.getItem(REMEMBER);
-    return ASSISTANTS.includes(v as Assistant) ? (v as Assistant) : "claude";
+    return ASSISTANTS.includes(v as Assistant) ? (v as Assistant) : null;
   } catch {
-    return "claude";
+    return null;
   }
 }
 
@@ -90,10 +90,12 @@ function Numbered({ n, title, children }: { n: number; title: string; children?:
 /** "Lamar": hands the job to the assistant. TrackJob cannot start one, so the user pastes the command. */
 export function ApplyButton({ job, className = "btn btn-primary" }: { job: ApplyJob; className?: string }) {
   const [open, setOpen] = useState(false);
-  const [assistant, setAssistant] = useState<Assistant>("claude");
+  /** What was clicked here, now or an earlier time. Until then: the assistant from the settings. */
+  const [chosen, setAssistant] = useState<Assistant | null>(null);
   const [options, setOptions] = useState<Awaited<ReturnType<typeof applyOptions>> | null>(null);
   const [, start] = useTransition();
   const group = useId();
+  const assistant = chosen ?? options?.assistant ?? "claude";
   const name = ASSISTANT_LABEL[assistant];
 
   const show = () => {

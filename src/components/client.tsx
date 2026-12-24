@@ -9,7 +9,7 @@ import { type TaskRow, type TaskType } from "@/lib/types";
 import { failureCard } from "@/lib/task-failure";
 import { reach, reachError } from "./offline";
 import { ageLabel, toDate } from "./ui";
-import { finishClock, formatDuration, STUCK_QUEUE_MS, taskProgress, toastCards } from "@/lib/task-progress";
+import { finishClock, formatDuration, progressText, STUCK_QUEUE_MS, taskProgress, toastCards } from "@/lib/task-progress";
 
 // ---------------------------------------------------------------------------
 // Sidebar nav link with active state
@@ -221,7 +221,7 @@ export function TaskWatcher() {
                     : "Mulai…"}
               </div>
             )}
-            {t.progress && view.total === null && <div className="mt-0.5 line-clamp-3 text-muted-foreground">{t.progress}</div>}
+            {progressText(t.progress) && <div className="mt-0.5 text-muted-foreground">{progressText(t.progress)}</div>}
           </div>
         );
       })}

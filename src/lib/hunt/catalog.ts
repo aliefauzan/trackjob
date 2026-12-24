@@ -64,6 +64,12 @@ function sourceOn(id: NodeId, cfg: SearchConfig): boolean {
   }
 }
 
+/** False when no source has a word to search for: a search would end with nothing, or never start. */
+export function hasKeywords(cfg: SearchConfig): boolean {
+  const { keywords, agentReach, firecrawl } = cfg.extraSources;
+  return [...cfg.queries.filter((q) => q.enabled).map((q) => q.keywords), ...keywords, ...cfg.remoteBoards.keywords, ...agentReach.queries, ...firecrawl.webQueries].some((k) => k.trim());
+}
+
 /** The nodes the graph draws for a run of `kind` (null = no run yet: draw the hunt). */
 export function graphNodes(cfg: SearchConfig, kind: RunKind | null): NodeDef[] {
   const pipeline = kind === "pipeline";
