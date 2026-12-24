@@ -1,3 +1,4 @@
+import { interviewAhead } from "./turn";
 import type { JobRow } from "./types";
 
 export type PrepJob = Pick<JobRow, "stage" | "interview_at" | "next_action_at" | "todo">;
@@ -16,7 +17,8 @@ const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
 export function prepStatus(job: PrepJob, now: Date): PrepStatus {
   const days = (iso: string) => Math.round((midnight(new Date(iso)) - midnight(now)) / DAY);
   const at = job.interview_at ? Date.parse(job.interview_at) : null;
-  if (at != null && at >= now.getTime() && job.stage !== "offer") {
+  // The same rule as Hari ini: an interview that started less than an hour ago is not over.
+  if (at != null && interviewAhead(job, now)) {
     const d = days(job.interview_at!);
     const clock = new Date(at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
     const day = d === 0 ? "hari ini" : d === 1 ? "besok" : new Date(at).toLocaleDateString("id-ID", { day: "numeric", month: "short" });
@@ -35,6 +37,6 @@ export function prepStatus(job: PrepJob, now: Date): PrepStatus {
 
 /** Coming interviews first, soonest first; everything else keeps its order. */
 export function byInterview<T extends PrepJob>(jobs: T[], now: Date): T[] {
-  const at = (j: T) => (j.interview_at && Date.parse(j.interview_at) >= now.getTime() ? Date.parse(j.interview_at) : Number.MAX_SAFE_INTEGER);
+  const at = (j: T) => (j.interview_at && interviewAhead(j, now) ? Date.parse(j.interview_at) : Number.MAX_SAFE_INTEGER);
   return [...jobs].sort((a, b) => at(a) - at(b));
 }

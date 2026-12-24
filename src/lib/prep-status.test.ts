@@ -8,6 +8,7 @@ const job = (over: Partial<PrepJob> = {}): PrepJob => ({ stage: "assessment", in
 describe("prepStatus", () => {
   it.each<[string, Partial<PrepJob>, string, string]>([
     ["interview later today", { interview_at: at(24, 15, 0) }, "Interview hari ini 15.00", "soon"],
+    ["interview runs now, like on Hari ini", { interview_at: at(24, 11, 30) }, "Interview hari ini 11.30", "soon"],
     ["interview tomorrow wins over a task", { interview_at: at(25), todo: "Kirim berkas" }, "Interview besok 10.04", "soon"],
     ["interview next week", { interview_at: at(30) }, "Interview 30 Des 10.04", "plain"],
     ["the task the user has", { todo: "Ikut tes AI", next_action_at: at(1) }, "Ikut tes AI", "plain"],
