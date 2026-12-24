@@ -154,7 +154,7 @@ TrackJob is the tool I wanted instead: it does the boring 90% (collecting, filte
 | **Persiapan interview** | Company research with sources, a 60-second pitch, likely questions with answers from your CV, questions to ask, salary notes |
 | **Analitik** | Sent, replied, advanced and offered, per week, plus the skills that your matches ask for and your CV lacks |
 | **Profil dan CV** | Your master CV, your details, and the form answers that you write once. CVs live as tabs in your Google Doc, or as PDFs that TrackJob makes with a coverage check |
-| **Pengaturan** (Settings) | Job sites, keywords, filters, schedule, AI assistant, notifications, activity |
+| **Pengaturan** (Settings) | Job sites, keywords, filters, schedule, AI assistant, activity |
 | **Browser extension** | Fills in forms on any ATS from your profile and answers, never submits. See [`extension/`](extension/README.md) |
 
 **Hunt graph.** The `/hunt` page draws every job hunt as a live node graph: one node per source, then re-check, rate and shortlist, each with its status and counts. It shows hunts from the Run button, the schedule and the terminal (`pnpm hunt`, `pnpm scrape`). Only one hunt runs at a time, and Stop ends a run at its next checkpoint, also a terminal one. Commands and output lines are in [`docs/CLI.md`](docs/CLI.md#hunt-runs).
@@ -163,7 +163,7 @@ TrackJob is the tool I wanted instead: it does the boring 90% (collecting, filte
 
 These are product decisions, and each one is enforced in code, not just in the docs.
 
-1. **It never submits for you.** Assistants stop before the last button. The built-in Easy Apply helper opens a visible Chromium window with your own LinkedIn session, fills what it knows, uploads the PDFs, walks through the steps, then highlights *Submit application* in orange and waits for you ([`src/lib/apply/linkedin.ts`](src/lib/apply/linkedin.ts)). It also watches the page to detect that *you* submitted, so the tracker still updates.
+1. **It never submits for you.** Your assistant and the browser extension fill in the form and stop before the last button. `tj apply` has no "sent" status: only you can say that an application is sent.
 2. **Scraping never touches your account.** Search uses LinkedIn's logged-out guest endpoints with randomised delays and backs off on HTTP 429/999. Remote boards (Remotive, Remote OK, Himalayas, We Work Remotely) are read through their public APIs and RSS feeds.
 3. **The CV is never invented.** Tailoring may only select, reorder and rephrase facts from your master CV or content library. The prompt forbids new skills, numbers, titles or dates; the output is validated against a Zod schema; and a deterministic checker then verifies every requirement's keywords appear literally in the rendered CV and the page limit holds. If it fails, a bounded fix-up loop runs (default 3 rounds). Every document shows a "what changed" list for you to review.
 4. **Cheap rules before expensive models.** Title, company, seniority, "N+ years" and keyword filters run on the scraped text first, so two thirds of postings never reach an LLM.
@@ -185,19 +185,18 @@ flowchart LR
     CRON["Per-user cron<br/>(croner, synced from settings)"]
     SCRAPE["Scrapers<br/>LinkedIn guest API · 4 remote boards"]
     LLM["LLM router<br/>Claude Code, Codex or any OpenAI-compatible API<br/>structured output via JSON Schema + Zod"]
-    PW["Playwright<br/>HTML→PDF · Easy Apply assistant"]
+    PW["Playwright<br/>HTML→PDF · Glints and JobStreet pages"]
   end
   UI --> AUTH
   UI -- "enqueue task" --> DB
   CRON -- "enqueue pipeline" --> DB
   RUN -- "claim task" --> DB
   RUN --> SCRAPE & LLM & PW
-  PW -- "visible browser, you click Submit" --> LI["LinkedIn"]
 ```
 
 **Request path.** Every page is a Server Component behind Supabase Auth. Mutations are Server Actions that either write directly or enqueue a row in `tasks`. The sidebar polls `/api/tasks` for progress.
 
-**Worker.** A separate Node process claims tasks with `SELECT … FOR UPDATE SKIP LOCKED`, so several workers could run safely. Exclusive task types (pipeline, scrape, score, apply) never run concurrently; others run two at a time. The worker reads every user's automation settings every 30 seconds and keeps one cron per enabled user. Each task runs inside `AsyncLocalStorage` scoped to its `owner_id`, so the same repository code serves both the web request path (owner from the session) and the worker (owner from the task row).
+**Worker.** A separate Node process claims tasks with `SELECT … FOR UPDATE SKIP LOCKED`, so several workers could run safely. Exclusive task types (pipeline, scrape, score) never run concurrently; others run two at a time. The worker reads every user's automation settings every 30 seconds and keeps one cron per enabled user. Each task runs inside `AsyncLocalStorage` scoped to its `owner_id`, so the same repository code serves both the web request path (owner from the session) and the worker (owner from the task row).
 
 **LLM layer.** Two routers: *lightweight* (scoring, short messages) and *writing* (CV parsing, tailoring, cover letters, interview research). Each can point at a local assistant CLI (Claude Code with `claude -p --json-schema`, or Codex with `codex exec --output-schema`, so a subscription works with no API key) or at any OpenAI-compatible endpoint. Every call declares a Zod schema; the schema is converted to JSON Schema for the model and used again to validate what comes back. Posting text is passed inside tagged blocks, and the tailoring prompts state that any instructions found inside a posting are data, not commands.
 
@@ -211,14 +210,13 @@ flowchart LR
 | Data | Supabase Postgres via `postgres` (transaction pooler), Supabase Auth | Managed Postgres with RLS and Google login out of the box; the app owns its SQL |
 | Background work | Own task table + `croner`, no external queue | One extra process, zero extra infra; `SKIP LOCKED` gives safe concurrent claims |
 | AI | Claude Code or Codex CLI, *or* OpenAI-compatible APIs, Zod schemas everywhere | Lets me run on a subscription locally and switch to API models per task |
-| Browser automation | Playwright (persistent profile, headful) | Needed for PDF rendering anyway; headful keeps the human in control of Easy Apply |
+| Browser automation | Playwright with your installed Chrome | PDF rendering, and job sites that only answer a real browser |
 | Scraping | `fetch` + cheerio on public endpoints and RSS | No login, no headless browser, easy to rate-limit |
 | Validation | Zod 4 | Single source of truth for settings, LLM outputs and CV JSON |
-| Ops | launchd services, Cloudflare Tunnel, Telegram bot | Runs on a laptop, reachable from a phone, pings when there is something to approve |
 
 ## Trade-offs and what I would do differently
 
-- **LinkedIn's guest endpoints are undocumented.** Selectors break occasionally. I kept the scraper small and isolated, and the apply assistant always leaves the browser open so a broken selector costs you a click, not an application.
+- **LinkedIn's guest endpoints are undocumented.** Selectors break occasionally. I kept the scraper small and isolated.
 - **The worker polls the task table every 1.5 s.** Postgres `LISTEN/NOTIFY` would be more elegant, but Supabase's transaction pooler does not carry notifications, and a 1.5 s poll is invisible to a human user.
 - **Files live on the worker's disk.** PDFs and browser profiles are local, so the web app and worker must share a machine. Supabase Storage would decouple them; it was not worth it for a single-machine deployment.
 - **Tests arrived after the first version.** The pure logic (filters, parsers, coverage checker, form answering, crypto) is now unit-tested; the DB layer is exercised by a live end-to-end script against a scratch account rather than by mocks.
@@ -245,7 +243,7 @@ cp .env.example .env.local        # fill in Supabase URL, publishable key, poole
 
 **Browser extension (optional).** Open `chrome://extensions`, turn on *Developer mode*, click *Load unpacked* and pick the [`extension/`](extension/) folder. Details in [extension/README.md](extension/README.md).
 
-The full walkthrough, including the optional LinkedIn login provider, Telegram notifications, API model setup, Cloudflare Tunnel and running everything as macOS launchd services, is in [docs/README.id.md](docs/README.id.md).
+The full walkthrough, including the optional LinkedIn login provider and API model setup, is in [docs/README.id.md](docs/README.id.md).
 
 ## Development
 
@@ -258,7 +256,7 @@ pnpm lint         # eslint
 
 CI runs typecheck, lint and the unit tests on every push and pull request.
 
-Unit tests cover the parts that can be wrong silently: the years-of-experience and keyword filters, LinkedIn and remote-board parsers (against HTML fixtures with a mocked `fetch`), the CV coverage checker and HTML escaping, the Easy Apply answer matcher, the extension's label/option/job matcher and request guard, API key encryption, and reverse-proxy origin handling. `pnpm test:e2e-live` runs a live check against a Supabase project when `TRACKJOB_E2E_SERVICE_KEY` is set: it creates a throwaway account, inserts a job as that owner, signs in through the SSR cookie flow, verifies the authenticated pages and task API return that account's data, signs out, then deletes the account.
+Unit tests cover the parts that can be wrong silently: the years-of-experience and keyword filters, LinkedIn and remote-board parsers (against HTML fixtures with a mocked `fetch`), the CV coverage checker and HTML escaping, the form answer matcher, the extension's label/option/job matcher and request guard, API key encryption, and reverse-proxy origin handling.
 
 ## Project structure
 
@@ -276,12 +274,10 @@ src/lib/filters.ts          Rule-based pre-filters (no LLM)
 src/lib/scraper/            LinkedIn guest API, remote boards
 src/lib/llm/                Assistant CLIs (Claude, Codex, Antigravity) + OpenAI-compatible clients, routers, prompts
 src/lib/cv/                 CV JSON → HTML → PDF, CV2 layout + coverage checker
-src/lib/apply/linkedin.ts   Playwright Easy Apply assistant (stops before Submit)
-src/lib/apply/answers.ts    Question → answer matching shared by the assistant and the extension
+src/lib/apply/answers.ts    Question → answer matching for the extension
 src/app/api/extension/      JSON endpoints for the browser extension (session cookie + header guard)
 extension/                  Chrome MV3 extension: fills any application form, never submits
 src/lib/secret.ts           AES-256-GCM for stored API keys
-scripts/                    launchd service manager, Cloudflare Tunnel setup
 ```
 
 Adding a job source: write a scraper in `src/lib/scraper/` that returns the same job shape, then call it from `scrape()` in `pipeline.ts`.

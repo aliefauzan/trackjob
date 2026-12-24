@@ -15,7 +15,7 @@ What it never does: click Submit, overwrite something you typed, tick consent ch
 
 1. Open `chrome://extensions` (also works in Edge, Brave, Arc).
 2. Turn on **Developer mode**, click **Load unpacked**, pick this `extension/` folder.
-3. Open the extension's **Setelan** (right-click the icon → Options) and enter your TrackJob URL, e.g. `http://127.0.0.1:3000` (the default) or your tunnel domain. Click **Simpan dan tes**.
+3. Open the extension's **Setelan** (right-click the icon → Options) and enter your TrackJob URL, e.g. `http://127.0.0.1:3000` (the default). Click **Simpan dan tes**.
 4. Make sure you're logged in to TrackJob in the same browser. The extension uses that session; it stores no password or token.
 
 After pulling a new version of TrackJob, restart the web app so the `/api/extension` routes exist, and click the reload icon on the extension card.

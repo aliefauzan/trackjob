@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Check, Download, ExternalLink, FileText, MousePointerClick } from "lucide-react";
+import { Check, Download, ExternalLink, FileText } from "lucide-react";
 import type { ReactNode } from "react";
-import { applyAllEasyApply, setJobStage } from "@/app/actions";
+import { setJobStage } from "@/app/actions";
 import { ApplyButton, AssistantIcon, CopyLine, MarkSentButton, OpenFormButton, type ApplyJob } from "@/components/apply-button";
 import { ApplyRunCard } from "@/components/apply-run-card";
 import { ActionButton, TaskButton } from "@/components/client";
@@ -27,8 +27,8 @@ const kirim = (id: number) => `/lamaran/kirim?job=${id}`;
 export default async function KirimPage({ searchParams }: PageProps<"/lamaran/kirim">) {
   const sp = await searchParams;
   const asked = jobNumber(sp.job);
-  const [ready, runs, automation, usedToday, docs] = await Promise.all([
-    repo.listJobs({ stages: ["ready"], sort: "score", limit: 1000 }), latestApplyRuns(), getConfig("automation"), repo.countAppliesToday(), getConfig("cv_docs"),
+  const [ready, runs, docs] = await Promise.all([
+    repo.listJobs({ stages: ["ready"], sort: "score", limit: 1000 }), latestApplyRuns(), getConfig("cv_docs"),
   ]);
 
   // A run can be open on a job that is not at "ready" (it was moved by hand meanwhile): show it too.
@@ -50,8 +50,6 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
   const failed = !!other && ["new", "shortlisted"].includes(other.stage) && run?.status === "failed";
   /** The command was just pasted; the first report moves the job to Siap dikirim. */
   const waiting = !!other && ["new", "shortlisted"].includes(other.stage) && !failed;
-  const left = Math.max(0, automation.dailyApplyLimit - usedToday);
-  const easy = ready.filter((j) => j.apply_type === "easy_apply" && sendGroup(runs.get(j.id)) === "none").length;
 
   const head = pageTitle({ group: wanted && selected && !other ? group : null, waiting, failed, lost, count });
   const docsFull = docs.tabs >= DOCS_TAB_WARN || docs.waiting.length > 0;
@@ -75,14 +73,6 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
         back={{ href: "/lamaran", label: "Lamaran" }}
         title={head.title}
         sub={head.sub}
-        actions={easy > 1 && (
-          <ActionButton
-            action={applyAllEasyApply}
-            confirm={`Buka bantuan isi form buat ${Math.min(easy, left)} loker Easy Apply di laptop, satu per satu? Lo tetap yang klik kirim di tiap form.`}
-          >
-            <MousePointerClick aria-hidden className="size-3.5" /> Bantu isi semua Easy Apply ({easy})
-          </ActionButton>
-        )}
       />
 
       {gone && (
@@ -134,7 +124,7 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
         <div className={wanted ? "" : "max-lg:hidden"}>
           {wanted && <Link href="/lamaran/kirim" scroll={false} className="link mb-3 inline-flex min-h-10 items-center lg:hidden">Lihat semua yang mau dikirim</Link>}
           {other && !waiting && !failed ? <Elsewhere job={other} /> : (
-            <Detail job={selected} run={run} group={group} lost={lost} waiting={waiting} usedToday={usedToday} limit={automation.dailyApplyLimit} />
+            <Detail job={selected} run={run} group={group} lost={lost} waiting={waiting} />
           )}
         </div>
       </div>
@@ -194,7 +184,7 @@ function Step({ n, state, title, sub, children }: { n: number; state: State; tit
   );
 }
 
-async function Detail({ job, run, group, lost, waiting, usedToday, limit }: { job: JobRow; run: ApplyRun | undefined; group: SendGroup; lost: boolean; waiting: boolean; usedToday: number; limit: number }) {
+async function Detail({ job, run, group, lost, waiting }: { job: JobRow; run: ApplyRun | undefined; group: SendGroup; lost: boolean; waiting: boolean }) {
   const [cv, letter] = await Promise.all([repo.latestDocument(job.id, "cv"), repo.latestDocument(job.id, "cover_letter")]);
   const match = repo.getMatch(job);
   const files = { job, cvPdf: fileHref(cv?.pdf_path), letterPdf: fileHref(letter?.pdf_path), made: !!cv };
@@ -232,7 +222,7 @@ async function Detail({ job, run, group, lost, waiting, usedToday, limit }: { jo
       {group === "ready" && open ? <ReadySteps run={open} {...files} />
         : open ? <RunSteps run={open} {...files} />
           : waiting ? null
-            : <ByHand {...files} usedToday={usedToday} limit={limit} closed={run} report={cv?.changes_json} />}
+            : <ByHand {...files} closed={run} report={cv?.changes_json} />}
 
       {open && group !== "ready" && (open.answers.length > 0 || open.blanks.length > 0) && <div className="border-t border-border py-5"><ApplyRunCard run={open} /></div>}
       {(job.next_action_note || job.notes || match) && (
@@ -351,15 +341,13 @@ function RunSteps({ run, ...files }: Files & { run: ApplyRun }) {
   );
 }
 
-/** Without an assistant: everything the old Apply page could do. */
-function ByHand({ usedToday, limit, closed, report, ...files }: Files & { usedToday: number; limit: number; closed: ApplyRun | undefined; report: string | null | undefined }) {
+/** Without an assistant. */
+function ByHand({ closed, report, ...files }: Files & { closed: ApplyRun | undefined; report: string | null | undefined }) {
   const { job } = files;
   const name = cvName(files);
   const cv2 = readCv2Report(report);
   const changes = docChanges(report);
   const url = webUrl(job.url) ? job.url : null;
-  // The same rule as before: LinkedIn Easy Apply, or a job without an address, goes through the helper.
-  const assisted = job.apply_type === "easy_apply" || !url;
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[14px] bg-muted px-5 py-4">
@@ -382,12 +370,7 @@ function ByHand({ usedToday, limit, closed, report, ...files }: Files & { usedTo
             </details>
           )}
         </Step>
-        <Step n={2} state={name ? "now" : "later"} title="Isi form-nya" sub={assisted ? `Bantuan isi Easy Apply jalan di laptop. Hari ini kepakai ${usedToday} dari ${limit}` : "Kebuka di tab baru. Upload CV dari langkah 1"}>
-          {assisted && (
-            <TaskButton type="apply" payload={{ jobId: job.id }} confirm={name ? undefined : "Belum ada CV buat loker ini. Lanjut tanpa CV?"} label={`Bantu isi form ${job.title} di ${job.company}`}>
-              <MousePointerClick aria-hidden className="size-3.5" /> Bantu isi Easy Apply
-            </TaskButton>
-          )}
+        <Step n={2} state={name ? "now" : "later"} title="Isi form-nya" sub={url ? "Kebuka di tab baru. Upload CV dari langkah 1" : "Alamat form-nya belum dicatat. Tambahin lewat Ubah info di detail lokernya"}>
           {url && <a className="btn" href={url} target="_blank" rel="noreferrer" aria-label={`Buka form ${job.title} di ${job.company} (tab baru)`}><ExternalLink aria-hidden className="size-3.5" /> Buka form</a>}
         </Step>
         <Step n={3} state="later" title="Bilang kalau sudah terkirim" sub="TrackJob nyatat CV, gaji, dan tanggalnya"><MarkSentButton job={asApplyJob(job)} className="btn btn-lg" /></Step>

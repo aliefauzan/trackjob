@@ -40,19 +40,6 @@ export const STAGE_LABEL: Record<Stage, string> = {
   skipped: "Dilewati",
 };
 
-/** Stages shown as columns on the tracker board (post-apply). */
-export const TRACKER_STAGES: Stage[] = [
-  "applied",
-  "screening",
-  "assessment",
-  "interview_hr",
-  "interview_user",
-  "interview_final",
-  "offer",
-  "accepted",
-  "rejected",
-];
-
 export const INTERVIEW_STAGES: Stage[] = [
   "screening",
   "assessment",
@@ -151,7 +138,6 @@ export const tailorSchema = z.object({
   changes: z.array(z.string()),
   coverLetter: z.string(),
 });
-export type TailorResult = z.infer<typeof tailorSchema>;
 
 export const prepSchema = z.object({
   company: z.object({
@@ -324,7 +310,6 @@ export type TaskType =
   | "tailor"
   | "render_cv"
   | "prep"
-  | "apply"
   | "parse_cv"
   | "message"
   | "outreach"

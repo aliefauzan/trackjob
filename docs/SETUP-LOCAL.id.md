@@ -220,7 +220,6 @@ Lakukan sekali, berurutan:
    - **Saringan**: judul/perusahaan yang di-skip, batas tahun pengalaman, umur lowongan.
    - **Asisten AI**: pilih asisten (default Claude Code), lalu klik **Cek koneksi**. API OpenAI-compatible opsional.
    - **Otomatis**: jadwal cron dan ambang skor (opsional; `pnpm hunt` bisa dijalankan manual).
-   - **Notifikasi** (Telegram): opsional.
 3. Simpan.
 
 ---
@@ -270,12 +269,6 @@ Lanjutan di app: **Loker** (hasil + skor) → **Lamar** (asisten bikin CV dan is
 ## 9. Opsional
 
 **Browser extension** (isi form lamaran di ATS apa pun, tidak pernah submit): buka `chrome://extensions` → nyalakan *Developer mode* → *Load unpacked* → pilih folder `~/trackjob/extension`. Detail: `extension/README.md`.
-
-**Jalan di background (launchd):**
-
-```bash
-pnpm service install    # juga: uninstall | restart | status | logs
-```
 
 **Skill `job-hunt` dan `job-day`**: sudah ada di `.agents/skills/` di repo ini. Buka `~/trackjob` di Claude Code, Codex, atau Antigravity, lalu ketik "cari loker".
 

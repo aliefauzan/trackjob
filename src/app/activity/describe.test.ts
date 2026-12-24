@@ -37,14 +37,13 @@ describe("taskResult", () => {
     ["refilter", { runId: 1, status: "done", result: { checked: 40, tally: { "too old": 3, closed: 1 }, unchanged: 36 } }, "40 loker dicek, 4 dilewati"],
     ["enrich", { runId: 1, status: "done" }, "Selesai"],
     ["tailor", { cvDocId: 1, clDocId: 2 }, "CV dan surat lamaran jadi"],
-    ["apply", { status: "handed_off", message: "x", unknownQuestions: [] }, "Form sudah diisi, tinggal lo cek"],
     ["parse_cv", { name: "Someone", experience: 3 }, "CV kebaca, 3 pengalaman"],
     ["outreach", { contactId: 1, step: "x", options: 3 }, "3 pilihan sapaan"],
   ] as const)("%s %j", (type, result, line) => expect(taskResult(task(type, result))).toBe(line));
 
   it("never prints raw JSON for something it does not know", () => {
     for (const raw of ['{"weird":{"deep":[1]}}', "[1,2]", '"text"', "12", "null", "broken{", '{"scored":"many"}', '{"perSource":null}'])
-      for (const type of ["hunt", "score", "scrape", "apply", "refilter", "pipeline", "brand_new"] as TaskRow["type"][]) expect(taskResult(task(type, raw))).toBe("Selesai");
+      for (const type of ["hunt", "score", "scrape", "refilter", "pipeline", "brand_new"] as TaskRow["type"][]) expect(taskResult(task(type, raw))).toBe("Selesai");
   });
   it("says what an unfinished task is doing", () => {
     expect(taskResult(task("score", null, {}, "queued"))).toBe("Nunggu tugas lain selesai");
@@ -74,7 +73,7 @@ describe("canRetry", () => {
     expect(canRetry(task("score", { scored: 2, failed: 0 }), [])).toBe(false);
   });
   it("never repeats an application form, a CV import or a sign-in", () => {
-    for (const type of ["apply", "parse_cv", "signin"] as const) expect(canRetry(task(type, null, { jobId: 1 }, "failed"), [])).toBe(false);
+    for (const type of ["parse_cv", "signin"] as const) expect(canRetry(task(type, null, { jobId: 1 }, "failed"), [])).toBe(false);
   });
   it("leaves a task with an unreadable payload alone", () => {
     expect(canRetry({ ...failed, payload: "broken{" }, [])).toBe(false);

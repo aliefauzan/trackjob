@@ -32,7 +32,7 @@ const LABEL: Record<NodeId, string> = {
   rate: "Rate with AI",
   shortlist: "Shortlist",
   expire: "Expire stale",
-  tailor_notify: "Auto-tailor + notify",
+  tailor_notify: "Auto-tailor",
 };
 
 /** Sources in pipeline run order. */

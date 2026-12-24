@@ -4,7 +4,7 @@
 
 Workspace pencarian kerja global: kumpulkan lowongan LinkedIn dan remote boards → nilai kecocokan dengan CV → buat CV + cover letter khusus → bantu isi form lamaran → lacak proses → siapkan interview.
 
-Data aplikasi disimpan di **Supabase Postgres** dan dipisahkan per akun. Login utama memakai Google. Login LinkedIn tersedia sebagai opsi. Worker, CLI asisten AI, PDF renderer, dan apply assistant tetap berjalan di mesin Node yang menjalankan TrackJob.
+Data aplikasi disimpan di **Supabase Postgres** dan dipisahkan per akun. Login utama memakai Google (di setup lokal kamu masuk otomatis). Worker, CLI asisten AI, dan pembuat PDF berjalan di mesin Node yang menjalankan TrackJob.
 
 ## Alur
 
@@ -46,17 +46,7 @@ Google tetap login utama. Aktifkan LinkedIn hanya jika dibutuhkan:
 3. Isi Client ID/Secret dari LinkedIn.
 4. Set `NEXT_PUBLIC_LINKEDIN_LOGIN_ENABLED=true`.
 
-Provider aplikasi memakai ID `linkedin_oidc`. Ini berbeda dari flow browser Playwright untuk **Easy Apply**. Apply assistant akan meminta login di browser saat pertama dipakai. Opsi setup awal: `TRACKJOB_OWNER_ID=UUID_AKUN pnpm linkedin:login`.
-
-### Migrasi data SQLite lama
-
-File lama tidak dihapus. Login dengan Google sekali, salin UUID akun dari **Authentication → Users**, lalu:
-
-```bash
-TRACKJOB_MIGRATION_OWNER_ID=UUID_AKUN pnpm db:migrate-local
-```
-
-Migrasi hanya berjalan jika akun target belum punya data. `data/trackjob.db` tetap menjadi backup lokal.
+Provider aplikasi memakai ID `linkedin_oidc`.
 
 Lalu di app:
 
@@ -85,8 +75,6 @@ Lalu di app:
 - **Filter sebelum scoring** (Pengaturan → Saringan): *Pengalaman maksimal yang diminta* membaca "3+ years of experience" / "minimal 3 tahun pengalaman", dan *Buang level ini* membuang Mid-Senior/Director yang lolos filter LinkedIn. Tombol *Cek dulu*, lalu *Lewati N loker*, menerapkannya ke lowongan lama yang belum kamu cek.
 - **Performa query**: tiap kata kunci di Pengaturan menampilkan jumlah job, rata-rata & skor terbaik, dan berapa yang ≥ threshold shortlist. Query lemah ditandai.
 - **Fakta kandidat** (Profil dan CV → Data diri: kota sekarang, mau relokasi, kota lain, bisa mulai, level English) dikirim ke scoring & tailoring dan mengalahkan isi CV/portfolio (mis. kota lama).
-- **Easy Apply**: *Bantu isi semua Easy Apply* di Lamaran → Kirim membuka form LinkedIn satu per satu dan mengisinya; tetap kamu yang klik kirim.
-- **Notifikasi Telegram** (Pengaturan → Notifikasi): setelah pipeline menghasilkan lamaran baru, bot mengirim daftar + link ke halaman Kirim.
 
 ## Pilih asisten
 
@@ -140,46 +128,6 @@ Kalau **Pengaturan → Asisten AI → Lanjutan → Folder portfolio** diisi, tai
 Halaman detail loker menampilkan coverage, gap (diminta tapi tidak ada buktinya → tidak dimasukkan), requirement map, dan editor JSON (simpan = render ulang + cek ulang). Folder kosong = perilaku lama (tailor master CV dari Profile).
 - **Data dipisahkan per akun.** Semua query memakai `owner_id`; tabel juga memiliki Row Level Security untuk akses lewat Supabase API.
 
-## Akses global / self-host
-
-TrackJob sekarang memakai Supabase Auth, jadi URL publik selalu meminta login Google. Cloudflare Tunnel masih bisa dipakai untuk mengakses proses Node di laptop tanpa membuka port router.
-
-```
-HP ──https──► Cloudflare ──► Tunnel ──► laptop 127.0.0.1:3210 (TrackJob → Supabase login)
-```
-
-**1. Tunnel** (sekali, browser terbuka untuk izinkan cloudflared di akun Cloudflare-mu):
-
-```bash
-pnpm tunnel:setup jobs.domainkamu.com
-```
-
-**2. Supabase redirect URL** — tambahkan `https://jobs.domainkamu.com/auth/callback` ke redirect allow list.
-
-**3. Jalan:**
-
-```bash
-pnpm online      # build + web (3210) + worker + tunnel + caffeinate (Mac tidak sleep)
-```
-
-**Atau sebagai service background (disarankan)** — web, worker, tunnel, dan caffeinate jalan via launchd, lepas dari terminal, auto-restart kalau crash/setelah sleep, dan auto-start saat login:
-
-```bash
-pnpm service install    # build + pasang & jalankan service
-pnpm service restart    # setelah ubah kode: rebuild + restart web & worker
-pnpm service status
-pnpm service logs       # log di ~/Library/Logs/TrackJob
-pnpm service uninstall
-```
-
-Jangan jalankan `pnpm online`/`pnpm start` bersamaan dengan service (bentrok port 3210).
-
-Catatan:
-- Laptop harus menyala dan tidak sleep. `caffeinate` mencegah idle-sleep selama `pnpm online` jalan; menutup lid tetap membuat Mac tidur kecuali dicolok charger + monitor eksternal.
-- "Bantu isi Easy Apply" yang diklik dari HP membuka browser **di laptop**.
-- Untuk pemakaian lokal biasa, `pnpm dev` tetap seperti sebelumnya.
-- Deploy di host Node yang persistent jika ingin worker, Playwright, PDF, dan file CV tersedia bersama web app. Vercel-only tidak cukup tanpa service worker dan shared file storage terpisah.
-
 ## Data
 
 Data terstruktur berada di Supabase Postgres:
@@ -191,8 +139,7 @@ Data terstruktur berada di Supabase Postgres:
 File runtime masih berada di folder `data/` pada mesin worker:
 
 - `cv/` — PDF CV & cover letter hasil generate
-- `browser-profile/<owner-id>/` — sesi login LinkedIn per akun untuk apply assistant
-- `trackjob.db` — backup SQLite lama setelah migrasi; tidak lagi dipakai app
+- `browser-profile/<owner-id>/` — sesi login Threads dan LinkedIn untuk pencarian
 
 ## Struktur kode
 
@@ -210,8 +157,7 @@ src/lib/llm/openai-compatible.ts  Klien `/chat/completions` untuk OpenAI-compati
 src/lib/llm/openai.ts      Klien OpenAI-compatible Responses API untuk writing/research
 src/lib/llm/writing.ts     Router CV/research: asisten atau API-compatible provider
 src/lib/llm/prompts.ts     Prompt: parse CV, scoring, tailoring, prep, pesan
-src/lib/pipeline.ts        Orkestrasi scrape → score → tailor, prep, apply
-src/lib/apply/linkedin.ts  Apply assistant (Playwright, semi-otomatis)
+src/lib/pipeline.ts        Orkestrasi scrape → score → tailor, prep
 src/lib/cv/                Template CV ATS-friendly → PDF; cv2.ts = layout + checker job-apply-cv, portfolio.ts = loader aset skill
 src/worker/index.ts        Worker: antrean task + jadwal cron
 src/app/                   Halaman dashboard (Next.js)

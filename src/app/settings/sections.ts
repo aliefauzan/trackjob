@@ -7,12 +7,11 @@ export const SECTIONS = [
   { key: "filters", label: "Saringan" },
   { key: "automation", label: "Otomatis" },
   { key: "ai", label: "Asisten AI" },
-  { key: "notifications", label: "Notifikasi" },
 ] as const;
 export type SectionKey = (typeof SECTIONS)[number]["key"];
 
 /** Names from before the tabs were split, still in bookmarks and old messages. */
-const OLD = new Map<string, SectionKey>([["notify", "notifications"], ["tailoring", "ai"]]);
+const OLD = new Map<string, SectionKey>([["tailoring", "ai"]]);
 
 export function sectionOf(value: unknown): SectionKey | null {
   if (typeof value !== "string") return null;
@@ -33,7 +32,7 @@ export function settingsTabs(active: SectionKey | "activity") {
   ];
 }
 
-const FIELD: Partial<Record<ConfigKey, string>> = { search: "pencarian", automation: "jadwal", llm: "asisten", tailoring: "CV", notify: "Telegram" };
+const FIELD: Partial<Record<ConfigKey, string>> = { search: "pencarian", automation: "jadwal", llm: "asisten", tailoring: "CV" };
 
 /** Fields that are typed by hand, under the name they have on the page. */
 const NAME: Record<string, string> = {

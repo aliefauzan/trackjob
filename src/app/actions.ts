@@ -18,7 +18,7 @@ import {
 } from "@/lib/settings";
 import { readJobFields } from "@/lib/job-fields";
 import { FOLLOW_UP_NOTE, sentOnDay, withSalary } from "@/lib/apply-rules";
-import { isOpen, latestApplyRuns } from "@/lib/apply-runs";
+
 import { webUrl } from "@/lib/chrome-tab";
 import { changeStage } from "@/lib/stage-hooks";
 import { addWorkingDays } from "@/lib/working-days";
@@ -32,7 +32,6 @@ import { saveAnswerSeeds } from "@/lib/answer-seeds";
 import { currentOwnerId } from "@/lib/auth";
 import { applySourcePreset } from "@/lib/onboarding";
 import { readSessionStatus, type SessionSiteName } from "@/lib/session-status";
-import { findTelegramChatId, sendTelegram } from "@/lib/notify";
 import { appendMessage, asRelation, cleanProfileUrl, readThread } from "@/lib/outreach";
 import { ASSISTANTS, modelFor } from "@/lib/llm/assistants";
 import { runLightweight } from "@/lib/llm/lightweight";
@@ -88,12 +87,6 @@ export async function testWritingAi() {
 // --- Tasks -----------------------------------------------------------------
 
 export async function runTask(type: TaskType, payload: Record<string, unknown> = {}) {
-  if (type === "apply") {
-    const limit = (await getConfig("automation")).dailyApplyLimit;
-    if (await repo.countAppliesToday() >= limit) {
-      return { ok: false as const, error: `Batas harian (${limit}) sudah habis. Ganti di Pengaturan.` };
-    }
-  }
   if (["tailor", "score", "prep", "message", "outreach", "pipeline"].includes(type) && !(await getProfile()).cv) {
     return { ok: false as const, error: "Isi CV utama lo dulu di Profil." };
   }
@@ -102,25 +95,6 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
   const id = await repo.enqueueTask(type, payload);
   refresh();
   return { ok: true as const, taskId: id };
-}
-
-/** Queue the assistant for every Easy Apply job in the Approval Queue, up to today's limit. They run one after another. */
-export async function applyAllEasyApply() {
-  const limit = (await getConfig("automation")).dailyApplyLimit;
-  const left = limit - await repo.countAppliesToday();
-  if (left <= 0) return { ok: false as const, error: `Batas harian (${limit}) sudah habis.` };
-  const ready = await repo.listJobs({ stages: ["ready"], sort: "score" });
-  const runs = await latestApplyRuns(ready.map((j) => j.id));
-  // A job an assistant works on, or filled in already, must not get a second form.
-  const free = ready.filter((j) => !isOpen(runs.get(j.id)?.status ?? "stopped"));
-  const candidates = await Promise.all(free.map(async (job) => ({ job, tasks: await repo.activeTasksForJob(job.id) })));
-  const jobs = candidates
-    .filter(({ job, tasks }) => job.apply_type === "easy_apply" && !tasks.some((task) => task.type === "apply"))
-    .map(({ job }) => job)
-    .slice(0, left);
-  await Promise.all(jobs.map((job) => repo.enqueueTask("apply", { jobId: job.id })));
-  refresh();
-  return { ok: true as const, queued: jobs.length };
 }
 
 export async function cancelTask(id: number) {
@@ -366,26 +340,6 @@ export async function refilterExisting(dryRun: boolean) {
   const res = await refilterJobs(dryRun);
   if (!dryRun) refresh();
   return res;
-}
-
-// --- Notifications ---------------------------------------------------------
-
-export async function testTelegram() {
-  try {
-    await sendTelegram("Notifikasi TrackJob sudah jalan ✅");
-    return { ok: true as const };
-  } catch (e) {
-    return { ok: false as const, error: (e as Error).message };
-  }
-}
-
-export async function lookupTelegramChatId(token: string) {
-  try {
-    const id = await findTelegramChatId(token.trim());
-    return id ? { ok: true as const, chatId: id } : { ok: false as const, error: "Belum ada pesan. Kirim /start ke bot lo, lalu cari lagi." };
-  } catch (e) {
-    return { ok: false as const, error: (e as Error).message };
-  }
 }
 
 // --- Answer bank -----------------------------------------------------------

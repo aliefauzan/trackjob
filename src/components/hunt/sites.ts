@@ -32,7 +32,7 @@ export const NODE_NAME: Record<NodeId, string> = {
   rate: "Nilai pakai AI",
   shortlist: "Pilih terbaik",
   expire: "Buang yang kelamaan",
-  tailor_notify: "Bikin CV dan kabarin",
+  tailor_notify: "Bikin CV",
 };
 
 export const KIND_NAME: Record<RunKind, string> = {

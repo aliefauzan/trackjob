@@ -1,7 +1,7 @@
 /** Logos in public/sites, by site name without spaces. Everything else gets its initials. */
 export const SITE_LOGOS = new Set([
   "ashby", "dealls", "glints", "greenhouse", "himalayas", "jobstreet", "kalibrr", "karirhub", "lever", "linkedin", "mycareersfuture", "n8n",
-  "reddit", "remoteok", "remotive", "techinasia", "telegram", "threads", "weworkremotely",
+  "reddit", "remoteok", "remotive", "techinasia", "threads", "weworkremotely",
 ]);
 /** Sources whose name on the page is more than the name of the site. */
 const OF: Record<string, string> = { postinganlinkedin: "linkedin", postinganlinkedinredditdann8n: "linkedin", forumn8n: "n8n", n8ncommunity: "n8n" };

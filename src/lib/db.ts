@@ -40,7 +40,3 @@ export async function closeDb(): Promise<void> {
   await globalThis.__trackjobSql?.end({ timeout: 5 });
   globalThis.__trackjobSql = undefined;
 }
-
-export function nowIso(): string {
-  return new Date().toISOString();
-}

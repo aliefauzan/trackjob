@@ -74,7 +74,7 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
 
       <div className="mb-6"><StageLine job={job} events={events} /></div>
 
-      {step && <NextStepCard step={step} job={job} formUrl={run?.form_url ?? job.url} fillBusy={busy("apply")} canFill={job.stage === "ready" && !(run && isOpen(run.status))} />}
+      {step && <NextStepCard step={step} job={job} formUrl={run?.form_url ?? job.url} />}
 
       {/* On a phone Ringkasan lists the other tabs as rows, further down; inside a tab the pills lead back. */}
       <div className={`mb-6 ${tab === "overview" && !undecided ? "max-md:hidden" : ""}`}>
@@ -175,7 +175,7 @@ function StageLine({ job, events }: { job: JobRow; events: EventRow[] }) {
   return <Steps label="Tahap lamaran" steps={steps} at={at} />;
 }
 
-function NextStepCard({ step, job, formUrl, canFill, fillBusy }: { step: NextStep; job: JobRow; formUrl: string; canFill: boolean; fillBusy: boolean }) {
+function NextStepCard({ step, job, formUrl }: { step: NextStep; job: JobRow; formUrl: string }) {
   const when = due(step.dueAt);
   const cls = "btn btn-primary max-md:w-full";
   const action: ReactNode =
@@ -184,12 +184,7 @@ function NextStepCard({ step, job, formUrl, canFill, fillBusy }: { step: NextSte
     : step.action === "prep" ? <Link href={`/jobs/${job.id}?tab=prep`} className={cls}>Buka bahan interview</Link>
     : step.action === "queue" ? <Link href={`/lamaran/kirim?job=${job.id}`} className={cls}>Lihat prosesnya</Link>
     : null;
-  const fill = canFill && (
-    <TaskButton type="apply" payload={{ jobId: job.id }} className="btn" confirm={job.cv_doc_url ? undefined : "Pastiin CV buat loker ini sudah ada. Lanjut isi form?"}>
-      {fillBusy ? "Lagi ngisi form…" : job.apply_type === "easy_apply" ? "Bantu isi Easy Apply" : "Bantu isi form"}
-    </TaskButton>
-  );
-  const buttons = action || fill ? <div className="flex flex-wrap gap-2 max-md:w-full">{fill}{action}</div> : null;
+  const buttons = action && <div className="flex flex-wrap gap-2 max-md:w-full">{action}</div>;
   if (step.tone !== "plain") {
     return (
       <div className="mb-6">

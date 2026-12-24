@@ -4,8 +4,8 @@ import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { cancelTask, runTask, setJobStage } from "@/app/actions";
-import { STAGE_LABEL, STAGES, type Stage, type TaskRow, type TaskType } from "@/lib/types";
+import { cancelTask, runTask } from "@/app/actions";
+import { type TaskRow, type TaskType } from "@/lib/types";
 import { failureCard } from "@/lib/task-failure";
 import { reach, reachError } from "./offline";
 import { ageLabel, toDate } from "./ui";
@@ -61,7 +61,6 @@ const TASK_LABEL: Record<TaskType, string> = {
   tailor: "Bikin CV",
   render_cv: "Bikin PDF",
   prep: "Bahan interview",
-  apply: "Bantu isi form",
   parse_cv: "Baca CV lo",
   message: "Tulis pesan",
   outreach: "Siapin sapaan",
@@ -283,69 +282,6 @@ export function TaskButton({
       </button>
       {error && <span role="alert" className="mt-1 max-w-xs text-[13px] text-destructive">{error}</span>}
       <span role="status" className="sr-only">{pending ? "Mulai…" : started ? "Sudah jalan. Lihat di Aktivitas." : ""}</span>
-    </span>
-  );
-}
-
-export function StageSelect({ jobId, stage, compact }: { jobId: number; stage: Stage; compact?: boolean }) {
-  const [pending, start] = useTransition();
-  return (
-    <select
-      aria-label="Tahap"
-      className={`input ${compact ? "w-auto py-1 text-xs" : "w-auto"}`}
-      value={stage}
-      disabled={pending}
-      onChange={(e) => {
-        const next = e.target.value as Stage;
-        start(async () => {
-          const failed = reachError(await reach(setJobStage(jobId, next)));
-          if (failed) tell(failed);
-        });
-      }}
-    >
-      {STAGES.map((s) => (
-        <option key={s} value={s}>
-          {STAGE_LABEL[s]}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-/** Status picker that looks like a pill but is a native select (keyboard + screen reader friendly). */
-export function StatusSelect({ jobId, stage, options, dot, label = "Ganti tahap" }: { jobId: number; stage: Stage; options: Stage[]; dot: string; label?: string }) {
-  const [pending, start] = useTransition();
-  const [value, setValue] = useState(stage);
-  const [saved, setSaved] = useState(false);
-  return (
-    <span className={`relative inline-flex h-[30px] max-w-full items-center rounded-full border border-border-strong bg-card hover:bg-muted ${pending ? "opacity-60" : ""}`}>
-      <span aria-hidden className={`pointer-events-none absolute left-3 size-1.5 rounded-full ${dot}`} />
-      <select
-        aria-label={label}
-        className="h-full max-w-full min-w-0 cursor-pointer appearance-none truncate rounded-full bg-transparent pr-7 pl-6 text-[13px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        value={value}
-        disabled={pending}
-        onChange={(e) => {
-          const next = e.target.value as Stage;
-          setValue(next);
-          setSaved(false);
-          start(async () => {
-            const failed = reachError(await reach(setJobStage(jobId, next)));
-            if (failed) {
-              setValue(stage);
-              tell(failed);
-            } else setSaved(true);
-          });
-        }}
-      >
-        {(options.includes(stage) ? options : [stage, ...options]).map((s) => (
-          <option key={s} value={s}>
-            {STAGE_LABEL[s]}
-          </option>
-        ))}
-      </select>
-      <svg aria-hidden viewBox="0 0 12 12" className="pointer-events-none absolute right-3 size-2.5 text-muted-foreground"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      <span role="status" className="sr-only">{pending ? "Nyimpen…" : saved ? "Tersimpan" : ""}</span>
     </span>
   );
 }

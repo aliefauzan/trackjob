@@ -59,9 +59,6 @@ export function AutomationSection({ initial }: { initial: AutomationConfig }) {
 
       <CardSection title="Lamaran">
         <Rows>
-          <SettingRow title="Maksimal bantuan isi form per hari">
-            <NumberSelect label="Maksimal bantuan isi form per hari" className="w-[120px]" values={[1, 3, 5, 10, 15, 20, 30, 50, 100]} text={(n) => `${n} form`} value={cfg.dailyApplyLimit} onChange={(v) => patch({ dailyApplyLimit: v })} />
-          </SettingRow>
           <SettingRow title="Ingetin follow-up setelah" sub="Kalau belum ada balasan">
             <NumberSelect label="Ingetin follow-up setelah" className="w-[150px]" values={[1, 3, 5, 7, 10, 14, 21, 30, 60]} text={(n) => `${n} hari kerja`} value={cfg.followUpAfterDays} onChange={(v) => patch({ followUpAfterDays: v })} />
           </SettingRow>

@@ -3,7 +3,6 @@ import { hrefFromHash, saveError, sectionOf, settingsTabs } from "./sections";
 
 it("reads the tab from the address, old names included", () => {
   expect(sectionOf("keywords")).toBe("keywords");
-  expect(sectionOf("notify")).toBe("notifications");
   expect(sectionOf("tailoring")).toBe("ai");
   expect(sectionOf("toString")).toBeNull();
   expect(sectionOf(undefined)).toBeNull();

@@ -208,8 +208,6 @@ export const automationConfigSchema = z.object({
   autoTailorMinScore: z.number().int().min(0).max(100).default(75),
   /** Cap on LLM tailoring per pipeline run (protects your subscription quota). */
   maxTailorPerRun: z.number().int().min(0).max(50).default(5),
-  /** Cap on how many apply sessions you can launch per day. */
-  dailyApplyLimit: z.number().int().min(1).max(100).default(15),
   /** Generate an interview prep pack automatically when a job enters an interview stage. */
   autoPrepOnInterview: z.boolean().default(true),
   /** Flag applications with no update after N days for a follow-up. */
@@ -329,17 +327,6 @@ export type CvDocsConfig = z.infer<typeof cvDocsConfigSchema>;
 export const DOCS_TAB_LIMIT = 100;
 export const DOCS_TAB_WARN = 95;
 
-/** Telegram ping when the scheduled search leaves new applications to send. */
-export const notifyConfigSchema = z.object({
-  enabled: z.boolean().default(false),
-  /** From @BotFather. */
-  telegramBotToken: z.string().trim().default(""),
-  /** Your chat id with the bot (message the bot, then open /settings and press "Find chat id"). */
-  telegramChatId: z.string().trim().default(""),
-  /** Base URL used for links in the message, e.g. https://tj.example.com. Empty = http://localhost:3000. */
-  publicUrl: z.string().default(""),
-});
-
 export const configSchemas = {
   cv_docs: cvDocsConfigSchema,
   search: searchConfigSchema,
@@ -347,7 +334,6 @@ export const configSchemas = {
   llm: llmConfigSchema,
   applicant: applicantConfigSchema,
   tailoring: tailoringConfigSchema,
-  notify: notifyConfigSchema,
 } as const;
 
 export type SearchConfig = z.infer<typeof searchConfigSchema>;
@@ -371,7 +357,6 @@ export type AutomationConfig = z.infer<typeof automationConfigSchema>;
 export type LlmConfig = z.infer<typeof llmConfigSchema>;
 export type ApplicantConfig = z.infer<typeof applicantConfigSchema>;
 export type TailoringConfig = z.infer<typeof tailoringConfigSchema>;
-export type NotifyConfig = z.infer<typeof notifyConfigSchema>;
 export type ConfigKey = keyof typeof configSchemas;
 export type ConfigOf<K extends ConfigKey> = z.infer<(typeof configSchemas)[K]>;
 

@@ -452,21 +452,6 @@ export async function activeTasksForJob(jobId: number): Promise<TaskRow[]> {
   `;
 }
 
-export async function countActiveTasks(): Promise<number> {
-  const ownerId = await currentOwnerId();
-  const [row] = await getDb()<{ n: string }[]>`select count(*) n from tasks where owner_id = ${ownerId} and status in ('queued', 'running')`;
-  return Number(row.n);
-}
-
-export async function countAppliesToday(): Promise<number> {
-  const ownerId = await currentOwnerId();
-  const [row] = await getDb()<{ n: string }[]>`
-    select count(*) n from tasks where owner_id = ${ownerId} and type = 'apply'
-    and created_at >= ${new Date(new Date().setHours(0, 0, 0, 0))}
-  `;
-  return Number(row.n);
-}
-
 export async function listAnswers(): Promise<AnswerRow[]> {
   const ownerId = await currentOwnerId();
   return getDb()<AnswerRow[]>`select * from answers where owner_id = ${ownerId} order by question`;

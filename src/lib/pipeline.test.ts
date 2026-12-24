@@ -40,7 +40,6 @@ vi.mock("./scraper/linkedin", () => ({ searchPage: async () => [], fetchDetail: 
 vi.mock("./scraper/sources", () => ({ fetchExtraSources: async () => {} }));
 vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, declaredSkills: async () => "<declared_skills>Terraform</declared_skills>", portfolioEvidence: vi.fn() }));
 vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv", tailorForJob: m.tailorForJob }));
-vi.mock("./notify", () => ({ notifyQueue: async () => {} }));
 
 import { AssistantError } from "./llm/cli";
 import { runPipeline, scoreJobs } from "./pipeline";

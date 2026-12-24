@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, it } from "vitest";
-import { automationConfigSchema, llmConfigSchema, notifyConfigSchema, searchConfigSchema, tailoringConfigSchema } from "@/lib/config";
+import { automationConfigSchema, llmConfigSchema, searchConfigSchema, tailoringConfigSchema } from "@/lib/config";
 
 /** Every setting that can be saved must be somewhere on the page: a new config field fails here until it has a control. */
 
@@ -21,7 +21,6 @@ const fields = [
   ...leaves(automationConfigSchema.parse({}), "automation"),
   ...leaves(llmConfigSchema.parse({}), "llm"),
   ...leaves(tailoringConfigSchema.parse({}), "tailoring"),
-  ...leaves(notifyConfigSchema.parse({}), "notify"),
 ];
 
 it.each(fields)("%s has a control", (field) => {

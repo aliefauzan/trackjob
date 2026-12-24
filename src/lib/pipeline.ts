@@ -19,9 +19,6 @@ import type { NodeId } from "./hunt/types";
 import { AssistantError, blocksEveryCall } from "./llm/cli";
 import { getConfig, getProfile, setProfile, safeJson } from "./settings";
 import { cvSchema, type Cv, type JobRow } from "./types";
-import { runApplyAssistant } from "./apply/linkedin";
-import { notifyQueue } from "./notify";
-import { markSent } from "./stage-hooks";
 import { enrichFullAds, type FullAdJob } from "./scraper/full-ads";
 
 type Progress = (msg: string) => void;
@@ -701,7 +698,7 @@ async function cvLetterName(jobId: number): Promise<string | null> {
 // ---------------------------------------------------------------------------
 
 /**
- * The scheduled pipeline: expire stale jobs → scrape → rate → auto-tailor + notify. Reports to the
+ * The scheduled pipeline: expire stale jobs → scrape → rate → auto-tailor. Reports to the
  * hunt graph: `expire`, the source nodes, `rate`, `tailor_notify`; Re-check and Fill descriptions
  * are not part of it and show as skipped.
  */
@@ -759,7 +756,6 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
     sl.state("skipped", "auto-rating is off or there is no CV");
     tn.state("running");
   }
-  await notifyQueue(tailored, progress);
   tn.state(tailorFailed ? "warn" : "done", tailorFailed ? `${tailorFailed} tailoring runs failed` : undefined, { tailored: tailored.length });
   return { expired, scraped, scored, tailored: tailored.length };
 }
@@ -777,30 +773,6 @@ export async function prep(jobId: number, stage: string | undefined, progress: P
   const id = await repo.addPrep(jobId, stage ?? job.stage, pack);
   await repo.addEvent(jobId, "system", "Interview prep pack ready");
   return { prepId: id };
-}
-
-// ---------------------------------------------------------------------------
-// Apply assistant
-// ---------------------------------------------------------------------------
-
-export async function apply(jobId: number, progress: Progress) {
-  const job = await repo.getJob(jobId);
-  if (!job) throw new Error(`Job ${jobId} not found`);
-  const [cvDoc, clDoc] = await Promise.all([repo.latestDocument(jobId, "cv"), repo.latestDocument(jobId, "cover_letter")]);
-  const outcome = await runApplyAssistant(
-    job,
-    { cvPdf: cvDoc?.pdf_path ?? null, coverLetterPdf: clDoc?.pdf_path ?? null },
-    progress,
-  );
-  if (outcome.status === "submitted") {
-    await markSent(jobId, "Submitted via LinkedIn Easy Apply");
-  } else {
-    await repo.addEvent(jobId, "system", `Apply assistant: ${outcome.message}`);
-  }
-  if (outcome.unknownQuestions.length) {
-    await repo.addEvent(jobId, "system", `New screening questions saved to Answer Bank: ${[...new Set(outcome.unknownQuestions)].join(" | ").slice(0, 600)}`);
-  }
-  return outcome;
 }
 
 // ---------------------------------------------------------------------------

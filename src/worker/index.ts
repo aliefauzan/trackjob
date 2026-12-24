@@ -22,7 +22,7 @@ nextEnv.loadEnvConfig(process.cwd());
 
 const MAX_PARALLEL = 2;
 /** Task types that must never run twice at the same time. */
-const EXCLUSIVE: TaskType[] = ["pipeline", "scrape", "apply", "score", "hunt", "hunt_source", "refilter", "enrich"];
+const EXCLUSIVE: TaskType[] = ["pipeline", "scrape", "score", "hunt", "hunt_source", "refilter", "enrich"];
 /** Task types that take the one-hunt-run lock (or rate the same jobs): never claim two at once. */
 const HUNT_GROUP: TaskType[] = ["pipeline", "scrape", "score", "hunt", "hunt_source", "refilter", "enrich"];
 const running = new Map<number, TaskType>();
@@ -58,8 +58,6 @@ async function execute(task: TaskRow) {
       return { pdf: await pipeline.renderDocument(p.docId) };
     case "prep":
       return pipeline.prep(p.jobId, p.stage, progress);
-    case "apply":
-      return pipeline.apply(p.jobId, progress);
     case "parse_cv":
       return pipeline.importCv(p, progress);
     case "message":

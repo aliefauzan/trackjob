@@ -5,55 +5,6 @@ import type { ReactNode } from "react";
 import { STAGE_LABEL, type Stage } from "@/lib/types";
 import { LogoImage } from "./logo-image";
 
-export function Card({ title, action, children, className = "", flush = false }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
-  return (
-    <section className={`card ${className}`}>
-      {(title || action) && (
-        <div className="card-head">
-          <h2 className="h-section">{title}</h2>
-          {action}
-        </div>
-      )}
-      <div className={flush ? "" : "card-pad"}>{children}</div>
-    </section>
-  );
-}
-
-/** Section heading with its table/list card underneath (Shoo layout). */
-export function Panel({ title, count, hint, action, children, id }: { title: ReactNode; count?: number; hint?: ReactNode; action?: ReactNode; children: ReactNode; id?: string }) {
-  return (
-    <section aria-labelledby={id}>
-      <div className="mb-2.5 flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id={id} className="h-section">
-            {title}
-            {count != null && <span className="ml-1.5 font-mono text-[13px] font-normal text-muted-foreground tabular-nums">{count}</span>}
-          </h2>
-          {hint && <p className="mt-0.5 text-[12.5px] leading-4 text-muted-foreground">{hint}</p>}
-        </div>
-        {action}
-      </div>
-      <div className="card overflow-hidden">{children}</div>
-    </section>
-  );
-}
-
-/** Kept for older call sites: a heading above a block. */
-export function SectionTitle({ children, count, action, hint }: { children: ReactNode; count?: number; action?: ReactNode; hint?: ReactNode }) {
-  return (
-    <div className="mb-2.5 flex items-end justify-between gap-3">
-      <div>
-        <h2 className="h-section">
-          {children}
-          {count != null && <span className="ml-1.5 font-mono text-[13px] font-normal text-muted-foreground">{count}</span>}
-        </h2>
-        {hint && <p className="text-[12.5px] text-muted-foreground">{hint}</p>}
-      </div>
-      {action}
-    </div>
-  );
-}
-
 /**
  * Top of every page: a title that already answers the page's question, one grey
  * line under it, and at most three buttons. `back` adds the way up.
@@ -76,11 +27,6 @@ export function PageHead({ title, sub, actions, back }: { title: ReactNode; sub?
       </div>
     </header>
   );
-}
-
-/** @deprecated old call sites only: use PageHead. */
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode; note?: ReactNode; crumb?: ReactNode; step?: unknown }) {
-  return <PageHead title={title} sub={subtitle} actions={actions} />;
 }
 
 /** Pill tabs that are links. `count` is shown in grey after the label. */
@@ -260,35 +206,6 @@ export function Score({ value, estimate, className = "text-[16px] leading-[22px]
   return <span className={`font-semibold tabular-nums ${tone} ${className}`} title={estimate ? "Perkiraan dari kata kunci, belum dinilai AI" : "Dinilai AI"}>{estimate ? "±" : ""}{value}%</span>;
 }
 
-export function ScoreBadge({ score }: { score: number | null }) {
-  if (score == null) return null;
-  return <Chip tone={score >= 70 ? "green" : score >= 50 ? "amber" : "gray"}>{score}% cocok</Chip>;
-}
-
-// Status badges are outlined with a coloured dot: grey = not started / closed,
-// violet = not sent, blue = waiting, amber = in progress, green = offer, red = rejected.
-export const STAGE_DOT: Record<Stage, string> = {
-  new: "bg-muted-foreground",
-  shortlisted: "bg-muted-foreground",
-  ready: "bg-violet-500",
-  applied: "bg-primary",
-  screening: "bg-warning",
-  assessment: "bg-warning",
-  interview_hr: "bg-warning",
-  interview_user: "bg-warning",
-  interview_final: "bg-warning",
-  offer: "bg-success",
-  accepted: "bg-success",
-  rejected: "bg-destructive",
-  withdrawn: "bg-muted-foreground",
-  skipped: "bg-muted-foreground",
-};
-/** @deprecated kept so older imports compile; badges are outline + dot now. */
-export const STAGE_TONE = STAGE_DOT;
-
-/** Plain-language status shown to the user. */
-export const STATUS_TEXT: Record<Stage, string> = STAGE_LABEL;
-
 export const STAGE_CHIP: Record<Stage, Tone> = {
   new: "gray", shortlisted: "gray", ready: "blue", applied: "gray", screening: "amber", assessment: "amber", interview_hr: "amber",
   interview_user: "amber", interview_final: "amber", offer: "green", accepted: "green", rejected: "red", withdrawn: "gray", skipped: "gray",
@@ -296,26 +213,6 @@ export const STAGE_CHIP: Record<Stage, Tone> = {
 
 export function StageBadge({ stage }: { stage: Stage }) {
   return <Chip tone={STAGE_CHIP[stage]}>{STAGE_LABEL[stage]}</Chip>;
-}
-
-export function Stat({ label, value, hint, href }: { label: string; value: ReactNode; hint?: ReactNode; href?: string }) {
-  const body = (
-    <article className="card h-full px-4 py-4">
-      <div className="text-[13px] text-foreground">{label}</div>
-      <div className="mt-1.5 font-mono text-[28px] leading-8 tabular-nums">{value}</div>
-      {hint && <div className="mt-1.5 text-[12.5px] text-muted-foreground">{hint}</div>}
-    </article>
-  );
-  return href ? <Link href={href} className="block rounded-lg transition-shadow hover:[&>article]:shadow-[0_0_0_1px_rgb(0_0_0/0.14)]">{body}</Link> : body;
-}
-
-export function Empty({ children, title }: { children: ReactNode; title?: ReactNode }) {
-  return (
-    <div className="card px-6 py-10 text-center">
-      {title && <div className="text-[15px] font-semibold text-foreground">{title}</div>}
-      <div className={`mx-auto max-w-md text-sm leading-6 text-muted-foreground ${title ? "mt-1" : ""}`}>{children}</div>
-    </div>
-  );
 }
 
 export function CompanyLogo({ src, name, size = 36 }: { src: string | null; name: string; size?: number }) {
@@ -330,16 +227,6 @@ export function CompanyLogo({ src, name, size = 36 }: { src: string | null; name
   // "/sites/…" is one of our own files. A job site's stand-in for "no logo" says less than the initials.
   const logo = src?.startsWith("/") ? src : usableLogo(src);
   return logo ? <LogoImage src={logo} size={size} radius={radius}>{box}</LogoImage> : box;
-}
-
-/** A tappable row inside a grouped list. */
-export function ListRow({ href, children, chevron = true }: { href: string; children: ReactNode; chevron?: boolean }) {
-  return (
-    <Link href={href} className="row-link flex items-center gap-3 px-4 py-3 sm:px-5">
-      {children}
-      {chevron && <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-    </Link>
-  );
 }
 
 export function toDate(iso: string): Date {
@@ -421,11 +308,6 @@ export function fmtPosted(iso: string | null | undefined): string {
   return fmtDate(iso);
 }
 
-export function daysSince(iso: string | null | undefined): number | null {
-  if (!iso) return null;
-  return calendarDays(iso);
-}
-
 /** "Hari ini 10.04", "Besok 10.04", "21 Nov, 10.04", "Telat 2 hari", with an urgency tone. */
 export function due(iso: string | null | undefined): { text: string; tone: "overdue" | "soon" | "later" } | null {
   if (!iso) return null;
@@ -436,93 +318,6 @@ export function due(iso: string | null | undefined): { text: string; tone: "over
   if (dayDiff === 0) return { text: `Hari ini ${clock(d)}`, tone: "soon" };
   if (dayDiff === 1) return { text: `Besok ${clock(d)}`, tone: "soon" };
   return { text: fmtDateTime(iso), tone: dayDiff <= 3 ? "soon" : "later" };
-}
-
-export const DUE_TONE = {
-  overdue: "text-destructive",
-  soon: "text-warning",
-  later: "text-muted-foreground",
-} as const;
-
-/**
- * Clickable column header. Clicking a new column sorts by it in its natural
- * direction (newest / highest first); clicking the active column flips it.
- */
-/** Sort links for narrow screens, where table headers are hidden and rows become cards. */
-export function SortBar({ cols, active, dir, firstDir, href }: {
-  cols: [label: string, col: string][];
-  active: string | null;
-  dir: "asc" | "desc";
-  firstDir: Record<string, "asc" | "desc">;
-  href: (sort: string, dir: "asc" | "desc") => string;
-}) {
-  return (
-    <nav aria-label="Urutkan" className="mb-3 flex flex-wrap items-center gap-1.5 text-[13px] min-[1100px]:hidden">
-      <span className="text-muted-foreground">Urut:</span>
-      {cols.map(([label, col]) => {
-        const on = active === col;
-        const next = on ? (dir === "asc" ? "desc" : "asc") : firstDir[col];
-        const Icon = !on ? null : dir === "asc" ? ArrowUp : ArrowDown;
-        return (
-          <Link
-            key={col}
-            href={href(col, next)}
-            scroll={false}
-            aria-current={on ? "true" : undefined}
-            className={`inline-flex min-h-10 items-center gap-1 rounded-full border border-border-strong px-3 ${on ? "bg-card font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-          >
-            {label}
-            {Icon && <Icon aria-hidden className="size-3.5" />}
-            {on && <span className="sr-only">{dir === "asc" ? ", naik" : ", turun"}</span>}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
-
-/**
- * "Then by": a second sort column that orders rows the first one leaves tied, e.g. Posted
- * (newest day first), then Salary (best paid first within each day). Shown at every width.
- */
-export function ThenBar({ cols, primary, then, firstDir, href }: {
-  cols: [label: string, col: string][];
-  primary: string;
-  then: { key: string; dir: "asc" | "desc" } | null;
-  firstDir: Record<string, "asc" | "desc">;
-  href: (then: string | null, dir: "asc" | "desc") => string;
-}) {
-  const primaryLabel = cols.find(([, c]) => c === primary)?.[0] ?? primary;
-  return (
-    <nav aria-label="Urutan kedua" className="mb-3 flex flex-wrap items-center gap-1.5 text-[13px]">
-      <span className="text-muted-foreground">{primaryLabel} dulu, lalu:</span>
-      {cols
-        .filter(([, col]) => col !== primary)
-        .map(([label, col]) => {
-          const on = then?.key === col;
-          const next = on ? (then!.dir === "asc" ? "desc" : "asc") : firstDir[col];
-          const Icon = !on ? null : then!.dir === "asc" ? ArrowUp : ArrowDown;
-          return (
-            <Link
-              key={col}
-              href={href(col, next)}
-              scroll={false}
-              aria-current={on ? "true" : undefined}
-              className={`inline-flex min-h-10 items-center gap-1 rounded-full border border-border-strong px-3 md:min-h-8 ${on ? "bg-card font-semibold text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              {label}
-              {Icon && <Icon aria-hidden className="size-3.5" />}
-              {on && <span className="sr-only">{then!.dir === "asc" ? ", naik" : ", turun"}</span>}
-            </Link>
-          );
-        })}
-      {then && (
-        <Link href={href(null, "desc")} scroll={false} className="link inline-flex min-h-10 items-center px-1 md:min-h-8">
-          Hapus
-        </Link>
-      )}
-    </nav>
-  );
 }
 
 export function SortHeader({ label, col, active, dir, firstDir, href, className = "" }: {

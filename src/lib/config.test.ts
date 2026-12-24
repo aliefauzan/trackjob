@@ -35,7 +35,7 @@ describe("config schemas", () => {
   });
 
   it("rejects out-of-range values instead of silently clamping", () => {
-    expect(automationConfigSchema.safeParse({ dailyApplyLimit: 0 }).success).toBe(false);
+    expect(automationConfigSchema.safeParse({ followUpAfterDays: 0 }).success).toBe(false);
     expect(searchConfigSchema.safeParse({ maxPagesPerQuery: 11 }).success).toBe(false);
     expect(llmConfigSchema.safeParse({ lightweightApiBaseUrl: "not-a-url" }).success).toBe(false);
   });

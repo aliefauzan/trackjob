@@ -185,7 +185,6 @@ export const cv2TailorSchema = z.object({
     .nullable()
     .describe("only when the posting says to apply by email, else null"),
 });
-export type Cv2TailorResult = z.infer<typeof cv2TailorSchema>;
 
 export const cv2Revision = z.object({
   cv: cv2Schema,

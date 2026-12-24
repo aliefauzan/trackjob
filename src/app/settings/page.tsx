@@ -9,7 +9,6 @@ import { AiSection } from "./ai-section";
 import { AutomationSection } from "./automation-section";
 import { FiltersSection } from "./filters-section";
 import { KeywordsSection } from "./keywords-section";
-import { NotificationsSection } from "./notifications-section";
 import { OldHashLinks, SectionList } from "./section-list";
 import { SECTIONS, sectionOf, type SectionKey } from "./sections";
 import { SourcesSection } from "./sources-section";
@@ -42,23 +41,19 @@ const LOAD: Record<SectionKey, () => Promise<ReactNode>> = {
     const [llm, tailoring, keySaved, requested] = await Promise.all([getConfig("llm"), getConfig("tailoring"), hasLlmApiKey(), requestedSkills()]);
     return <AiSection initialLlm={llm} initialTailoring={tailoring} keySaved={keySaved} skills={{ requested, common: COMMON_SKILLS }} />;
   },
-  async notifications() {
-    return <NotificationsSection initial={await getConfig("notify")} />;
-  },
 };
 
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const tab = tabOf(await searchParams);
   if (tab) return <div key={tab}>{await LOAD[tab]()}</div>;
 
-  const [search, automation, notify, section] = await Promise.all([getConfig("search"), getConfig("automation"), getConfig("notify"), LOAD.sources()]);
+  const [search, automation, section] = await Promise.all([getConfig("search"), getConfig("automation"), LOAD.sources()]);
   const hints: Record<SectionKey, string> = {
     sources: "Mau cari di mana",
     keywords: `${search.queries.filter((q) => q.enabled).length} nyala`,
     filters: "Loker yang dibuang",
     automation: automation.enabled ? "Pencarian terjadwal nyala" : "Pencarian terjadwal mati",
     ai: "Asisten, model, dan CV",
-    notifications: !notify.telegramBotToken || !notify.telegramChatId ? "Telegram belum disambungkan" : notify.enabled ? "Telegram nyala" : "Telegram mati",
   };
   return (
     <>

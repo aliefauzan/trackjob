@@ -26,7 +26,6 @@ const NAME: Record<TaskType, string> = {
   tailor: "Bikin CV",
   render_cv: "Bikin PDF",
   prep: "Bahan interview",
-  apply: "Bantu isi form",
   parse_cv: "Baca CV lo",
   message: "Tulis pesan",
   outreach: "Siapin sapaan",
@@ -85,14 +84,6 @@ function scoreLine(r: Obj): string {
   return `${scored ? `${num(scored)} loker dinilai` : failed ? "" : "Nggak ada loker yang perlu dinilai"}${good ? `, ${num(good)} cocok` : ""}${failed ? `${scored ? ", " : ""}${num(failed)} gagal` : ""}`;
 }
 
-const APPLY: Record<string, string> = {
-  submitted: "Lamaran terkirim",
-  handed_off: "Form sudah diisi, tinggal lo cek",
-  external_opened: "Form dibuka di browser",
-  login_required: "Login LinkedIn belum selesai",
-  closed: "Browser ditutup",
-};
-
 function resultLine(type: TaskType, r: Obj): string {
   switch (type) {
     case "hunt": {
@@ -118,7 +109,6 @@ function resultLine(type: TaskType, r: Obj): string {
     case "tailor": return "CV dan surat lamaran jadi";
     case "render_cv": return "PDF jadi";
     case "prep": return "Bahan interview jadi";
-    case "apply": return APPLY[text(r.status)] ?? "";
     case "parse_cv": return `CV kebaca${count(r.experience) ? `, ${count(r.experience)} pengalaman` : ""}`;
     case "message": return "Pesannya jadi";
     case "outreach": return count(r.options) ? `${count(r.options)} pilihan sapaan` : "Sapaannya jadi";
