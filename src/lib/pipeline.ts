@@ -568,9 +568,15 @@ async function tailorMasterCv(jobId: number, progress: Progress) {
   progress("Rendering PDFs…");
   await renderDocument(cvDocId);
   await renderDocument(clDocId);
-  if (["new", "shortlisted"].includes(job.stage)) await repo.setStage(jobId, "ready", "Tailored CV + cover letter generated");
+  if (await stillOpen(jobId)) await repo.setStage(jobId, "ready", "Tailored CV + cover letter generated");
   await repo.addEvent(jobId, "system", `Tailored documents generated (${result.changes.length} changes)`);
   return { cvDocId, clDocId };
+}
+
+/** Making a CV takes minutes. Meanwhile the user may have sent or skipped the job, and that must stay. */
+async function stillOpen(jobId: number): Promise<boolean> {
+  const now = await repo.getJob(jobId);
+  return !!now && ["new", "shortlisted"].includes(now.stage);
 }
 
 /**
@@ -635,7 +641,7 @@ async function tailorWithLibrary(jobId: number, assets: PortfolioAssets, progres
   }
 
   const coverage = check ? `coverage ${check.covered}/${check.supportable}${check.pass ? "" : `, ${check.failures.length} unresolved`}, ${check.gaps} gap(s)` : "not checked";
-  if (["new", "shortlisted"].includes(job.stage)) await repo.setStage(jobId, "ready", `Tailored CV (${coverage}) + cover letter generated`);
+  if (await stillOpen(jobId)) await repo.setStage(jobId, "ready", `Tailored CV (${coverage}) + cover letter generated`);
   await repo.addEvent(jobId, "system", `CV built from content library, base "${result.base}": ${coverage}${result.email ? "; application email drafted" : ""}`);
   return { cvDocId, clDocId, coverage: check };
 }

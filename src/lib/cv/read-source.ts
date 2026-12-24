@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import zlib from "node:zlib";
+import { fullLink } from "./safe-href";
 
 /**
  * Read a CV from where people actually keep it: a public Google Docs link,
@@ -26,7 +27,7 @@ export function cvSourceKind(input: string): CvSourceKind | null {
 export function googleDocExportUrl(link: string): string | null {
   let u: URL;
   try {
-    u = new URL(link.trim());
+    u = new URL(fullLink(link));
   } catch {
     return null;
   }

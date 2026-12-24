@@ -35,6 +35,9 @@ describe("googleDocExportUrl", () => {
     expect(googleDocExportUrl(`https://docs.google.com/document/d/${ID}/edit?tab=t.abc123`)).toContain("&tab=t.abc123");
     expect(googleDocExportUrl(`https://docs.google.com/document/d/${ID}/edit#tab=t.abc123`)).toContain("&tab=t.abc123");
   });
+  it("accepts the address without https://", () => {
+    expect(googleDocExportUrl("docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit")).toContain("https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/export");
+  });
   it("rejects other sites, http and look-alike hosts", () => {
     expect(googleDocExportUrl(`http://docs.google.com/document/d/${ID}/edit`)).toBeNull();
     expect(googleDocExportUrl(`https://docs.google.com.evil.test/document/d/${ID}/edit`)).toBeNull();
