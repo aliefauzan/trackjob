@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
+import { readFlags } from "../lib/cli-flags";
 import { llmConfigSchema } from "../lib/config";
 import { closeDb, getDb } from "../lib/db";
 import { ASSISTANTS } from "../lib/llm/assistant-info";
@@ -24,6 +25,7 @@ function line(ok: boolean | "warn", what: string, fix = "") {
 }
 
 async function main() {
+  readFlags(process.argv.slice(2), {});
   const node = Number(process.versions.node.split(".")[0]);
   line(node >= 22, `Node.js ${process.versions.node}`, "Install Node 22 or newer: brew install node@22");
   line(has("docker"), "Docker CLI", "brew install colima docker   (or install Docker Desktop / OrbStack)");

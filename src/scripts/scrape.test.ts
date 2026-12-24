@@ -32,6 +32,8 @@ describe("scrape parseArgs", async () => {
 
   it("rejects unknown flags", () => {
     expect(() => parseArgs(["--nope"])).toThrow("Unknown flag");
+    // pnpm passes the "--" on.
+    expect(parseArgs(["--", "--linkedin"]).linkedinOnly).toBe(true);
   });
 });
 

@@ -14,16 +14,18 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import nextEnv from "@next/env";
+import { readFlags } from "../lib/cli-flags";
 import { applyMigrations, appUp, choosePort, ensureDatabase, ensureDocker, saveLocalAppUrl } from "../lib/local-stack";
 
 nextEnv.loadEnvConfig(process.cwd());
 
 const wantedUrl = (process.env.TRACKJOB_APP_URL_LOCAL || process.env.TRACKJOB_APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
-const open = !process.argv.includes("--no-open");
+let open = true;
 const log = (m: string) => console.log(`[launch] ${m}`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
+  open = !readFlags(process.argv.slice(2), { switches: ["--no-open"] })["--no-open"];
   if (!process.env.SUPABASE_DATABASE_URL) throw new Error("No .env.local yet. Run ./setup.sh first (see docs/QUICKSTART.id.md).");
   if (!(await ensureDocker(log))) throw new Error("The container runtime did not start. Open Docker Desktop (or run `colima start`), then run `pnpm launch` again. `pnpm check` shows what is missing.");
   if (!(await ensureDatabase(log))) throw new Error("The database did not come up. Run `pnpm check` to see why.");
