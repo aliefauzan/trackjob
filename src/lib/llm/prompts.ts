@@ -119,6 +119,9 @@ export async function scoreJob(job: JobRow, evidence: string): Promise<Match> {
       "<50 = poor fit or wrong seniority/field. Penalise hard requirements that are clearly unmet (years of experience, mandatory tech, language, location/onsite). " +
       "matchedSkills/missingSkills: short canonical skill names (e.g. 'React', 'PostgreSQL', 'English fluency'). " +
       "redFlags: things the candidate should know before applying (unrealistic scope, onsite in another city, very low seniority mismatch, etc.). " +
+      "Write summary and every redFlag in casual, plain Indonesian, whatever language the posting is in, and call the candidate 'lo'. " +
+      "summary: at most two short sentences: how well it fits and the one thing that matters most. Each redFlag: one short sentence, at most 15 words. No em dashes. " +
+      "Keep skill names, tool names and job titles exactly as they are, in every field. " +
       "language: the language the job posting is written in ('id' for Bahasa Indonesia, otherwise 'en'). " +
       "<candidate_facts> (if given) are the candidate's own current statements and override anything the evidence implies about location, availability or language: " +
       "an onsite role in the candidate's current city, in a place they're happy to work, or anywhere when they're willing to relocate is NOT a location gap; remote roles never are.",
