@@ -55,6 +55,16 @@ pnpm check    # cek apa yang kurang dan cara memperbaikinya
 
 Hentikan `pnpm launch` dengan Ctrl+C. Database tetap jalan di background.
 
+## Update ke versi baru
+
+Matikan TrackJob dulu (Ctrl+C), lalu:
+
+```bash
+cd ~/trackjob && git pull && ./setup.sh
+```
+
+Tekan Enter kalau ditanya asisten atau CV. Data kamu tetap ada. Kalau `git pull` gagal, lihat [README](../README.md#update-kalau-sudah-punya-trackjob).
+
 ## Langkah berikutnya di app
 
 1. Halaman **Hari ini**: ikuti langkah "Mulai dari sini". Setelah CV, posisi, dan situs beres, tombol **Cari loker baru** muncul.

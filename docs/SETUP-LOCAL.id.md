@@ -8,7 +8,7 @@ Panduan ini untuk memasang TrackJob di laptop baru, untuk orang baru, **tanpa ak
 
 Hasil akhirnya:
 
-- Dashboard di `http://127.0.0.1:3000` (tanpa halaman login).
+- App di `http://127.0.0.1:3000` (tanpa halaman login).
 - Satu perintah `pnpm hunt` untuk scrape semua sumber, buang lowongan basi, lalu rating sesuai CV kamu.
 
 Waktu setup: ±30–45 menit (paling lama download Docker image).
@@ -265,7 +265,7 @@ pnpm enrich:linkedin
 pnpm enrich:ads
 ```
 
-Lanjutan di app: **Discover** (lowongan + skor) → **Approval Queue** (CV + cover letter hasil tailor) → **Tracker** (Applied → Offer) → **Interview Prep**. TrackJob **tidak pernah submit lamaran**; kamu yang klik Submit.
+Lanjutan di app: **Loker** (hasil + skor) → **Lamar** (asisten bikin CV dan isi form) → **Lamaran** (sampai offer) → **Persiapan interview**.
 
 ---
 

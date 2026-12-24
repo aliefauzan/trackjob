@@ -9,17 +9,19 @@ Data aplikasi disimpan di **Supabase Postgres** dan dipisahkan per akun. Login u
 ## Alur
 
 ```
-Scrape LinkedIn ─► Filter (aturanmu) ─► Score vs CV (asisten / API model) ─► Shortlist
-      ─► Tailor CV + cover letter (PDF) ─► Approval Queue ─► Apply assistant (kamu klik Submit)
-      ─► Tracker (Applied → Screening → Interview → Offer) ─► Prep pack otomatis saat masuk interview
+Cari loker ─► Saringan (aturanmu, tanpa AI) ─► Nilai vs CV (asisten / API) ─► Loker cocok
+      ─► Lamar: asisten bikin CV (tab Google Docs atau PDF) dan isi form di Chrome ─► kamu cek dan klik kirim
+      ─► Lamaran (nunggu balasan → tes → interview → offer) ─► bahan interview disiapkan otomatis
 ```
+
+> Di Mac, cara tercepat untuk pasang dan update ada di [README utama](../README.md#pasang-dari-awal-mac): cukup `./setup.sh`. Bagian di bawah ini untuk Supabase cloud.
 
 ## Setup Supabase (sekali)
 
 Butuh: Node 22+, pnpm, project Supabase, dan PostgreSQL password. Untuk AI-nya, pasang dan login satu asisten (lihat [Pilih asisten](#pilih-asisten)) atau siapkan API key.
 
 1. Buat project Supabase.
-2. Jalankan migration [`supabase/migrations/202610100001_initial.sql`](../supabase/migrations/202610100001_initial.sql) lewat SQL Editor. Alternatif: link Supabase CLI lalu jalankan `supabase db push`.
+2. Buat tabelnya: `supabase link`, lalu `supabase db push`. Jalankan `supabase db push` lagi tiap habis `git pull`.
 3. Buka **Authentication → Providers → Google**. Aktifkan provider dan isi OAuth Client ID/Secret.
 4. Tambahkan URL app ke **Authentication → URL Configuration → Redirect URLs**:
    - `http://localhost:3000/auth/callback`
@@ -56,35 +58,35 @@ TRACKJOB_MIGRATION_OWNER_ID=UUID_AKUN pnpm db:migrate-local
 
 Migrasi hanya berjalan jika akun target belum punya data. `data/trackjob.db` tetap menjadi backup lokal.
 
-Lalu di dashboard:
+Lalu di app:
 
-1. **Profile & CV** → upload PDF atau paste CV. Jadikan ini versi *terpanjang* — semua proyek, bullet, dan skill. Tailoring hanya memangkas & menyusun ulang, tidak menambah.
-2. **Profile & CV → Applicant details** → isi nomor HP, kota, ekspektasi gaji, dll (dipakai untuk isi form).
-3. **Pengaturan** → kata kunci, saringan, batas skor, jadwal. **Asisten AI** bisa mengalihkan scoring, pesan pendek, CV, cover letter, dan research ke API key + model pilihanmu. **Asisten AI → Lanjutan → Folder portfolio** = repo yang berisi skill `job-apply-cv` (mis. `.../PORTO/Portfolio_V3`).
-4. **Answer Bank** → jawab pertanyaan screening umum sekali saja.
-5. Klik **Run pipeline now** di Dashboard, atau nyalakan jadwal otomatis di Pengaturan → Otomatis.
+1. **Profil dan CV** → upload PDF, tempel link Google Docs, atau tempel teks CV. Jadikan ini versi *terpanjang*: semua proyek, bullet, dan skill. CV per loker hanya memangkas dan menyusun ulang, tidak menambah.
+2. **Profil dan CV → Data diri** → isi nomor HP, kota, gaji yang diharapkan, dan lainnya (dipakai untuk isi form).
+3. **Pengaturan** → situs loker, kata kunci, saringan, jadwal. **Asisten AI** bisa mengalihkan kerjaan AI ke API key dan model pilihanmu. **Asisten AI → Lanjutan → Folder portfolio** = repo yang berisi skill `job-apply-cv`.
+4. **Profil dan CV → Jawaban form** → jawab pertanyaan umum sekali saja.
+5. Klik **Cari loker baru** di Hari ini, atau nyalakan jadwal di Pengaturan → Otomatis.
 
 ## Fitur
 
 | Halaman | Isi |
 |---|---|
-| Dashboard | Ringkasan, top match, funnel (response/interview/offer rate), interview mendatang, follow-up yang jatuh tempo, **skill gap** paling sering diminta |
-| Discover | Lowongan hasil scrape + skor + skill yang cocok/kurang + red flags. Tambah lowongan manual (JobStreet, referral, dll) |
-| Approval Queue | Lamaran yang sudah di-tailor, tinggal review → Apply |
-| Tracker | Kanban drag & drop per tahap. Kartu ditandai kalau sudah waktunya follow-up |
-| Interview Prep | Riset perusahaan (web, dengan sumber), pitch 60 detik, pertanyaan + jawaban STAR dari CV kamu, pertanyaan untuk ditanyakan balik, checklist, catatan gaji |
-| Job detail → Messages | Generate follow-up email, thank-you note, pesan ke recruiter, balasan negosiasi gaji |
-| Answer Bank | Jawaban screening question. Pertanyaan baru yang ditemui apply assistant otomatis masuk sini |
-| Extension Chrome | Isi form lamaran di situs mana pun (Greenhouse, Lever, Workday, Ashby, career page perusahaan) dari profil, Answer Bank dan master CV (kampus, jurusan, IPK, pekerjaan sekarang, skill), lampirkan CV hasil tailor. Field yang belum ada datanya ditandai oranye; begitu kamu isi, jawabannya otomatis disimpan ke Profile / Answer Bank untuk lamaran berikutnya. Tidak pernah klik Submit. Lihat [extension/README.md](../extension/README.md) |
+| Hari ini | Yang perlu kamu kerjakan sekarang: lamaran siap kirim, interview, follow-up, situs yang minta login. Di bawahnya posisi lamaran kamu dan loker baru yang cocok |
+| Loker | Hasil pencarian + skor + skill yang cocok dan kurang + yang perlu diwaspadai. **Tambah loker** untuk loker dari teman atau recruiter |
+| Lamar | Perintah untuk ditempel ke Claude Code, Codex, atau Antigravity. Asisten membuat CV dan mengisi form di Chrome kamu. Kamu yang klik kirim |
+| Lamaran | Papan atau daftar per tahap, bisa digeser. **Kirim** menunjukkan langkah asisten dan kapan dia butuh kamu. **Kabar dari email** berisi balasan yang dicatat asisten |
+| Persiapan interview | Riset perusahaan (dengan sumber), pitch 60 detik, pertanyaan + jawaban dari CV kamu, pertanyaan untuk ditanyakan balik, catatan gaji |
+| Analitik | Terkirim, dibalas, lanjut tahap, offer, per minggu, dan skill yang sering diminta tapi belum ada di CV |
+| Detail loker → Pesan | Draft follow-up, terima kasih, pesan ke recruiter, nego gaji. Tidak pernah dikirim otomatis |
+| Profil dan CV | CV utama, data diri, dan jawaban form. CV per lamaran bisa jadi tab di Google Docs atau PDF |
+| Extension Chrome | Isi form lamaran di situs mana pun (Greenhouse, Lever, Workday, Ashby, situs perusahaan) dari profil, jawaban form, dan CV utama, lalu lampirkan CV-nya. Kolom tanpa data ditandai oranye; begitu kamu isi, jawabannya disimpan untuk lamaran berikutnya. Tidak pernah klik kirim. Lihat [extension/README.md](../extension/README.md) |
 
 ## Hemat tenaga & kuota
 
 - **Filter sebelum scoring** (Pengaturan → Saringan): *Pengalaman maksimal yang diminta* membaca "3+ years of experience" / "minimal 3 tahun pengalaman", dan *Buang level ini* membuang Mid-Senior/Director yang lolos filter LinkedIn. Tombol *Cek dulu*, lalu *Lewati N loker*, menerapkannya ke lowongan lama yang masih "New".
-- **Performa query**: tiap query di Settings menampilkan jumlah job, rata-rata & skor terbaik, dan berapa yang ≥ threshold shortlist. Query lemah ditandai.
-- **Fakta kandidat** (Profile → Applicant details: kota sekarang, mau relokasi, kota lain, bisa mulai, level English) dikirim ke scoring & tailoring dan mengalahkan isi CV/portfolio (mis. kota lama).
-- **Answer Bank → From your profile**: isi jawaban screening umum dari Applicant details sekali klik.
-- **Approval Queue**: *Apply all Easy Apply* mengantre assistant untuk semua Easy Apply (berurutan, tetap kamu yang Submit); job company-site punya tombol *Open posting*.
-- **Notifikasi Telegram** (Pengaturan → Notifikasi): setelah pipeline menghasilkan lamaran baru, bot mengirim daftar + link ke Approval Queue.
+- **Performa query**: tiap kata kunci di Pengaturan menampilkan jumlah job, rata-rata & skor terbaik, dan berapa yang ≥ threshold shortlist. Query lemah ditandai.
+- **Fakta kandidat** (Profil dan CV → Data diri: kota sekarang, mau relokasi, kota lain, bisa mulai, level English) dikirim ke scoring & tailoring dan mengalahkan isi CV/portfolio (mis. kota lama).
+- **Easy Apply**: *Bantu isi semua Easy Apply* di Lamaran → Kirim membuka form LinkedIn satu per satu dan mengisinya; tetap kamu yang klik kirim.
+- **Notifikasi Telegram** (Pengaturan → Notifikasi): setelah pipeline menghasilkan lamaran baru, bot mengirim daftar + link ke halaman Kirim.
 
 ## Pilih asisten
 
