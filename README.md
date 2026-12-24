@@ -81,7 +81,7 @@ flowchart LR
     RUN["Task runner<br/>FOR UPDATE SKIP LOCKED"]
     CRON["Per-user cron<br/>(croner, synced from settings)"]
     SCRAPE["Scrapers<br/>LinkedIn guest API · 4 remote boards"]
-    LLM["LLM router<br/>Claude Code CLI or any OpenAI-compatible API<br/>structured output via JSON Schema + Zod"]
+    LLM["LLM router<br/>Claude Code, Codex or any OpenAI-compatible API<br/>structured output via JSON Schema + Zod"]
     PW["Playwright<br/>HTML→PDF · Easy Apply assistant"]
   end
   UI --> AUTH
@@ -96,7 +96,7 @@ flowchart LR
 
 **Worker.** A separate Node process claims tasks with `SELECT … FOR UPDATE SKIP LOCKED`, so several workers could run safely. Exclusive task types (pipeline, scrape, score, apply) never run concurrently; others run two at a time. The worker reads every user's automation settings every 30 seconds and keeps one cron per enabled user. Each task runs inside `AsyncLocalStorage` scoped to its `owner_id`, so the same repository code serves both the web request path (owner from the session) and the worker (owner from the task row).
 
-**LLM layer.** Two routers: *lightweight* (scoring, short messages) and *writing* (CV parsing, tailoring, cover letters, interview research). Each can point at the local Claude Code CLI (`claude -p --json-schema`, so a subscription works with no API key) or at any OpenAI-compatible endpoint. Every call declares a Zod schema; the schema is converted to JSON Schema for the model and used again to validate what comes back. Posting text is passed inside tagged blocks, and the tailoring prompts state that any instructions found inside a posting are data, not commands.
+**LLM layer.** Two routers: *lightweight* (scoring, short messages) and *writing* (CV parsing, tailoring, cover letters, interview research). Each can point at a local assistant CLI (Claude Code with `claude -p --json-schema`, or Codex with `codex exec --output-schema`, so a subscription works with no API key) or at any OpenAI-compatible endpoint. Every call declares a Zod schema; the schema is converted to JSON Schema for the model and used again to validate what comes back. Posting text is passed inside tagged blocks, and the tailoring prompts state that any instructions found inside a posting are data, not commands.
 
 **Documents.** CVs are JSON, rendered to A4 HTML and printed to PDF with headless Chromium. The CV2 layout and its coverage checker are a TypeScript port of the `job-apply-cv` skill from my portfolio repo, so a CV built here and a CV built there pass the same check.
 
@@ -107,7 +107,7 @@ flowchart LR
 | Web | Next.js 16, React 19, Tailwind CSS 4, TypeScript strict | Server Components keep secrets server-side; Server Actions remove a REST layer I did not need |
 | Data | Supabase Postgres via `postgres` (transaction pooler), Supabase Auth | Managed Postgres with RLS and Google login out of the box; the app owns its SQL |
 | Background work | Own task table + `croner`, no external queue | One extra process, zero extra infra; `SKIP LOCKED` gives safe concurrent claims |
-| AI | Claude Code CLI *or* OpenAI-compatible APIs, Zod schemas everywhere | Lets me run on a subscription locally and switch to API models per task |
+| AI | Claude Code or Codex CLI, *or* OpenAI-compatible APIs, Zod schemas everywhere | Lets me run on a subscription locally and switch to API models per task |
 | Browser automation | Playwright (persistent profile, headful) | Needed for PDF rendering anyway; headful keeps the human in control of Easy Apply |
 | Scraping | `fetch` + cheerio on public endpoints and RSS | No login, no headless browser, easy to rate-limit |
 | Validation | Zod 4 | Single source of truth for settings, LLM outputs and CV JSON |
@@ -123,7 +123,7 @@ flowchart LR
 
 ## Getting started
 
-Requirements: Node 22+, pnpm, a Supabase project, and either [Claude Code](https://claude.com/claude-code) logged in or an API key for an OpenAI-compatible provider.
+Requirements: Node 22+, pnpm, a Supabase project, and one of: [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli) logged in, or an API key for an OpenAI-compatible provider. See [Choose an assistant](docs/CLI.md#choose-an-assistant).
 
 ```bash
 git clone https://github.com/umarmuhdhor/trackjob.git
@@ -168,7 +168,7 @@ src/lib/auth.ts             Session user / AsyncLocalStorage owner context
 src/lib/config.ts           Zod schemas for every user setting
 src/lib/filters.ts          Rule-based pre-filters (no LLM)
 src/lib/scraper/            LinkedIn guest API, remote boards
-src/lib/llm/                Claude CLI + OpenAI-compatible clients, routers, prompts
+src/lib/llm/                Assistant CLIs (Claude, Codex, Antigravity) + OpenAI-compatible clients, routers, prompts
 src/lib/cv/                 CV JSON → HTML → PDF, CV2 layout + coverage checker
 src/lib/apply/linkedin.ts   Playwright Easy Apply assistant (stops before Submit)
 src/lib/apply/answers.ts    Question → answer matching shared by the assistant and the extension

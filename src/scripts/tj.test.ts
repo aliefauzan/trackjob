@@ -1,8 +1,20 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/db", () => ({ getDb: vi.fn(), closeDb: vi.fn(), DATA_DIR: "/tmp", BROWSER_PROFILE_DIR: "/tmp" }));
 
-const { addWorkingDays, cvUrl, localIso, parseArgs, parseContact } = await import("./tj");
+const saved = vi.hoisted(() => ({ llm: {} as Record<string, unknown>, writes: 0 }));
+vi.mock("../lib/settings", async () => {
+  const { llmConfigSchema } = await vi.importActual<typeof import("../lib/config")>("../lib/config");
+  return {
+    getConfig: async () => llmConfigSchema.parse(saved.llm),
+    setConfig: async (_key: string, value: Record<string, unknown>) => {
+      saved.writes++;
+      saved.llm = value;
+    },
+  };
+});
+
+const { assistant, addWorkingDays, cvUrl, localIso, parseArgs, parseContact } = await import("./tj");
 
 describe("tj helpers", () => {
   it("splits positionals, value flags and boolean flags", () => {
@@ -30,5 +42,32 @@ describe("tj helpers", () => {
     expect(parseContact("Rina HR <rina@acme.co>")).toEqual({ name: "Rina HR", email: "rina@acme.co" });
     expect(parseContact("rina@acme.co")).toEqual({ name: "", email: "rina@acme.co" });
     expect(parseContact("Rina HR")).toEqual({ name: "Rina HR", email: null });
+  });
+});
+
+describe("tj assistant", () => {
+  const run = async (...pos: string[]) => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    log.mockClear();
+    await assistant({ ownerId: "o", pos, opt: {}, json: false });
+    return log.mock.calls.map((c) => String(c[0]));
+  };
+  beforeEach(() => void Object.assign(saved, { llm: { scoringModel: "opus" }, writes: 0 }));
+
+  it("prints only the id, so a script can read it", async () => {
+    expect(await run()).toEqual(["claude"]);
+  });
+  it("saves a new choice and keeps the other AI settings", async () => {
+    await run("codex");
+    expect(saved.llm).toMatchObject({ assistant: "codex", scoringModel: "opus" });
+    expect(await run()).toEqual(["codex"]);
+  });
+  it("writes nothing when the choice is the same", async () => {
+    await run("claude");
+    expect(saved.writes).toBe(0);
+  });
+  it("refuses an unknown name", async () => {
+    await expect(run("gemini")).rejects.toThrow("claude, codex, antigravity");
+    expect(saved.writes).toBe(0);
   });
 });

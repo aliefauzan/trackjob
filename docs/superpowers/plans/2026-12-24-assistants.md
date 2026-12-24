@@ -283,6 +283,7 @@ for (const name of ["job-hunt", "job-day"]) {
 - [x] **Step 3: Pindahkan dengan `git mv`, buat symlink relatif, dan ganti kata "Claude" jadi "the assistant"** di tempat yang berlaku untuk semua. Aturan keselamatan di `AGENTS.md` (tidak submit, tidak mengetik kata sandi) berlaku untuk semua asisten.
 - [x] **Step 4: Jalankan lagi.** Harus lulus.
 - [ ] **Step 5: Cek nyata.** Buka repo di Claude Code dan Codex, lalu pastikan `job-hunt` muncul di daftar skill keduanya. Antigravity ikut dicek kalau sudah terpasang.
+  - 24 Desember: Codex memuat kedua skill (`codex debug prompt-input`). Claude Code belum dicek lewat symlink, dan Antigravity belum terpasang.
 - [x] **Step 6: Commit** `refactor(skills): share one set of skills across assistants`
 
 ---
@@ -296,13 +297,14 @@ for (const name of ["job-hunt", "job-day"]) {
 - Consumes: `ASSISTANTS`, `checkAssistant`, `lastAssistantStatus`
 - Produces: server action `testAssistant(id: AssistantId): Promise<AssistantStatus>`, yang memanggil `checkAssistant`
 
-- [ ] **Step 1: Pengaturan.** Tiga kartu asisten berisi nama, status, dan tombol, seperti frame `TrackJob · Pengaturan, asisten AI`. Kartu menampilkan `lastAssistantStatus`, dengan tulisan "Belum dicek" kalau kosong. Tahap ini memakai gaya kartu yang sekarang. Gaya Figma penuh masuk Tahap 4.
-- [ ] **Step 2: Kartu yang belum terhubung** menampilkan `loginCommand` atau `installHint`, tombol Salin, dan tombol Cek koneksi (`checkAssistant`), seperti frame `TrackJob · Login ke Codex`.
-- [ ] **Step 3: `setup.sh`.** Tanya "Pakai asisten apa? 1) Claude Code 2) Codex 3) Antigravity" dengan `ask`. Kosong berarti 1. `TRACKJOB_ASSISTANT` melewati pertanyaan. Pasang dan login hanya untuk pilihan itu, lalu simpan pilihannya lewat perintah baru `pnpm tj assistant <id>`.
+- [x] **Step 1: Pengaturan.** Tiga kartu asisten berisi nama, status, dan tombol, seperti frame `TrackJob · Pengaturan, asisten AI`. Kartu menampilkan `lastAssistantStatus`, dengan tulisan "Belum dicek" kalau kosong. Tahap ini memakai gaya kartu yang sekarang. Gaya Figma penuh masuk Tahap 4.
+- [x] **Step 2: Kartu yang belum terhubung** menampilkan `loginCommand` atau `installHint`, tombol Salin, dan tombol Cek koneksi (`checkAssistant`), seperti frame `TrackJob · Login ke Codex`.
+- [x] **Step 3: `setup.sh`.** Tanya "Pakai asisten apa? 1) Claude Code 2) Codex 3) Antigravity" dengan `ask`. Kosong berarti 1. `TRACKJOB_ASSISTANT` melewati pertanyaan. Pasang dan login hanya untuk pilihan itu, lalu simpan pilihannya lewat perintah baru `pnpm tj assistant <id>`.
 - [ ] **Step 4: Cek.** `bash -n setup.sh` tanpa keluaran. `pnpm tj assistant codex` lalu `pnpm tj assistant` mencetak `codex`. Di browser, ganti asisten, muat ulang, dan pilihannya tetap.
-- [ ] **Step 5: Perbarui dokumentasi** dengan satu bagian "Pilih asisten" yang berisi tabel kemampuan dari spec.
-- [ ] **Step 6: `pnpm typecheck && pnpm test && pnpm lint && pnpm build`.** Harus lulus.
-- [ ] **Step 7: Commit** `feat(settings): choose Claude Code, Codex or Antigravity`
+  - 24 Desember: `bash -n` bersih, langkah 5 dicoba dengan perintah palsu di bash 3.2, dan `tj assistant codex` dites dengan setelan palsu. Yang belum: cek di browser, dan `tj assistant codex` di database asli.
+- [x] **Step 5: Perbarui dokumentasi** dengan satu bagian "Pilih asisten" yang berisi tabel kemampuan dari spec.
+- [x] **Step 6: `pnpm typecheck && pnpm test && pnpm lint && pnpm build`.** Harus lulus.
+- [x] **Step 7: Commit** `feat(settings): choose Claude Code, Codex or Antigravity`
 
 ---
 

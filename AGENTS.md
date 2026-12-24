@@ -54,6 +54,7 @@ Add `--json` to a read command for machine-readable output.
 | Skip old jobs that are not reviewed | `pnpm -s tj skip-stale --days 14` (dry run, add `--apply` to skip them) |
 | Answer Bank for forms | `pnpm -s tj answers list`, `pnpm -s tj answers import <file.json>` |
 | Applicant details | `pnpm -s tj applicant` |
+| AI assistant for ratings and CVs | `pnpm -s tj assistant`, `pnpm -s tj assistant <claude|codex|antigravity>` |
 | Job source switches | `pnpm -s tj sources`, `pnpm -s tj sources <name>=on` |
 | Company career boards | `pnpm -s tj ats list`, `pnpm -s tj ats add <greenhouse|lever|ashby> <slug> [name]`, `pnpm -s tj ats remove <slug>` |
 

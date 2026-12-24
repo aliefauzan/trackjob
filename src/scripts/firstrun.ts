@@ -8,7 +8,7 @@
  *                                       or a public Google Docs link (with ?tab=… for one tab)
  *   pnpm firstrun --location Singapore  location for the suggested search keywords (default Indonesia)
  *
- * The CV import and the keywords use the Claude CLI: run `claude auth login` first.
+ * The CV import and the keywords use the selected AI assistant: log in to it first (`pnpm check` says how).
  */
 import os from "node:os";
 import path from "node:path";

@@ -6,10 +6,29 @@ TrackJob never submits an application and never types a password. You do both.
 | Command | Purpose |
 |---|---|
 | `pnpm launch` | Start everything for the day and open the app |
-| `pnpm check` | Read-only health check with a fix for each failed line |
+| `pnpm check` | Health check with a fix for each failed line |
 | `pnpm firstrun` | Fill a new account: free job sources, CV import, search keywords |
 | `pnpm signin` | Sign in to Threads or LinkedIn in the scraper browser |
 | `pnpm tj` | Look up and update jobs from the terminal |
+
+## Choose an assistant
+
+One assistant does all the AI work: ratings, CVs, letters and interview research. It uses your own subscription.
+Choose it in Settings → AI models, or with `pnpm tj assistant <claude|codex|antigravity>`.
+
+| | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Install | `npm install -g @anthropic-ai/claude-code` | `npm install -g @openai/codex` | https://antigravity.google/docs/cli |
+| Log in | `claude auth login` | `codex login` | `agy` |
+| Call without a screen | `claude -p` | `codex exec` | `agy -p` |
+| Used by TrackJob for ratings and CVs | Yes | Yes | Not yet |
+| File access when TrackJob calls it | Ratings: none. CV from a portfolio: only that folder (`--restricted`) | None. Portfolio files are added to the prompt | Cannot be limited yet |
+| Your own Chrome, in an assistant session | Claude extension | Codex extension | `/browser` in the IDE or CLI |
+| Skills in `.agents/skills/` | Yes | Yes | Yes |
+
+A job ad comes from the internet and can hold instructions for the AI. TrackJob therefore does not call Antigravity by itself until its file access can be limited.
+Use an API key for the ratings, or pick Claude Code or Codex.
+`TRACKJOB_ALLOW_ANTIGRAVITY=1` removes this block. It exists only to test the file access.
 
 ## `pnpm launch`
 
@@ -31,7 +50,8 @@ The command needs `.env.local`. Run `./setup.sh` first if the file is missing.
 
 ## `pnpm check`
 
-The command is read-only. It has no options.
+The command has no options. It changes nothing, except the stored connection state of the assistant.
+To check the assistant, it makes one small AI call.
 It prints one line per item: `✔` is good, `!` is optional, `✖` is required and missing.
 Each line that is not `✔` shows a fix after `→`.
 The exit code is 1 when a required item is missing.
@@ -42,7 +62,7 @@ Items checked:
 - `.env.local` and its required settings.
 - The Supabase folder, the database, the database tables, the local account.
 - The setup checklist from the Today page.
-- The Claude CLI login and Google Chrome.
+- The selected AI assistant (does it answer?) and Google Chrome.
 - The scraper logins and the running app.
 
 Example: `pnpm check`
@@ -63,7 +83,7 @@ Example: `pnpm firstrun --cv ~/Downloads/cv.pdf --location Singapore`
 The Doc must be shared as "Anyone with the link".
 For a Doc with several tabs, use the link of the CV tab (it contains `?tab=…`).
 
-The CV import and the keywords use the Claude CLI. Run `claude auth login` first.
+The CV import and the keywords use the selected AI assistant. Log in to it first (see [Choose an assistant](#choose-an-assistant)).
 A saved master CV is kept as it is. Your own search keywords are kept as they are.
 
 ## `pnpm signin`
@@ -266,6 +286,13 @@ Keys: `fullName`, `email`, `phone`, `city`, `linkedinUrl`, `githubUrl`, `portfol
 `preferredLocations` is a comma-separated list. `willingToRelocate` accepts `1`, `true`, `yes` or `on`.
 
 Example: `pnpm tj applicant city=Jakarta preferredLocations="Bandung,Remote" willingToRelocate=yes`
+
+### assistant
+
+`pnpm tj assistant` prints the selected assistant: `claude`, `codex` or `antigravity`.
+`pnpm tj assistant <name>` selects another one. The change applies to the next AI call.
+
+Example: `pnpm tj assistant codex`
 
 ### sources
 

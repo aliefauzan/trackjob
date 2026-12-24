@@ -4,7 +4,7 @@
 >
 > File ini adalah jalur manual. Pakai kalau kamu mau memasang tiap bagian sendiri, atau kalau `setup.sh` gagal.
 
-Panduan ini untuk memasang TrackJob di laptop baru, untuk orang baru, **tanpa akun Supabase cloud**: database Supabase jalan lokal di Docker, login otomatis, dan rating lowongan pakai Claude Code CLI (langganan Claude, tanpa API key).
+Panduan ini untuk memasang TrackJob di laptop baru, untuk orang baru, **tanpa akun Supabase cloud**: database Supabase jalan lokal di Docker, login otomatis, dan rating lowongan pakai asisten pilihan kamu: Claude Code atau Codex (langganan sendiri, tanpa API key).
 
 Hasil akhirnya:
 
@@ -21,7 +21,7 @@ Waktu setup: ±30–45 menit (paling lama download Docker image).
 |---|---|---|
 | Web (Next.js) + worker | `~/trackjob`, `pnpm dev` | 3000 |
 | Supabase lokal (Postgres, Auth, Studio) | Docker, folder `~/trackjob-local` | 55621 (API), 55622 (DB), 55623 (Studio) |
-| Rating lowongan & tulis CV | Claude Code CLI (`claude`) | – |
+| Rating lowongan & tulis CV | CLI asisten: Claude Code (`claude`) atau Codex (`codex`) | – |
 | Scrape Glints/JobStreet | headless Google Chrome (Playwright) | – |
 
 Supabase lokal sengaja dipisah ke `~/trackjob-local`, **bukan** di dalam repo. `supabase/config.toml` di repo milik deployment cloud penulis asli; kalau `supabase start` dijalankan di `~/trackjob`, yang naik stack lain dan bentrok port 54322.
@@ -51,6 +51,15 @@ Pasang **Claude Code** dari https://claude.com/claude-code, lalu login (butuh la
 claude auth login
 claude auth status
 ```
+
+Pakai Codex? Pasang dan login ini sebagai gantinya (butuh paket ChatGPT yang punya Codex):
+
+```bash
+npm install -g @openai/codex
+codex login
+```
+
+Setelah langkah 5 selesai, simpan pilihannya dengan `pnpm tj assistant codex`. Perbandingan asisten ada di [Pilih asisten](README.id.md#pilih-asisten).
 
 Buka **Docker Desktop** sekali, selesaikan onboarding-nya, dan biarkan jalan:
 
@@ -206,12 +215,12 @@ pnpm dev
 Lakukan sekali, berurutan:
 
 1. **Profile & CV** (`/profile`)
-   - Upload master CV (PDF). Claude akan mem-parse jadi JSON. Ini satu-satunya sumber fakta untuk CV yang di-tailor; TrackJob tidak mengarang skill, angka, atau pengalaman.
+   - Upload master CV (PDF). Asisten akan mem-parse jadi JSON. Ini satu-satunya sumber fakta untuk CV yang di-tailor; TrackJob tidak mengarang skill, angka, atau pengalaman.
    - Isi **applicant details** (nama, email, telepon, kota, LinkedIn, GitHub, portfolio). Dipakai untuk isi form lamaran.
 2. **Settings** (`/settings`)
    - **Job sources**: keyword pencarian (mis. `Backend Engineer`, `Golang`, `Full Stack`), lokasi, sumber yang aktif (LinkedIn, Glints, JobStreet, Kalibrr, remote boards, Threads, web search). **Firecrawl biarkan mati**: berbayar per kredit.
    - **Filters**: judul/perusahaan yang di-skip, batas tahun pengalaman (`maxYearsRequired`), umur lowongan.
-   - **AI models**: biarkan Claude CLI (default). API OpenAI-compatible opsional.
+   - **AI models**: pilih asisten (default Claude Code), lalu klik **Cek koneksi**. API OpenAI-compatible opsional.
    - **Automation**: jadwal cron dan ambang skor (opsional; `pnpm hunt` bisa dijalankan manual).
    - **Notifications** (Telegram) dan **CV tailoring**: opsional.
 3. Simpan.
@@ -232,7 +241,7 @@ Butuh 10–30 menit. Urutannya:
 1. Buka Docker kalau mati, tunggu database lokal siap.
 2. Scrape lowongan seminggu terakhir: LinkedIn (guest API, tanpa login), Glints (headless Chrome), JobStreet (API, fallback headless Chrome kalau 403), Kalibrr, remote boards (Himalayas, We Work Remotely, RemoteOK, Remotive), web search (Exa), dan post Threads. Iklan JobStreet/Glints baru diambil versi lengkapnya.
 3. `refilter`: buka posting baru, buang yang sudah tutup, terlalu lama, atau kena filter. Lengkapi deskripsi yang belum ada.
-4. Rating lowongan baru dengan Claude CLI (dilewati kalau CLI belum login).
+4. Rating lowongan baru dengan asisten pilihan kamu (dilewati kalau CLI-nya belum login).
 5. Cetak lowongan baru per sumber dan match terbaik, dengan link `http://127.0.0.1:3000/jobs/<id>`.
 
 Flag berguna:
@@ -240,7 +249,7 @@ Flag berguna:
 | Flag | Efek |
 |---|---|
 | `--within day` / `6h` / `month` | rentang umur lowongan (default `week`) |
-| `--no-score` | lewati rating Claude |
+| `--no-score` | lewati rating AI |
 | `--no-refilter` | lewati cek ulang posting |
 | `--top 20` | jumlah match terbaik yang dicetak |
 | `-- --linkedin` | hanya LinkedIn |
@@ -270,7 +279,7 @@ Lanjutan di app: **Discover** (lowongan + skor) → **Approval Queue** (CV + cov
 pnpm service install    # juga: uninstall | restart | status | logs
 ```
 
-**Claude Code skill `/job-hunt`**: buat `~/.claude/skills/job-hunt/SKILL.md` yang isinya menyuruh Claude menjalankan `cd ~/trackjob && pnpm hunt` di background lalu merangkum hasilnya. Setelah itu cukup ketik "cari loker" di Claude Code.
+**Skill `job-hunt` dan `job-day`**: sudah ada di `.agents/skills/` di repo ini. Buka `~/trackjob` di Claude Code, Codex, atau Antigravity, lalu ketik "cari loker".
 
 ---
 
@@ -301,7 +310,7 @@ cd ~/trackjob-local && supabase migration up
 | Muncul halaman login, atau log `AuthRetryableFetchError: fetch failed` | Docker / Supabase lokal mati | `open -a Docker`, tunggu container `*_trackjob_local` naik (`docker ps`), refresh |
 | `pnpm hunt`: "The database did not come up in 90s" | Stack belum pernah di-start atau port salah | `cd ~/trackjob-local && supabase start`; cek `.env.local` port 55621/55622 |
 | `supabase start` bentrok port 54322 | Dijalankan di `~/trackjob` | Selalu jalankan dari `~/trackjob-local`; matikan stack lain dengan `supabase stop` di folder itu |
-| Rating dilewati: "logged out" | Claude CLI belum login | `claude auth login` |
+| Rating dilewati: "logged out" | CLI asisten belum login | `claude auth login` atau `codex login` |
 | LinkedIn HTTP 429 | Rate limit | Tunggu, lalu `pnpm hunt -- --linkedin` nanti |
 | JobStreet 403 / Glints kosong | Blokir bot | Script otomatis fallback ke headless Chrome; pastikan Google Chrome terpasang |
 | PDF CV gagal dibuat | Chromium Playwright belum terpasang | `pnpm exec playwright install chromium` |

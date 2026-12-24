@@ -2,6 +2,7 @@
 
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, useTransition, type ReactNode, useId } from "react";
+import { AssistantPicker } from "@/components/assistant-picker";
 import { useUnsaved } from "@/components/use-unsaved";
 import { applyFreeSourcePreset, lookupTelegramChatId, refilterExisting, saveConfig, saveLlmConfig, scraperLogins, startScraperSignIn, testLightweightAi, testTelegram, testWritingAi } from "@/app/actions";
 import {
@@ -273,6 +274,7 @@ export function SettingsForm(props: Props) {
 
       {active === "ai" && (
       <Section title="AI models" subtitle="Choose separate models for lightweight tasks and document work. API keys stay server-side." configKey="llm" value={llm} onSave={saveAi}>
+        <AssistantPicker value={llm.assistant} onChange={(assistant) => setLlm({ ...llm, assistant })} />
         <div className="space-y-4 rounded-lg border border-zinc-200 p-4">
           <div>
             <h3 className="text-sm font-semibold">Lightweight tasks</h3>

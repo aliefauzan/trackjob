@@ -4,19 +4,19 @@
 
 Workspace pencarian kerja global: kumpulkan lowongan LinkedIn dan remote boards → nilai kecocokan dengan CV → buat CV + cover letter khusus → bantu isi form lamaran → lacak proses → siapkan interview.
 
-Data aplikasi disimpan di **Supabase Postgres** dan dipisahkan per akun. Login utama memakai Google. Login LinkedIn tersedia sebagai opsi. Worker, Claude CLI, PDF renderer, dan apply assistant tetap berjalan di mesin Node yang menjalankan TrackJob.
+Data aplikasi disimpan di **Supabase Postgres** dan dipisahkan per akun. Login utama memakai Google. Login LinkedIn tersedia sebagai opsi. Worker, CLI asisten AI, PDF renderer, dan apply assistant tetap berjalan di mesin Node yang menjalankan TrackJob.
 
 ## Alur
 
 ```
-Scrape LinkedIn ─► Filter (aturanmu) ─► Score vs CV (Claude / API model) ─► Shortlist
+Scrape LinkedIn ─► Filter (aturanmu) ─► Score vs CV (asisten / API model) ─► Shortlist
       ─► Tailor CV + cover letter (PDF) ─► Approval Queue ─► Apply assistant (kamu klik Submit)
       ─► Tracker (Applied → Screening → Interview → Offer) ─► Prep pack otomatis saat masuk interview
 ```
 
 ## Setup Supabase (sekali)
 
-Butuh: Node 22+, pnpm, project Supabase, dan PostgreSQL password. Jika memakai Claude CLI, instal [Claude Code](https://claude.com/claude-code) lalu login.
+Butuh: Node 22+, pnpm, project Supabase, dan PostgreSQL password. Untuk AI-nya, pasang dan login satu asisten (lihat [Pilih asisten](#pilih-asisten)) atau siapkan API key.
 
 1. Buat project Supabase.
 2. Jalankan migration [`supabase/migrations/202610100001_initial.sql`](../supabase/migrations/202610100001_initial.sql) lewat SQL Editor. Alternatif: link Supabase CLI lalu jalankan `supabase db push`.
@@ -86,6 +86,28 @@ Lalu di dashboard:
 - **Approval Queue**: *Apply all Easy Apply* mengantre assistant untuk semua Easy Apply (berurutan, tetap kamu yang Submit); job company-site punya tombol *Open posting*.
 - **Notifikasi Telegram** (Settings → Notifications): setelah pipeline menghasilkan lamaran baru, bot mengirim daftar + link ke Approval Queue.
 
+## Pilih asisten
+
+Semua kerjaan AI (nilai loker, baca dan tulis CV, surat, riset interview) dikerjakan satu asisten pilihan kamu, pakai langganan kamu sendiri. Pilih di **Settings → AI models**, atau lewat terminal:
+
+```bash
+pnpm tj assistant          # asisten yang dipakai sekarang
+pnpm tj assistant codex    # ganti: claude, codex, atau antigravity
+```
+
+| | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Pasang | `npm install -g @anthropic-ai/claude-code` | `npm install -g @openai/codex` | [petunjuk](https://antigravity.google/docs/cli) |
+| Login | `claude auth login` | `codex login` | `agy` |
+| Dipakai TrackJob untuk nilai loker dan bikin CV | Ya | Ya | Belum |
+| Akses file saat dipanggil TrackJob | Nilai loker: tidak ada. CV dari portfolio: hanya folder itu. | Tidak ada. Isi portfolio ditempel ke prompt. | Belum bisa dibatasi |
+| Chrome milik kamu, dari sesi asisten | Ekstensi Claude | Ekstensi Codex | `/browser` di IDE atau CLI |
+| Skill `job-hunt` dan `job-day` di repo ini | Ya | Ya | Ya |
+
+Isi loker datang dari internet dan bisa berisi perintah titipan. Karena itu TrackJob tidak menjalankan Antigravity sendiri sampai akses filenya bisa dibatasi. Kamu tetap bisa membuka repo ini di Antigravity dan memakai skill-nya, sambil memakai API key untuk nilai loker.
+
+Setelah ganti asisten, klik **Cek koneksi** di Settings atau jalankan `pnpm check`. Keduanya mencoba satu panggilan kecil, jadi login yang kedaluwarsa ketahuan.
+
 ## Model AI via API
 
 Buka **Settings → AI models**:
@@ -108,7 +130,7 @@ Scraping tidak memakai AI. Writing memakai endpoint `/responses` milik provider;
 Kalau **Settings → CV tailoring → Portfolio folder** diisi, tailoring memakai skill `job-apply-cv` dari repo itu (aset dibaca langsung, jadi update di sana langsung kepakai):
 
 1. Model writing memecah lowongan jadi requirement atomik (must / nice / responsibility / tiap tool) → keyword persis ejaan lowongan, status `covered` atau `gap`.
-2. CV2 ditulis dari `assets/content-library.json` + contoh `assets/examples/*.json`; fakta tambahan di `src/data/` dilampirkan sebagai evidence terbatas saat memakai OpenAI, atau dibaca lewat tool lokal saat memakai Claude.
+2. CV2 ditulis dari `assets/content-library.json` + contoh `assets/examples/*.json`; fakta tambahan di `src/data/` dilampirkan sebagai evidence terbatas saat memakai Codex atau API, atau dibaca lewat tool lokal saat memakai Claude.
 3. Render PDF (layout CV2, identik dengan `build-cv.mjs`) → checker (port `check-cv.mjs`): semua keyword requirement `covered` harus muncul, headline/fileName/lang/batas halaman cocok.
 4. Gagal → ronde perbaikan otomatis (default maks 3) sampai PASS.
 5. Hasil: PDF di `data/cv/job-<id>/doc-<id>/<fileName>.pdf`, cover letter, dan draft email lamaran kalau lowongan minta apply via email (tab Messages, tidak pernah dikirim otomatis).
@@ -178,11 +200,13 @@ src/lib/db.ts              Koneksi transaction pooler Supabase Postgres
 src/lib/supabase/          Supabase Auth server client + session refresh
 src/lib/config.ts          Skema semua setting (zod) — tambah opsi baru di sini
 src/lib/scraper/linkedin.ts Scraper LinkedIn guest API
+src/lib/llm/assistants.ts  Pilih asisten (Claude, Codex, Antigravity) dan cek koneksinya
 src/lib/llm/claude.ts      Wrapper `claude -p` (subscription), output terstruktur via JSON schema
-src/lib/llm/lightweight.ts Router tugas ringan: Claude atau API model
+src/lib/llm/codex.ts       Wrapper `codex exec`, tanpa alat baca file
+src/lib/llm/lightweight.ts Router tugas ringan: asisten atau API model
 src/lib/llm/openai-compatible.ts  Klien `/chat/completions` untuk OpenAI-compatible API
 src/lib/llm/openai.ts      Klien OpenAI-compatible Responses API untuk writing/research
-src/lib/llm/writing.ts     Router CV/research: Claude atau API-compatible provider
+src/lib/llm/writing.ts     Router CV/research: asisten atau API-compatible provider
 src/lib/llm/prompts.ts     Prompt: parse CV, scoring, tailoring, prep, pesan
 src/lib/pipeline.ts        Orkestrasi scrape → score → tailor, prep, apply
 src/lib/apply/linkedin.ts  Apply assistant (Playwright, semi-otomatis)
@@ -196,7 +220,7 @@ Menambah sumber lowongan baru (JobStreet, Glints, …): buat scraper di `src/lib
 ## Troubleshooting
 
 - **Task tetap "queued"** → worker tidak jalan. Pakai `pnpm dev` (bukan `pnpm web`).
-- **"Claude CLI not found" / 401** → jalankan `claude` di terminal dan login. Path CLI bisa diubah di Settings → AI.
+- **"… CLI not found"** → pasang asistennya, lihat [Pilih asisten](#pilih-asisten). **"… not logged in" atau 401** → jalankan perintah login asisten itu di terminal.
 - **API error 401** → ganti API key di Settings → AI models. **404/model not found** → cek base URL dan model ID persis dari provider.
 - **LinkedIn rate-limit (HTTP 429/999)** → naikkan delay di Settings, kurangi pages per query, coba lagi nanti.
 - **Apply assistant tidak menemukan tombol** → selector LinkedIn kadang berubah; browser dibiarkan terbuka supaya kamu bisa lanjut manual.
