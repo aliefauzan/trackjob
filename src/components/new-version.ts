@@ -9,3 +9,9 @@ export function newVersion(version: string | null, seen: string | null, edited: 
 }
 
 export const REPLACED = "Sudah diganti versi baru. Salin dulu ketikan lo, lalu muat ulang halamannya.";
+
+/** The CV as the JSON box shows it. */
+export const jsonOf = (cv: unknown) => JSON.stringify(cv, null, 2);
+
+/** The JSON box after a save: closed (null), unless you typed on while the save ran. */
+export const jsonAfterSave = (now: string | null, sent: string) => (now === sent ? null : now);

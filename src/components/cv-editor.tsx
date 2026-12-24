@@ -3,7 +3,7 @@
 import { Check, Copy, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { cvSchema, type Cv } from "@/lib/types";
-import { newVersion, REPLACED } from "./new-version";
+import { jsonAfterSave, jsonOf, newVersion, REPLACED } from "./new-version";
 import { reach, reachError } from "./offline";
 import { useUnsaved } from "./use-unsaved";
 
@@ -28,7 +28,7 @@ export function CvEditor({
   const [raw, setRaw] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
-  const { dirty, markSaved } = useUnsaved(raw ?? JSON.stringify(cv));
+  const { dirty, markSaved } = useUnsaved(raw === null || raw === jsonOf(cv) ? JSON.stringify(cv) : raw);
   const [seen, setSeen] = useState(version);
   /** Starts the form again: its list fields keep what was typed. */
   const [round, setRound] = useState(0);
@@ -57,7 +57,7 @@ export function CvEditor({
       if (res.ok && raw) {
         const next = cvSchema.parse(JSON.parse(raw));
         setCv(next);
-        setRaw(null);
+        setRaw((now) => jsonAfterSave(now, raw));
         markSaved(JSON.stringify(next));
       } else if (res.ok) markSaved(json);
     });
@@ -82,7 +82,7 @@ export function CvEditor({
           >
             Form
           </button>
-          <button type="button" aria-pressed={raw !== null} onClick={() => setRaw(JSON.stringify(cv, null, 2))}>
+          <button type="button" aria-pressed={raw !== null} onClick={() => setRaw(raw ?? jsonOf(cv))}>
             JSON
           </button>
         </div>
@@ -251,6 +251,8 @@ export function TextDocEditor({ initial, version, onSave, label = "Isi surat" }:
   const [shown, setShown] = useState(initial);
   const [seen, setSeen] = useState(version);
   const [msg, setMsg] = useState<string | null>(null);
+  /** What Simpan sent. A CV comes back with another layout of the same JSON. */
+  const [sent, setSent] = useState<string | null>(null);
   const other = newVersion(version, seen, text !== shown);
   // The AI changed or replaced this document while the page was open: show that version, unless there are edits of your own.
   if (other === "show") {
@@ -260,7 +262,7 @@ export function TextDocEditor({ initial, version, onSave, label = "Isi surat" }:
     setMsg(null);
   } else if (!other && shown !== initial) {
     setShown(initial);
-    if (text === shown) setText(initial);
+    if (text === shown || text === sent) setText(initial);
   }
   useUnsaved(text, initial);
   const [pending, start] = useTransition();
@@ -274,13 +276,15 @@ export function TextDocEditor({ initial, version, onSave, label = "Isi surat" }:
           type="button"
           className="btn btn-primary"
           disabled={pending || other === "keep" || text === initial}
-          onClick={() =>
+          onClick={() => {
+            setSent(text);
             start(async () => {
               const r = await reach(onSave(text));
               if (r.ok) dispatchEvent(new Event("trackjob:tasks"));
+              else setSent(null);
               setMsg(r.ok ? "Tersimpan. PDF-nya dibikin ulang." : (r.error ?? "Gagal disimpan"));
-            })
-          }
+            });
+          }}
         >
           {pending && <Loader2 className="size-3.5 animate-spin" />} Simpan
         </button>
