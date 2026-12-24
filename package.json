@@ -48,21 +48,21 @@
     "firstrun": "tsx src/scripts/firstrun.ts"
   },
   "dependencies": {
-    "@next/env": "16.3.8",
+    "@next/env": "16.4.6",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
     "@xyflow/react": "^13.1.0",
     "cheerio": "^1.2.0",
     "croner": "^10.0.1",
     "lucide-react": "^1.52.0",
-    "next": "16.3.8",
+    "next": "16.4.6",
     "playwright": "^1.63.0",
     "postgres": "^3.4.9",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "sharp": "0.35.5",
     "unpdf": "^1.8.1",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -71,7 +71,7 @@
     "@types/react-dom": "^19",
     "concurrently": "^10.0.5",
     "eslint": "^9",
-    "eslint-config-next": "16.3.8",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
