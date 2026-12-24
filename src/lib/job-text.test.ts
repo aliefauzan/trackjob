@@ -28,7 +28,7 @@ describe("eventLine", () => {
     // Lines TrackJob writes itself, so never in terminal English.
     for (const [message, text] of [
       ["Marked applied from the browser extension", "Lamaran terkirim, dicatat dari ekstensi"],
-      ["Tailored CV (coverage 12/14, 1 gap(s)) + cover letter generated", "CV dan surat jadi, siap dikirim"],
+      ["Tailored CV (coverage 12/14, 1 gap(s)) + cover letter generated", "CV dan surat jadi, 12 dari 14 syarat kejawab, siap dikirim"],
       ["Expired: LinkedIn: no longer accepting applications", "Dilewati: Lokernya udah tutup"],
       ["Closed on LinkedIn (no longer accepting applications)", "Dilewati: Lokernya udah tutup"],
       ["not reviewed within 14 days", "Dilewati: Nggak lo cek selama 14 hari"],
