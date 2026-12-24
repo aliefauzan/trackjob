@@ -1,5 +1,6 @@
 import { closeApplyRun, FOLLOW_UP_NOTE, reopenSentRun, runStatusForStage, stagePatch } from "./apply-runs";
-import { cancelQueuedForJob, enqueueTask, getJob, setStage, updateJob } from "./repo";
+import { cancelQueuedForJob, enqueueTask, getJob, setStage, updateJob, waitingVacancies } from "./repo";
+import { copiesOf } from "./same-vacancy";
 import { getConfig } from "./settings";
 import { INTERVIEW_STAGES, type Stage } from "./types";
 import { addWorkingDays } from "./working-days";
@@ -22,6 +23,20 @@ export async function changeStage(jobId: number, stage: Stage, message?: string)
     await enqueueTask("prep", { jobId, stage });
   }
   return after;
+}
+
+/**
+ * "Lewati", "Nggak jadi" and `tj stage <id> skipped`. The lists show one vacancy from two sites as one row,
+ * so skipping it must not bring up its copy as a new match. Returns the copies that went along.
+ */
+export async function skipVacancy(jobId: number, message?: string): Promise<number[]> {
+  const job = await getJob(jobId);
+  if (!job) return [];
+  const [waiting, { shortlistMinScore }] = await Promise.all([waitingVacancies(), getConfig("automation")]);
+  const copies = copiesOf({ ...job, text_length: job.description_text?.length ?? 0 }, !["new", "shortlisted"].includes(job.stage), waiting, shortlistMinScore);
+  await changeStage(jobId, "skipped", message);
+  for (const id of copies) await changeStage(id, "skipped", "Dilewati bareng loker yang sama dari situs lain");
+  return copies;
 }
 
 /**

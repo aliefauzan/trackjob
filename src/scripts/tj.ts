@@ -48,7 +48,7 @@ import { fillLogos } from "../lib/logo-finder";
 import { localAppUrl } from "../lib/local-stack";
 import * as repo from "../lib/repo";
 import { getConfig, setConfig } from "../lib/settings";
-import { changeStage, markSent } from "../lib/stage-hooks";
+import { changeStage, markSent, skipVacancy } from "../lib/stage-hooks";
 import { countStaleJobs, skipStaleJobs } from "../lib/stale-jobs";
 import { yourTurn } from "../lib/today";
 import { waitingOn } from "../lib/turn";
@@ -224,7 +224,7 @@ export async function stage({ pos, opt }: Ctx) {
       process.exitCode = 1;
       continue;
     }
-    await changeStage(id, target, opt.note);
+    const copies = target === "skipped" ? await skipVacancy(id, opt.note) : (await changeStage(id, target, opt.note), []);
     const moved = { ...before, ...stagePatch(before, target) };
     const patch: Partial<JobRow> = {};
     if (appliedAt) patch.applied_at = appliedAt;
@@ -250,6 +250,7 @@ export async function stage({ pos, opt }: Ctx) {
     if (Object.keys(patch).length) await repo.updateJob(id, patch);
     const after = (await repo.getJob(id))!;
     console.log(`#${id} ${before.stage} → ${after.stage}  ${cut(after.title, 50)} — ${cut(after.company, 30)}${after.applied_at ? ` · applied ${day(after.applied_at)}` : ""}${after.next_action_at ? ` · follow up ${day(after.next_action_at)}` : ""}`);
+    if (copies.length) console.log(`  also skipped, the same job on another site: ${copies.map((c) => `#${c}`).join(", ")}`);
   }
 }
 

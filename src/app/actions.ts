@@ -21,8 +21,7 @@ import { readJobFields } from "@/lib/job-fields";
 import { FOLLOW_UP_NOTE, sentOnDay, stagePatch, withSalary } from "@/lib/apply-rules";
 
 import { webUrl } from "@/lib/chrome-tab";
-import { hiddenTwins } from "@/lib/best-matches";
-import { changeStage, markSent } from "@/lib/stage-hooks";
+import { changeStage, markSent, skipVacancy } from "@/lib/stage-hooks";
 import { addWorkingDays } from "@/lib/working-days";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
 import { cvSourceKind, docxText, fetchGoogleDocText } from "@/lib/cv/read-source";
@@ -124,11 +123,8 @@ export async function setJobStage(jobId: number, stage: Stage, message?: string,
       return { ok: false as const, error: now ? `Nggak jadi disimpan: loker ini sudah pindah ke ${STAGE_LABEL[now]}. Halamannya sudah diperbarui.` : JOB_GONE };
     }
   }
-  // The list shows one vacancy from two sites as one row. Skipping that row must not bring up its copy.
-  const copies = stage === "skipped" ? [...(await hiddenTwins()).values()].filter((t) => t.shownId === jobId) : [];
   // Also after a rejection by mistake: the follow-up went away with it.
-  await (stage === "applied" ? markSent(jobId, message) : changeStage(jobId, stage, message));
-  for (const c of copies) await changeStage(c.id, "skipped", "Dilewati bareng loker yang sama dari situs lain");
+  await (stage === "applied" ? markSent : stage === "skipped" ? skipVacancy : (id: number, why?: string) => changeStage(id, stage, why))(jobId, message);
   refresh();
 }
 
