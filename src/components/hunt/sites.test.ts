@@ -3,7 +3,7 @@ import { searchConfigSchema } from "@/lib/config";
 import { graphNodes } from "@/lib/hunt/catalog";
 import { foldEvents } from "@/lib/hunt/state";
 import type { HuntEvent, HuntRun, NodeId } from "@/lib/hunt/types";
-import { boardNames, droppedCount, latestSearch, runOutcome, runSteps, runTitle, siteRows, siteText, spell, usualDuration, type RunView } from "./sites";
+import { boardNames, droppedCount, latestSearch, nothingFound, runOutcome, runSteps, runTitle, siteRows, siteText, spell, usualDuration, type RunView } from "./sites";
 
 let seq = 0;
 const ev = (node: NodeId, kind: HuntEvent["kind"], data: Record<string, unknown> = {}): HuntEvent => ({ id: ++seq, run_id: 1, node, kind, data, at: "2026-12-21T07:03:00.000Z" });
@@ -17,6 +17,15 @@ const view = (events: HuntEvent[], over: Partial<RunView> = {}): RunView => ({
   defs: graphNodes(cfg, "hunt"), boards: boardNames(cfg), graph: foldEvents(events), run: run(), dead: false, loaded: true, ...over,
 });
 const row = (v: RunView, name: string) => siteRows(v).find((r) => r.name === name)!;
+
+describe("nothingFound", () => {
+  it("does not say every job was known when no site opened", () => {
+    const offline = siteRows(view(["linkedin_guest", "remote", "kalibrr", "threads", "boards"].map((id) => state(id as NodeId, "failed"))));
+    expect(nothingFound(offline)).toContain("internet");
+    expect(nothingFound(siteRows(view([state("kalibrr", "done"), state("remote", "failed")])))).toContain("sudah pernah masuk");
+    expect(nothingFound(siteRows(view([state("kalibrr", "stopped")])))).toContain("selesai sebelum");
+  });
+});
 
 describe("siteRows", () => {
   it("one row per site that is on, boards spelled out, no row for the signed-in fallbacks", () => {
