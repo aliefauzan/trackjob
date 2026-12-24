@@ -7,12 +7,18 @@ import { useEffect } from "react";
 export function AutoRefresh({ every = 5000 }: { every?: number }) {
   const router = useRouter();
   useEffect(() => {
-    const tick = () => {
-      if (!document.hidden && !document.querySelector("dialog[open]")) router.refresh();
+    let gone = false;
+    const free = () => !document.hidden && !document.querySelector("dialog[open]");
+    const tick = async () => {
+      if (!free()) return;
+      // Ask first: a refresh without a server makes the browser leave for its own error page, and that never comes back.
+      const up = await fetch("/api/tasks", { cache: "no-store" }).then((r) => r.ok, () => false);
+      if (up && !gone && free()) router.refresh();
     };
     const id = setInterval(tick, every);
     document.addEventListener("visibilitychange", tick);
     return () => {
+      gone = true;
       clearInterval(id);
       document.removeEventListener("visibilitychange", tick);
     };
