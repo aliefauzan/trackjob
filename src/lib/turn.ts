@@ -11,14 +11,15 @@ export const interviewAhead = (job: Pick<JobRow, "stage" | "interview_at">, now:
 
 /**
  * Whose move is it on this application? "me" puts it on Hari ini; "them" keeps it out.
- * A value set by hand (or by the assistant) wins; otherwise these rules decide.
+ * An interview still to come is always mine: "their turn" from before the invitation must not hide it.
+ * Otherwise a value set by hand (or by the assistant) wins, and then these rules decide.
  */
 export function waitingOn(job: TurnJob, now: Date = new Date()): "me" | "them" {
+  if (interviewAhead(job, now)) return "me";
   if (job.waiting_on) return job.waiting_on;
   // An offer waits for an answer from the user.
   if (job.stage === "ready" || job.stage === "offer") return "me";
   if (!ACTIVE_STAGES.includes(job.stage)) return "them";
-  if (interviewAhead(job, now)) return "me";
   const due = !!job.next_action_at && Date.parse(job.next_action_at) <= now.getTime();
   if (!due) return "them";
   // A follow-up without anyone to write to is not a task you can do.
