@@ -1,10 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { crossSiteWrite } from "@/lib/cross-site";
 import { requestOrigin } from "@/lib/request-origin";
 import { updateSession } from "@/lib/supabase/proxy";
 
 const PUBLIC_PATHS = ["/login", "/auth/callback", "/auth/sign-in", "/auth/dev-sign-in", "/privacy", "/terms"];
 
 export async function proxy(request: NextRequest) {
+  // Before anything signs in.
+  if (crossSiteWrite(request)) return NextResponse.json({ error: "Cross-site request refused" }, { status: 403 });
   const { response, user, offline } = await updateSession(request);
   const pathname = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
