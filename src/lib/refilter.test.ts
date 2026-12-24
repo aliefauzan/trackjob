@@ -9,7 +9,11 @@ const h = vi.hoisted(() => ({
   rows: [] as Record<string, unknown>[],
   queries: [] as { text: string; values: unknown[] }[],
   fetchDetail: vi.fn(),
+  skipJob: vi.fn(async () => true),
 }));
+
+vi.mock("./auth", () => ({ currentOwnerId: async () => "o" }));
+vi.mock("./repo", () => ({ skipJob: h.skipJob }));
 
 vi.mock("./db", () => ({
   closeDb: async () => {},
@@ -40,6 +44,7 @@ const opts = { days: 30, sinceHours: 0, dry: false, open: true, checkLinkedin: t
 
 beforeEach(() => {
   h.queries.length = 0;
+  h.skipJob.mockClear();
   h.fetchDetail.mockReset();
   h.fetchDetail.mockImplementation(async (id: string) => ({ closed: id === "3" }));
   h.rows = [row(1, { source: "remote", posted_at: iso(90 * day) }), row(2, { title: "Intern" }), row(3, {}), row(4, {})];
@@ -51,7 +56,7 @@ describe("refilterJobs", () => {
     const res = await refilterJobs(opts, (m) => lines.push(m));
     expect(res).toEqual({ checked: 4, tally: { "too old": 1, "title word": 1, "no longer accepting applications": 1 }, unchanged: 1 });
     expect(lines).toEqual(["Checking 2 LinkedIn postings…", `Skipped 3 of 4: ${JSON.stringify(res.tally)}`]);
-    expect(h.queries.filter((q) => q.text.startsWith("update"))).toHaveLength(3);
+    expect(h.skipJob).toHaveBeenCalledTimes(3);
   });
 
   it("keeps a job that the user added by hand, whatever the filters say", async () => {
@@ -59,18 +64,24 @@ describe("refilterJobs", () => {
     expect((await refilterJobs(opts, () => {})).unchanged).toBe(1);
   });
 
+  it("does not let a starred job or one added by hand get too old", async () => {
+    h.rows = [row(1, { posted_at: iso(90 * day), starred: 1 }), row(4, { posted_at: iso(90 * day), source: "manual" })];
+    expect((await refilterJobs(opts, () => {})).unchanged).toBe(2);
+  });
+
   it("keeps what it found when it is stopped halfway", async () => {
     let checks = 0;
     const reporter: Reporter = { runId: 1, node: () => ({ state() {}, progress() {}, count() {}, sub() {}, job() {}, error() {} }), checkStop: async () => { if (++checks > 9) throw new StopRequested(); }, flush: async () => {} };
     await expect(refilterJobs(opts, () => {}, reporter)).rejects.toBeInstanceOf(StopRequested);
     // Old, filtered, and the closed posting that was read before the stop.
-    expect(h.queries.filter((q) => q.text.startsWith("update"))).toHaveLength(3);
+    expect(h.skipJob).toHaveBeenCalledTimes(3);
   });
 
   it("runs no update query when dry", async () => {
     const lines: string[] = [];
     await refilterJobs({ ...opts, dry: true }, (m) => lines.push(m));
     expect(h.queries.some((q) => q.text.startsWith("update"))).toBe(false);
+    expect(h.skipJob).not.toHaveBeenCalled();
     expect(lines.at(-1)).toMatch(/^Would skip 3 of 4:/);
   });
 
@@ -101,5 +112,6 @@ describe("refilterJobs", () => {
     const reporter: Reporter = { runId: 1, node: () => ({ state() {}, progress() {}, count() {}, sub() {}, job() {}, error() {} }), checkStop: async () => { throw new StopRequested(); }, flush: async () => {} };
     await expect(refilterJobs(opts, () => {}, reporter)).rejects.toBeInstanceOf(StopRequested);
     expect(h.queries.some((q) => q.text.startsWith("update"))).toBe(false);
+    expect(h.skipJob).not.toHaveBeenCalled();
   });
 });

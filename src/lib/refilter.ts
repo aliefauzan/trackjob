@@ -1,3 +1,5 @@
+import { currentOwnerId } from "./auth";
+import { skipJob } from "./repo";
 import { getConfig } from "./settings";
 import { getDb } from "./db";
 import { addedByHand, filterReason } from "./filters";
@@ -36,7 +38,7 @@ export function jobPostingDates(html: string): { postedAt: string | null; validT
   return { postedAt: ok(posted) ? new Date(posted!).toISOString() : null, validThrough: ok(valid) ? valid!.slice(0, 10) : null };
 }
 
-type Row = { id: number; source: string; external_id: string; url: string; title: string; company: string; description_text: string | null; seniority: string | null; posted_at: string | null; search_query: string | null };
+type Row = { id: number; source: string; external_id: string; url: string; title: string; company: string; description_text: string | null; seniority: string | null; posted_at: string | null; search_query: string | null; starred: number };
 
 /**
  * Re-check jobs still waiting for review (stage new / shortlisted) and move the old, closed or
@@ -50,10 +52,11 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
   let errors = 0;
   let rateLimited = false;
   const sql = getDb();
+  const ownerId = await currentOwnerId();
   const cfg = await getConfig("search");
   const rows = await sql<Row[]>`
-    select id, source, external_id, url, title, company, description_text, seniority, posted_at::text, search_query
-    from jobs where stage in ('new', 'shortlisted')
+    select id, source, external_id, url, title, company, description_text, seniority, posted_at::text, search_query, starred
+    from jobs where owner_id = ${ownerId} and stage in ('new', 'shortlisted')
     ${sinceHours > 0 ? sql`and scraped_at > now() - make_interval(hours => ${sinceHours})` : sql``}
     ${runId != null ? sql`and hunt_run_id = ${runId}` : sql``}
     order by id`;
@@ -64,10 +67,13 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
   const mark = async (id: number, reason: string) => {
     if (skip.has(id)) return;
     skip.set(id, reason);
-    if (!dry) await sql`update jobs set stage = 'skipped', filter_reason = ${reason}, stage_updated_at = now() where id = ${id} and stage in ('new', 'shortlisted')`;
+    if (!dry) await skipJob(id, reason, `Re-filter: ${reason}`);
     const key = reason.startsWith("posted") ? "too old" : reason.split(" (")[0];
     tally[key] = (tally[key] ?? 0) + 1;
   };
+
+  // A job you starred or added yourself does not get too old, like at the start of a search (`expireStaleJobs`).
+  const tooOld = (r: Row) => !r.starred && !addedByHand(r) && !!r.posted_at && Date.now() - new Date(r.posted_at).getTime() > days * 86_400_000;
 
   // 1. Dates for Threads posts, then age.
   for (const r of rows) {
@@ -76,7 +82,7 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
       r.posted_at = threadsPostedAt(r.external_id);
       if (r.posted_at && !dry) await sql`update jobs set posted_at = ${r.posted_at} where id = ${r.id}`;
     }
-    if (r.posted_at && Date.now() - new Date(r.posted_at).getTime() > days * 86_400_000) await mark(r.id, `posted over ${days} days ago`);
+    if (tooOld(r)) await mark(r.id, `posted over ${days} days ago`);
   }
 
   // 2. Current filters, and Threads posts that are not tech job ads.
@@ -138,7 +144,7 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
             const closed = closedReason(res?.status() ?? null, title, text);
             if (closed) await mark(r.id, closed);
             else if (validThrough && validThrough < new Date().toISOString().slice(0, 10)) await mark(r.id, "no longer accepting applications");
-            else if (r.posted_at && Date.now() - new Date(r.posted_at).getTime() > days * 86_400_000) await mark(r.id, `posted over ${days} days ago`);
+            else if (tooOld(r)) await mark(r.id, `posted over ${days} days ago`);
           } catch (e) {
             // A page that will not load is left as it is.
             errors++;

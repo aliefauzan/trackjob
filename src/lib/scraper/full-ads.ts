@@ -225,9 +225,6 @@ const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 
 export type FullAdJob = { id: number; source: string; stage: string; external_id: string; url: string; employment_type: string | null; salary: string | null; job_function: string | null };
 
-/** Stages a closed posting is moved out of; jobs you tailored or applied to stay where they are. */
-const OPEN_STAGES = new Set(["new", "shortlisted"]);
-
 /**
  * Open each job page (JobStreet, Glints) and store the full ad.
  * A closed posting has no ad left: it moves to Skipped (when not yet reviewed) and is not fetched again.
@@ -283,8 +280,8 @@ export async function enrichFullAds(jobs: FullAdJob[], progress: (m: string) => 
         if (closedAs) {
           // Closed pages can still show the ad: keep it, but take the job off the to-review list.
           closed++;
-          const skip = OPEN_STAGES.has(job.stage) ? { stage: "skipped" as const, filter_reason: closedAs } : {};
-          if (patch || "stage" in skip) await repo.updateJob(job.id, { ...patch, ...skip });
+          if (patch) await repo.updateJob(job.id, patch);
+          await repo.skipJob(job.id, closedAs, `Expired: ${closedAs}`);
           // No ad to store: mark the job anyway, so `enrich:ads` does not open it again every run.
           if (!patch) await markFetched(job);
           continue;

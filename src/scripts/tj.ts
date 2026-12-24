@@ -49,6 +49,7 @@ import { localAppUrl } from "../lib/local-stack";
 import * as repo from "../lib/repo";
 import { getConfig, setConfig } from "../lib/settings";
 import { changeStage, markSent } from "../lib/stage-hooks";
+import { countStaleJobs, skipStaleJobs } from "../lib/stale-jobs";
 import { yourTurn } from "../lib/today";
 import { waitingOn } from "../lib/turn";
 import { ACTIVE_STAGES, STAGES, STAGE_LABEL, type JobRow, type Stage } from "../lib/types";
@@ -252,7 +253,7 @@ export async function stage({ pos, opt }: Ctx) {
 }
 
 const SETTABLE = ["notes", "next_action_note", "next_action_at", "contact_name", "contact_email", "cv_doc_url", "cv_doc_label", "interview_at", "applied_at", "salary_offer", "starred", "waiting_on", "todo"] as const;
-const DATE_FIELDS = new Set(["next_action_at", "interview_at", "applied_at"]);
+const DATE_FIELDS = new Set(["next_action_at", "interview_at"]);
 
 async function set({ pos }: Ctx) {
   const id = jobNumber(pos[0]);
@@ -263,6 +264,7 @@ async function set({ pos }: Ctx) {
     const [key, value] = pair(p);
     if (!(SETTABLE as readonly string[]).includes(key)) throw new Error(`Cannot set "${key}". Fields: ${SETTABLE.join(", ")}`);
     if (value === "") patch[key] = null;
+    else if (key === "applied_at") patch[key] = sentIso(value);
     else if (DATE_FIELDS.has(key)) patch[key] = localIso(value);
     else if (key === "starred") patch[key] = yesNo(value) ? 1 : 0;
     else if (key === "cv_doc_url") patch[key] = cvUrl(value, await cvDocBase());
@@ -387,20 +389,11 @@ async function stats({ ownerId, json }: Ctx) {
   console.log(`${"answer bank rows".padEnd(30)} ${answers}`);
 }
 
-async function skipStale({ ownerId, opt }: Ctx) {
+async function skipStale({ opt }: Ctx) {
   const days = Number(opt.days ?? 14);
   if (!Number.isInteger(days) || days < 1) throw new Error("--days must be a whole number, 1 or more");
-  const sql = getDb();
-  const rows = await sql<{ id: number }[]>`
-    select id from jobs where owner_id = ${ownerId} and stage = 'new' and filter_reason is null and starred = 0
-    and coalesce(posted_at, scraped_at) < now() - (${days} * interval '1 day') order by id`;
-  if (!opt.apply) return console.log(`${rows.length} unreviewed jobs are older than ${days} days. Run again with --apply to skip them (starred jobs are kept).`);
-  const reason = `not reviewed within ${days} days`;
-  for (const r of rows) {
-    await repo.setStage(r.id, "skipped", reason);
-    await repo.updateJob(r.id, { filter_reason: reason });
-  }
-  console.log(`Skipped ${rows.length} jobs (${reason}). Undo one with: pnpm tj stage <id> new`);
+  if (!opt.apply) return console.log(`${await countStaleJobs(days)} unreviewed jobs are older than ${days} days. Run again with --apply to skip them (starred jobs are kept).`);
+  console.log(`Skipped ${await skipStaleJobs(days)} jobs (not reviewed within ${days} days). Undo one with: pnpm tj stage <id> new`);
 }
 
 /** The file of `tj answers import`. All or nothing: an answer that is left out would only be missed on the next form. */
