@@ -3,6 +3,7 @@
 import { ExternalLink, FileText, Link2, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { setCvDoc } from "@/app/actions";
+import { reach } from "./offline";
 
 /** The CV actually sent for a job: a tab in the CV Google Doc. Link it here so Lamaran can open the right one. */
 export function CvDocForm({ jobId, url, label, docUrl }: { jobId: number; url: string | null; label: string | null; docUrl: string }) {
@@ -33,36 +34,38 @@ export function CvDocForm({ jobId, url, label, docUrl }: { jobId: number; url: s
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
         start(async () => {
-          const res = await setCvDoc(jobId, fd);
+          const res = await reach(setCvDoc(jobId, fd));
           if (res.ok) {
             setMsg({ ok: true, text: "Tersimpan." });
             setEditing(false);
           } else setMsg({ ok: false, text: res.error });
         });
       }}
-      className="space-y-3"
     >
-      <p className="text-[14px] leading-5 text-muted-foreground">
-        Tempel link tab CV yang lo kirim dari{" "}
-        {docUrl ? <a href={docUrl} target="_blank" rel="noreferrer" className="link">Google Docs CV lo</a> : "Google Docs CV lo"}, biar gampang dicari lagi.
-      </p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label htmlFor={`cv-doc-url-${jobId}`} className="label">Link tab CV</label>
-          <input id={`cv-doc-url-${jobId}`} name="cv_doc_url" type="text" inputMode="url" defaultValue={url ?? ""} placeholder="https://docs.google.com/…?tab=t.…" className="input" />
+      {/* Locked while it saves: the form closes after that, with everything typed meanwhile. */}
+      <fieldset disabled={pending} className="min-w-0 space-y-3">
+        <p className="text-[14px] leading-5 text-muted-foreground">
+          Tempel link tab CV yang lo kirim dari{" "}
+          {docUrl ? <a href={docUrl} target="_blank" rel="noreferrer" className="link">Google Docs CV lo</a> : "Google Docs CV lo"}, biar gampang dicari lagi.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor={`cv-doc-url-${jobId}`} className="label">Link tab CV</label>
+            <input id={`cv-doc-url-${jobId}`} name="cv_doc_url" type="text" inputMode="url" defaultValue={url ?? ""} placeholder="https://docs.google.com/…?tab=t.…" className="input" />
+          </div>
+          <div>
+            <label htmlFor={`cv-doc-label-${jobId}`} className="label">Nama tab</label>
+            <input id={`cv-doc-label-${jobId}`} name="cv_doc_label" defaultValue={label ?? ""} placeholder="Misalnya CV - Acme Backend" className="input" />
+          </div>
         </div>
-        <div>
-          <label htmlFor={`cv-doc-label-${jobId}`} className="label">Nama tab</label>
-          <input id={`cv-doc-label-${jobId}`} name="cv_doc_label" defaultValue={label ?? ""} placeholder="Misalnya CV - Acme Backend" className="input" />
+        {msg && !msg.ok && <p role="alert" className="text-[14px] text-destructive">{msg.text}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          {url && <button type="button" className="btn" onClick={() => setEditing(false)}>Batal</button>}
+          <button className="btn btn-primary" disabled={pending}>
+            {pending && <Loader2 aria-hidden className="size-3.5 animate-spin" />} Simpan link
+          </button>
         </div>
-      </div>
-      {msg && !msg.ok && <p role="alert" className="text-[14px] text-destructive">{msg.text}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
-        {url && <button type="button" className="btn" onClick={() => setEditing(false)}>Batal</button>}
-        <button className="btn btn-primary" disabled={pending}>
-          {pending && <Loader2 aria-hidden className="size-3.5 animate-spin" />} Simpan link
-        </button>
-      </div>
+      </fieldset>
     </form>
   );
 }

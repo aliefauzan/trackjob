@@ -198,15 +198,16 @@ export async function updateJobDetails(jobId: number, formData: FormData) {
 export async function setCvDoc(jobId: number, formData: FormData) {
   const raw = String(formData.get("cv_doc_url") ?? "").trim();
   const label = String(formData.get("cv_doc_label") ?? "").trim().slice(0, 120) || null;
+  const before = await repo.getJob(jobId);
+  if (!before) return { ok: false as const, error: JOB_GONE };
   if (!raw) {
-    await repo.updateJob(jobId, { cv_doc_url: null, cv_doc_label: null });
+    // Without a link before, the name stands on its own: "Sudah gw kirim" stores one like that.
+    await repo.updateJob(jobId, { cv_doc_url: null, cv_doc_label: before.cv_doc_url ? null : label });
     refresh();
     return { ok: true as const };
   }
   const url = normalizeCvDocUrl(raw, docHome((await getConfig("tailoring")).cvDocUrl));
   if (!url) return { ok: false as const, error: "Tempel link Google Docs atau id tab, contohnya t.abc123." };
-  const before = await repo.getJob(jobId);
-  if (!before) return { ok: false as const, error: JOB_GONE };
   await repo.updateJob(jobId, { cv_doc_url: url, cv_doc_label: label });
   if (before.cv_doc_url !== url) await repo.addEvent(jobId, "system", `CV linked: ${label ?? url}`);
   refresh();

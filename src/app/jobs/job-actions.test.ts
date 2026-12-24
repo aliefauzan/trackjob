@@ -8,7 +8,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/settings", () => ({ getProfile: async () => ({ cv: {} }), getConfig: async () => ({}), safeJson: JSON.parse }));
 
-import { addManualJob, runTask, updateJobDetails } from "@/app/actions";
+import { addManualJob, runTask, setCvDoc, updateJobDetails } from "@/app/actions";
 
 const form = (o: Record<string, string>) => {
   const fd = new FormData();
@@ -37,6 +37,16 @@ describe("updateJobDetails", () => {
   it("writes nothing when a field is wrong", async () => {
     expect(await updateJobDetails(7, form({ notes: "ok", todo: "x".repeat(61) }))).toMatchObject({ ok: false });
     expect(repo.updateJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("setCvDoc", () => {
+  it("keeps the name of a CV that has no link, and clears both when the link is taken out", async () => {
+    await setCvDoc(7, form({ cv_doc_url: "", cv_doc_label: "CV - Contoh" }));
+    expect(repo.updateJob).toHaveBeenLastCalledWith(7, { cv_doc_url: null, cv_doc_label: "CV - Contoh" });
+    repo.getJob.mockResolvedValue({ id: 7, cv_doc_url: "https://docs.google.com/document/d/x/edit" });
+    await setCvDoc(7, form({ cv_doc_url: "", cv_doc_label: "CV - Contoh" }));
+    expect(repo.updateJob).toHaveBeenLastCalledWith(7, { cv_doc_url: null, cv_doc_label: null });
   });
 });
 
