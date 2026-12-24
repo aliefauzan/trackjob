@@ -2,17 +2,9 @@ import { currentOwnerId } from "./auth";
 import { getDb } from "./db";
 import type { ApplyRun, ApplyStatus, ApplyStep, MailItem } from "./types";
 
-/** Store for the assistant's apply runs and mail news. Rules that need no database live at the top. */
+/** Store for the assistant's apply runs and mail news. The rules that need no database: apply-rules.ts. */
 
-/** An open run with no report for this long has lost its assistant session. */
-export const APPLY_LOST_MS = 30 * 60_000;
-
-export const isOpen = (status: ApplyStatus) => status === "working" || status === "needs_you" || status === "ready";
-
-/** Only "working" goes stale: "needs_you" and "ready" wait for the user, for as long as it takes. */
-export function isApplyLost(run: Pick<ApplyRun, "status" | "last_report_at">, now: Date = new Date()): boolean {
-  return run.status === "working" && now.getTime() - Date.parse(run.last_report_at) > APPLY_LOST_MS;
-}
+export * from "./apply-rules";
 
 const COLS = "id, job_id, assistant, step, status, needs, form_url, answers, blanks, started_at, last_report_at";
 
@@ -65,6 +57,22 @@ export async function reportApply(jobId: number, r: ApplyReport): Promise<ApplyR
           returning ${tx.unsafe(COLS)}`;
     return row;
   });
+}
+
+/** Close the job's open run, if there is one. */
+export async function closeApplyRun(jobId: number, status: "sent" | "stopped"): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`
+    update apply_runs set status = ${status}, needs = null, last_report_at = now()
+    where owner_id = ${ownerId} and job_id = ${jobId} and status in ('working','needs_you','ready')`;
+}
+
+/** The user did what the assistant asked for: the run goes on. */
+export async function resumeApplyRun(jobId: number): Promise<void> {
+  const ownerId = await currentOwnerId();
+  await getDb()`
+    update apply_runs set status = 'working', needs = null, last_report_at = now()
+    where owner_id = ${ownerId} and job_id = ${jobId} and status = 'needs_you'`;
 }
 
 const MAIL_COLS = "id, job_id, kind, company, summary, url, needs_reply, done, mailed_at";

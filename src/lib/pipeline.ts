@@ -20,6 +20,7 @@ import { getConfig, getProfile, setProfile, safeJson } from "./settings";
 import { cvSchema, type Cv, type JobRow } from "./types";
 import { runApplyAssistant } from "./apply/linkedin";
 import { notifyQueue } from "./notify";
+import { changeStage } from "./stage-hooks";
 import { enrichFullAds, type FullAdJob } from "./scraper/full-ads";
 
 type Progress = (msg: string) => void;
@@ -765,7 +766,7 @@ export async function apply(jobId: number, progress: Progress) {
     progress,
   );
   if (outcome.status === "submitted") {
-    await repo.setStage(jobId, "applied", "Submitted via LinkedIn Easy Apply");
+    await changeStage(jobId, "applied", "Submitted via LinkedIn Easy Apply");
   } else {
     await repo.addEvent(jobId, "system", `Apply assistant: ${outcome.message}`);
   }

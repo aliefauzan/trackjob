@@ -104,7 +104,7 @@ const LIST_COLUMNS = [
   "employment_type", "seniority", "industries", "job_function", "null::text as description_html", "description_text", "posted_at",
   "applicants", "salary", "search_query", "scraped_at", "score", "match_json", "scored_at", "filter_reason", "stage", "stage_updated_at",
   "applied_at", "interview_at", "next_action_at", "next_action_note", "notes", "contact_name", "contact_email", "salary_offer", "starred",
-  "cv_doc_url", "cv_doc_label",
+  "cv_doc_url", "cv_doc_label", "waiting_on", "todo",
 ].join(", ");
 
 export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
