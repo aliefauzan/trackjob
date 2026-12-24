@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { ASSISTANTS } from "./assistant-info";
-import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, runCli, withWorkDir, type AssistantCall } from "./cli";
+import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, parseJsonObject, runCli, withWorkDir, type AssistantCall } from "./cli";
 import { withLocalContext } from "./local-context";
 
 /** Longer prompts go through a file: a single argument is limited to 128 KB on Linux. */
@@ -43,15 +43,11 @@ export async function runAntigravity<T extends z.ZodType>(call: AssistantCall<T>
     };
     if (!stdout.trim()) throw fail(`CLI exited ${code}`, stderr.trim());
 
-    let envelope: { status?: string; error?: string; structured_output?: unknown };
-    try {
-      envelope = JSON.parse(stdout);
-    } catch {
-      throw new AssistantError(`${short} gave unexpected output: ${stdout.slice(0, 500)}`);
-    }
+    const envelope = parseJsonObject(stdout) as { status?: string; error?: string; structured_output?: unknown } | null;
+    if (!envelope) throw new AssistantError(`${short} gave unexpected output: ${stdout.slice(0, 500)}`, "answer");
     if (envelope.status !== "SUCCESS") throw fail("error", envelope.error || envelope.status || "no status");
     const parsed = call.schema.safeParse(envelope.structured_output);
-    if (!parsed.success) throw new AssistantError(`${short} returned data that doesn't match the schema: ${parsed.error.message.slice(0, 800)}`);
+    if (!parsed.success) throw new AssistantError(`${short} returned data that doesn't match the schema: ${parsed.error.message.slice(0, 800)}`, "answer");
     return parsed.data;
   });
 }

@@ -77,7 +77,7 @@ describe("runAntigravity", () => {
     await expect(run(fakeAgy("not json"))).rejects.toThrow(/^Antigravity gave unexpected output: not json/);
     await expect(run(fakeAgy("", 2))).rejects.toThrow(/^Antigravity CLI exited 2/);
     await expect(run(fakeAgy({ status: "SUCCESS", structured_output: { ok: 1 } }))).rejects.toThrow(/^Antigravity returned data that doesn't match/);
-    await expect(run(fakeAgy({ status: "SUCCESS", response: "401 not logged in" }))).rejects.toMatchObject({ kind: "other" });
+    await expect(run(fakeAgy({ status: "SUCCESS", response: "401 not logged in" }))).rejects.toMatchObject({ kind: "answer" });
     await expect(run({ bin: "/tidak/ada/agy" })).rejects.toThrow(/^Antigravity CLI not found/);
   });
 });

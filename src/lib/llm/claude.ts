@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { DATA_DIR } from "../db";
 import { ASSISTANTS } from "./assistant-info";
-import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, runCli, type AssistantCall } from "./cli";
+import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, parseJsonObject, runCli, type AssistantCall } from "./cli";
 
 /**
  * Runs Claude through the local Claude Code CLI in headless mode (`claude -p`).
@@ -33,8 +33,6 @@ export async function runClaude<T extends z.ZodType>(
     "--no-session-persistence",
     "--output-format",
     "json",
-    "--model",
-    call.model ?? o.model,
     "--system-prompt",
     call.system,
     "--json-schema",
@@ -44,6 +42,8 @@ export async function runClaude<T extends z.ZodType>(
     "--permission-prompts",
     "none",
   ];
+  const model = (call.model ?? o.model).trim();
+  if (model) args.push("--model", model);
   // The prompt holds a job ad from the internet: --restricted keeps the file tools inside the
   // scratch folder and --add-dir, whatever the ad tells the model to read.
   if (tools.length) args.push("--allowedTools", tools.join(" "), "--restricted");
@@ -61,13 +61,12 @@ export async function runClaude<T extends z.ZodType>(
     timeoutMs: call.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     installHint: `Install Claude Code (${ASSISTANTS.claude.installHint}), then run \`${ASSISTANTS.claude.loginCommand}\`.`,
   });
-  if (code !== 0 && !stdout.trim()) throw new ClaudeError(`Claude CLI exited ${code}: ${stderr.slice(0, 1000)}`, isLoginError(stderr) ? "login" : "other");
-
-  let envelope: { is_error?: boolean; result?: string; structured_output?: unknown; subtype?: string };
-  try {
-    envelope = JSON.parse(stdout);
-  } catch {
-    throw new ClaudeError(`Claude gave unexpected output: ${stdout.slice(0, 500)}`);
+  const envelope = parseJsonObject(stdout) as { is_error?: boolean; result?: string; structured_output?: unknown; subtype?: string } | null;
+  if (!envelope) {
+    // With "--output-format json" an answer is always JSON. Plain text after a failed exit is the CLI's own message.
+    const own = (stderr.trim() || stdout.trim()).slice(0, 1000);
+    if (code !== 0) throw new ClaudeError(`Claude CLI exited ${code}: ${own}`, isLoginError(own) ? "login" : "other");
+    throw new ClaudeError(stdout.trim() ? `Claude gave unexpected output: ${stdout.slice(0, 500)}` : "Claude gave an empty answer", "answer");
   }
   if (envelope.is_error) {
     const msg = String(envelope.result ?? "");
@@ -80,10 +79,10 @@ export async function runClaude<T extends z.ZodType>(
     throw new ClaudeError(`Claude error${kind}: ${msg.slice(0, 1000)}${hint}`, login ? "login" : "other");
   }
 
-  const raw = envelope.structured_output ?? extractJson(envelope.result ?? "");
+  const raw = envelope.structured_output ?? parseJsonObject(String(envelope.result ?? ""));
   const parsed = call.schema.safeParse(raw);
   if (!parsed.success) {
-    throw new ClaudeError(`Claude returned data that doesn't match the schema: ${parsed.error.message.slice(0, 800)}`);
+    throw new ClaudeError(`Claude returned data that doesn't match the schema: ${parsed.error.message.slice(0, 800)}`, "answer");
   }
   return parsed.data;
 }
@@ -110,14 +109,4 @@ export function sanitizedEnv(): NodeJS.ProcessEnv {
   delete env.ANTHROPIC_BASE_URL;
   delete env.ANTHROPIC_MODEL;
   return env;
-}
-
-function extractJson(text: string): unknown {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const candidate = fenced ? fenced[1] : text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-  try {
-    return JSON.parse(candidate);
-  } catch {
-    return null;
-  }
 }

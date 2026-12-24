@@ -7,6 +7,9 @@ import type { NotifyConfig } from "./config";
  * when there is something to act on, so the bot never turns into noise.
  */
 
+/** Telegram that does not answer must not hold up the worker: this runs at the end of a search. */
+const TIMEOUT_MS = 20_000;
+
 const api = (token: string, method: string) => `https://api.telegram.org/bot${token}/${method}`;
 
 export async function sendTelegram(text: string, cfg?: NotifyConfig): Promise<void> {
@@ -16,39 +19,44 @@ export async function sendTelegram(text: string, cfg?: NotifyConfig): Promise<vo
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chat_id: cfg.telegramChatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Telegram ${res.status}: ${(await res.text()).slice(0, 200)}`);
 }
 
 /** Chat id of whoever last messaged the bot (you, after sending it /start). */
 export async function findTelegramChatId(token: string): Promise<string | null> {
-  const res = await fetch(api(token, "getUpdates"));
+  const res = await fetch(api(token, "getUpdates"), { signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Telegram ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const data = (await res.json()) as { result?: { message?: { chat?: { id?: number } } }[] };
   const id = data.result?.reverse().find((u) => u.message?.chat?.id)?.message?.chat?.id;
   return id ? String(id) : null;
 }
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Telegram refuses a message over 4096 characters, and titles from posts can be whole paragraphs. */
+const short = (s: string) => esc(s.length > 120 ? `${Array.from(s).slice(0, 119).join("").trimEnd()}…` : s);
 
 /** After a pipeline run: tell the user what's waiting in the Approval Queue. Never throws. */
 export async function notifyQueue(newlyTailored: number[], log: (m: string) => void): Promise<void> {
-  const cfg = await getConfig("notify");
-  if (!cfg.enabled || !newlyTailored.length) return;
-  const base = (cfg.publicUrl.trim() || "http://localhost:3000").replace(/\/+$/, "");
-  const ready = await repo.listJobs({ stages: ["ready"], sort: "score", limit: 20 });
-  const fresh = new Set(newlyTailored);
-  const lines = ready
-    .slice(0, 8)
-    .map((j) => `${fresh.has(j.id) ? "🆕" : "•"} <b>${j.score ?? "–"}</b> ${esc(j.title)} — ${esc(j.company)}${j.apply_type === "easy_apply" ? " (Easy Apply)" : ""}`);
-  const text = [
-    `<b>${newlyTailored.length} new application${newlyTailored.length > 1 ? "s" : ""} ready</b> · ${ready.length} waiting in total`,
-    "",
-    ...lines,
-    "",
-    `<a href="${base}/lamaran/kirim">Open the Approval Queue</a>`,
-  ].join("\n");
   try {
+    const cfg = await getConfig("notify");
+    if (!cfg.enabled || !newlyTailored.length) return;
+    const address = cfg.publicUrl.trim() || "http://localhost:3000";
+    const scheme = /^https?:\/\//i.test(address) ? "" : /^(localhost|[\d.]+)(:|\/|$)/i.test(address) ? "http://" : "https://";
+    const base = (scheme + address).replace(/\/+$/, "");
+    const ready = await repo.listJobs({ stages: ["ready"], sort: "score", limit: 20 });
+    const fresh = new Set(newlyTailored);
+    const lines = ready
+      .slice(0, 8)
+      .map((j) => `${fresh.has(j.id) ? "🆕" : "•"} <b>${j.score ?? "–"}</b> ${short(j.title)} — ${short(j.company)}${j.apply_type === "easy_apply" ? " (Easy Apply)" : ""}`);
+    const text = [
+      `<b>${newlyTailored.length} new application${newlyTailored.length > 1 ? "s" : ""} ready</b> · ${ready.length} waiting in total`,
+      "",
+      ...lines,
+      "",
+      `<a href="${esc(base)}/lamaran/kirim">Open the Approval Queue</a>`,
+    ].join("\n");
     await sendTelegram(text, cfg);
   } catch (e) {
     log(`Telegram notification failed: ${(e as Error).message}`);

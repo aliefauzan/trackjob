@@ -101,7 +101,7 @@ describe("runCodex", () => {
     // Codex dies right after repeating the prompt, without an error line of its own.
     for (const stderr of ["", "Killed: 9"]) await expect(runCodex(ad, { bin: fakeCodex({ stderr }).bin, model: "" })).rejects.toMatchObject({ kind: "other" });
     const strict = { ...call, schema: z.object({ ok: z.literal("401 not logged in") }) };
-    await expect(runCodex(strict, { bin: fakeCodex({ answer: '{"ok":"x"}' }).bin, model: "" })).rejects.toMatchObject({ kind: "other" });
+    await expect(runCodex(strict, { bin: fakeCodex({ answer: '{"ok":"x"}' }).bin, model: "" })).rejects.toMatchObject({ kind: "answer" });
   });
 
   it("reports an answer that is not JSON or does not match", async () => {

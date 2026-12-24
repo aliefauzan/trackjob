@@ -15,3 +15,11 @@ export const ASSISTANTS: Record<AssistantId, AssistantInfo> = {
   codex: { id: "codex", label: "Codex", short: "Codex", vendor: "OpenAI", loginCommand: "codex login", installHint: "npm install -g @openai/codex" },
   antigravity: { id: "antigravity", label: "Antigravity", short: "Antigravity", vendor: "Google", loginCommand: "agy", installHint: "https://antigravity.google/docs/cli" },
 };
+
+/**
+ * Does this text say that the login is missing, expired or revoked? Use it on the CLI's own error
+ * text, or to word a message. To decide what to do next, use `AssistantError.kind`.
+ */
+export function isLoginError(message: string): boolean {
+  return /\b401\b|authenticat|not logged in|logged out|revoked|sign in again/i.test(message);
+}

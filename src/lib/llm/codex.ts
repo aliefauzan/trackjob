@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { ASSISTANTS } from "./assistant-info";
-import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, runCli, withWorkDir, type AssistantCall } from "./cli";
+import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, parseJsonObject, runCli, withWorkDir, type AssistantCall } from "./cli";
 import { withLocalContext } from "./local-context";
 import { dropNulls, toStrictSchema } from "./strict-schema";
 
@@ -56,14 +56,10 @@ export async function runCodex<T extends z.ZodType>(call: AssistantCall<T>, o: {
       throw new AssistantError(`${short} error: ${text}${login ? ` — run \`${loginCommand}\` in a terminal.` : ""}`, login ? "login" : "other");
     }
 
-    let raw: unknown;
-    try {
-      raw = JSON.parse(answer);
-    } catch {
-      throw new AssistantError(`${short} gave unexpected output: ${answer.slice(0, 500)}`);
-    }
+    const raw = parseJsonObject(answer);
+    if (!raw) throw new AssistantError(`${short} gave unexpected output: ${answer.slice(0, 500)}`, "answer");
     const parsed = call.schema.safeParse(dropNulls(raw, jsonSchema));
-    if (!parsed.success) throw new AssistantError(`${short} returned data that doesn't match the schema: ${parsed.error.message.slice(0, 800)}`);
+    if (!parsed.success) throw new AssistantError(`${short} returned data that doesn't match the schema: ${parsed.error.message.slice(0, 800)}`, "answer");
     return parsed.data;
   });
 }

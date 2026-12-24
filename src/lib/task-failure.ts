@@ -1,5 +1,4 @@
-import { ASSISTANTS } from "./llm/assistant-info";
-import { isLoginError } from "./llm/cli";
+import { ASSISTANTS, isLoginError } from "./llm/assistant-info";
 import type { TaskRow } from "./types";
 
 /** True when a task ended with an error, or finished with every item failed (e.g. "scored 0 · failed 79"). */

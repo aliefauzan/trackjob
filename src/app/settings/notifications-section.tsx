@@ -2,10 +2,11 @@
 
 import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
-import { lookupTelegramChatId, saveConfig, testTelegram } from "@/app/actions";
+import { lookupTelegramChatId, testTelegram } from "@/app/actions";
 import { Toggle } from "@/components/modal";
 import { Chip, CompanyLogo, SettingRow } from "@/components/ui";
 import type { NotifyConfig } from "@/lib/config";
+import { saveSection } from "./actions";
 import { CardSection, CheckButton, Disclosure, Rows } from "./fields";
 import { SettingsFrame, useDraft } from "./frame";
 import { saveError } from "./sections";
@@ -15,12 +16,12 @@ function telegramError(error: string): string {
   if (/bot token and chat id/i.test(error)) return "Isi token bot dan ID chat dulu.";
   if (/Telegram 40[14]/.test(error)) return "Token bot-nya salah. Salin ulang dari BotFather.";
   if (/chat not found/i.test(error)) return "ID chat-nya nggak ketemu. Kirim /start ke bot lo, lalu cari lagi.";
-  if (/fetch failed|network/i.test(error)) return "Nggak bisa nyambung ke Telegram. Cek internet lo.";
+  if (/fetch failed|network|timeout|aborted/i.test(error)) return "Nggak bisa nyambung ke Telegram. Cek internet lo.";
   return error.slice(0, 200);
 }
 
 export function NotificationsSection({ initial }: { initial: NotifyConfig }) {
-  const { value: cfg, setValue: set, dirty, markSaved, discard } = useDraft("notifications", initial);
+  const { value: cfg, setValue: set, dirty, base, markSaved, discard } = useDraft("notifications", initial);
   const patch = (p: Partial<NotifyConfig>) => set((c) => ({ ...c, ...p }));
   const connected = !!(cfg.telegramBotToken.trim() && cfg.telegramChatId.trim());
   const [finding, start] = useTransition();
@@ -34,8 +35,8 @@ export function NotificationsSection({ initial }: { initial: NotifyConfig }) {
       dirty={dirty}
       onDiscard={discard}
       onSave={async () => {
-        const res = await saveConfig("notify", cfg);
-        if (res.ok) markSaved(cfg);
+        const res = await saveSection("notify", base, cfg);
+        if (res.ok) markSaved(cfg, res.value);
         return res.ok ? res : { ok: false, error: saveError("notify", res.error) };
       }}
     >

@@ -21,7 +21,7 @@ const statusFile = () => path.join(DATA_DIR, "session-status.json");
 /** Read from a small file, so the app never has to open the browser profile to show it. */
 export function readSessionStatus(): StatusFile {
   try {
-    return JSON.parse(fs.readFileSync(statusFile(), "utf8")) as StatusFile;
+    return (JSON.parse(fs.readFileSync(statusFile(), "utf8")) as StatusFile | null) ?? {};
   } catch {
     return {};
   }

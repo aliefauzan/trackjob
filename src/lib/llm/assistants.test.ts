@@ -185,6 +185,13 @@ describe("stored status", () => {
     expect(await runAssistant("light", call)).toEqual({ ok: true });
   });
 
+  it("shows the result of a check even when it could not be stored", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    m.llm = { cliPath: fakeClaude().bin };
+    m.dbDown = true;
+    expect(await checkAssistant("claude")).toMatchObject({ state: "connected" });
+  });
+
   it("is null before the first check", async () => {
     expect(await lastAssistantStatus("codex")).toBeNull();
   });

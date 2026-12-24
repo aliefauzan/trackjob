@@ -68,6 +68,7 @@ beforeEach(() => {
   m.getJob.mockImplementation(async (id: number) => job(id));
   m.scoreJob.mockImplementation(async (j: { id: number }) => ({ score: j.id === 1 ? 90 : 40 }));
   m.latestDocument.mockResolvedValue({ id: 1 });
+  m.addEvent.mockResolvedValue(undefined);
 });
 
 describe("runPipeline reporting", () => {
@@ -108,6 +109,16 @@ describe("runPipeline reporting", () => {
     expect(tn).toContain("Acme: Tailoring CV and writing cover letter…");
     expect(lines).toContain("[Acme] Tailoring CV and writing cover letter…");
     expect(errors.filter((e) => e.node === "tailor_notify").map((e) => e.msg)).toContain("Acme: claude timed out");
+  });
+});
+
+describe("runPipeline without a working assistant", () => {
+  it("does not try every CV when the first one finds a dead login", async () => {
+    m.latestDocument.mockResolvedValue(null as never);
+    m.tailorForJob.mockClear();
+    m.tailorForJob.mockRejectedValue(new AssistantError("Claude error: Not logged in", "login") as never);
+    await runPipeline(() => {});
+    expect(m.tailorForJob).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -160,6 +171,34 @@ describe("scoreJobs", () => {
       return { score: 50 };
     });
     expect(await scoreJobs(() => {})).toMatchObject({ scored: 199, failed: 1 });
+  });
+
+  it("stops after five failures in a row, instead of waiting hours for an AI that hangs", async () => {
+    m.listJobs.mockImplementation(async () => many);
+    m.scoreJob.mockRejectedValue(new AssistantError("Claude CLI timed out after 120s", "timeout"));
+    await expect(scoreJobs(() => {})).rejects.toThrow(/All \d scoring calls failed, 19\d not tried: Claude CLI timed out/);
+    expect(m.scoreJob.mock.calls.length).toBeLessThan(9);
+  });
+
+  it("does not count unusable answers: a few strange ads must not end the run", async () => {
+    m.listJobs.mockImplementation(async () => many);
+    m.scoreJob.mockImplementation(async (j: { id: number }) => {
+      if (j.id < 20) throw new AssistantError("Claude returned data that doesn't match the schema", "answer");
+      return { score: 50 };
+    });
+    expect(await scoreJobs(() => {})).toMatchObject({ scored: 181, failed: 19 });
+  });
+
+  it("skips a job that was deleted meanwhile, and survives a failed history line", async () => {
+    m.listJobs.mockImplementation(async () => [job(1), job(2), job(3)]);
+    m.getJob.mockImplementation(async (id: number) => (id === 1 ? undefined : job(id)));
+    m.scoreJob.mockImplementation(async (j: { id: number }) => {
+      if (j.id === 2) throw new AssistantError("bad", "answer");
+      return { score: 50 };
+    });
+    m.addEvent.mockRejectedValue(new Error("violates foreign key constraint"));
+    expect(await scoreJobs(() => {})).toMatchObject({ failed: 1 });
+    expect(m.scoreJob.mock.calls.map(([j]) => (j as { id: number }).id)).toEqual([2, 3]);
   });
 
   it("goes on after a failure that concerns one job", async () => {
