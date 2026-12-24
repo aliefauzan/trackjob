@@ -34,6 +34,9 @@ describe("salaryPerMonthUsd: written-out amounts", () => {
     ["Salary £65,000 - £80,000 depending on experience", Math.round((80_000 * 1.27) / 12)],
     ["Pay Range: $87,100.00 - $157,450.00", Math.round(157_450 / 12)],
     ["Compensation: Up to $200,000 SGD Base + Industry Leading Bonus!", Math.round((200_000 * 0.75) / 12)],
+    // Was read as US dollars, and as yen.
+    ["Pay range: MXN $660,000 – $755,200 annually", Math.round(755_200 / 18 / 12)],
+    ["CN¥8,000.00/mo - CN¥15,000.00/mo", 2_100],
   ])("%s → %d", (text, usd) => {
     expect(salaryPerMonthUsd(text)).toBe(usd);
   });
@@ -50,6 +53,10 @@ describe("extractSalary", () => {
       "Salary starts at 7 to 8 million IDR per month and grows with results.",
     ],
     ["Estimated annual salary range: $150,000 - $189,000 plus equity.", "Salary range: $150,000 - $189,000 plus equity."],
+    [
+      "Compensation & Rewards: In the United States, the Base compensation range for this role is USD 214,000 - USD 250,000. Actual pay may vary.",
+      "USD 214,000 - USD 250,000.",
+    ],
   ])("finds the pay line", (text, line) => {
     expect(extractSalary(text)).toBe(line);
   });
