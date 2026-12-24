@@ -2,7 +2,7 @@ import { currentOwnerId } from "./auth";
 import { skipJob } from "./repo";
 import { getConfig } from "./settings";
 import { getDb } from "./db";
-import { addedByHand, filterReason } from "./filters";
+import { addedByHand, filterReason, notOpenReason } from "./filters";
 import { noopReporter, type Reporter } from "./hunt/reporter";
 import { fetchDetail, politeDelay, RateLimitedError } from "./scraper/linkedin";
 import { isThreadsJobPost, threadsPostedAt } from "./scraper/sources";
@@ -27,7 +27,10 @@ export interface RefilterResult {
   unchanged: number;
 }
 
-const BROWSER_SOURCES = new Set(["glints", "jobstreet", "kalibrr"]);
+/** Opened in Chrome. The web search finds pages on many sites, and nothing else notices when those are taken down. */
+const BROWSER_SOURCES = new Set(["glints", "jobstreet", "kalibrr", "agentreach", "web", "firecrawl"]);
+/** Karirhub and others send a removed job to a "not found" page that answers 200. */
+const NOT_FOUND_URL = /\/(?:404|not-?found)\b/i;
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
 /** The posting's schema.org JobPosting dates, which Glints and others put in the page. */
@@ -38,7 +41,7 @@ export function jobPostingDates(html: string): { postedAt: string | null; validT
   return { postedAt: ok(posted) ? new Date(posted!).toISOString() : null, validThrough: ok(valid) ? valid!.slice(0, 10) : null };
 }
 
-type Row = { id: number; source: string; external_id: string; url: string; title: string; company: string; description_text: string | null; seniority: string | null; posted_at: string | null; search_query: string | null; starred: number };
+type Row = { id: number; source: string; external_id: string; url: string; title: string; company: string; description_text: string | null; seniority: string | null; posted_at: string | null; scraped_at: string; search_query: string | null; starred: number };
 
 /**
  * Re-check jobs still waiting for review (stage new / shortlisted) and move the old, closed or
@@ -55,7 +58,7 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
   const ownerId = await currentOwnerId();
   const cfg = await getConfig("search");
   const rows = await sql<Row[]>`
-    select id, source, external_id, url, title, company, description_text, seniority, posted_at::text, search_query, starred
+    select id, source, external_id, url, title, company, description_text, seniority, posted_at::text, scraped_at::text, search_query, starred
     from jobs where owner_id = ${ownerId} and stage in ('new', 'shortlisted')
     ${sinceHours > 0 ? sql`and scraped_at > now() - make_interval(hours => ${sinceHours})` : sql``}
     ${runId != null ? sql`and hunt_run_id = ${runId}` : sql``}
@@ -73,7 +76,8 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
   };
 
   // A job you starred or added yourself does not get too old, like at the start of a search (`expireStaleJobs`).
-  const tooOld = (r: Row) => !r.starred && !addedByHand(r) && !!r.posted_at && Date.now() - new Date(r.posted_at).getTime() > days * 86_400_000;
+  // An ad without a date is at least as old as the day it was found.
+  const tooOld = (r: Row) => !r.starred && !addedByHand(r) && Date.now() - new Date(r.posted_at ?? r.scraped_at).getTime() > days * 86_400_000;
 
   // 1. Dates for Threads posts, then age.
   for (const r of rows) {
@@ -89,7 +93,7 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
   for (const r of rows) {
     await reporter.checkStop();
     if (addedByHand(r)) continue;
-    const reason = filterReason(r, cfg) ?? (r.source === "threads" ? isThreadsJobPost(r) : null);
+    const reason = notOpenReason(r) ?? filterReason(r, cfg) ?? (r.source === "threads" ? isThreadsJobPost(r) : null);
     if (reason) await mark(r.id, reason);
   }
 
@@ -119,17 +123,17 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
       await politeDelay(1_200);
     }
 
-    const others = rows.filter((r) => BROWSER_SOURCES.has(r.source) && !skip.has(r.id));
+    const others = rows.filter((r) => BROWSER_SOURCES.has(r.source) && !/linkedin\.com|threads\.(?:com|net)/i.test(r.url) && !skip.has(r.id));
     if (others.length) {
-      progress(`Checking ${others.length} Glints/JobStreet/Kalibrr postings in headless Chrome…`);
-      node.progress(`Checking ${others.length} Glints/JobStreet/Kalibrr postings`);
+      progress(`Checking ${others.length} job pages in headless Chrome…`);
+      node.progress(`Checking ${others.length} job pages`);
       const browser = await openChrome();
       try {
         // A desktop Chrome user agent: Glints' firewall answers 403 to the headless default.
         const page = await browser.newPage({ userAgent: UA, locale: "en-US" });
         for (const [i, r] of others.entries()) {
           await reporter.checkStop();
-          node.progress(`Checking Glints/JobStreet/Kalibrr postings ${i + 1}/${others.length}`);
+          node.progress(`Checking job pages ${i + 1}/${others.length}`);
           if (i && i % 25 === 0) progress(`  ${i} of ${others.length} checked`);
           try {
             const res = await page.goto(r.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
@@ -141,7 +145,7 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
               r.posted_at = postedAt;
               if (!dry) await sql`update jobs set posted_at = ${postedAt} where id = ${r.id}`;
             }
-            const closed = closedReason(res?.status() ?? null, title, text);
+            const closed = NOT_FOUND_URL.test(page.url()) ? "posting removed" : closedReason(res?.status() ?? null, title, text);
             if (closed) await mark(r.id, closed);
             else if (validThrough && validThrough < new Date().toISOString().slice(0, 10)) await mark(r.id, "no longer accepting applications");
             else if (tooOld(r)) await mark(r.id, `posted over ${days} days ago`);

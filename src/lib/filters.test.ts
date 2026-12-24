@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { searchConfigSchema, type SearchConfig } from "./config";
-import { ageDays, filterReason, looksRemote, onsiteIsFine, requiredYears } from "./filters";
+import { ageDays, expireStaleJobs, filterReason, looksRemote, onsiteIsFine, requiredYears } from "./filters";
 
 // filters.ts also exposes DB-backed helpers; keep those dependencies out of unit tests.
-vi.mock("./repo", () => ({}));
-vi.mock("./settings", () => ({ getConfig: vi.fn() }));
+const m = vi.hoisted(() => ({ listJobs: vi.fn(), skipJob: vi.fn(), getConfig: vi.fn() }));
+vi.mock("./repo", () => ({ listJobs: m.listJobs, skipJob: m.skipJob }));
+vi.mock("./settings", () => ({ getConfig: m.getConfig }));
 
 const cfg = (over: Partial<SearchConfig> = {}): SearchConfig => searchConfigSchema.parse(over);
 
@@ -145,6 +146,21 @@ describe("onsiteIsFine", () => {
     expect(onsiteIsFine("Singapore, Singapore", queries)).toBe(false);
     expect(onsiteIsFine("Tokyo, Japan", queries)).toBe(false);
     expect(onsiteIsFine(null, queries)).toBe(false);
+  });
+});
+
+describe("expireStaleJobs", () => {
+  it("skips an ad past its last day to apply, also when the age limit is off, but not one you added", async () => {
+    const ad = { source: "agentreach", title: "Backend Engineer", company: "Acme", stage: "new", starred: 0, posted_at: null, scraped_at: new Date().toISOString() };
+    m.listJobs.mockResolvedValue([
+      { ...ad, id: 1, description_text: "Batas waktu lamaran 10 Des 2025" },
+      { ...ad, id: 2, description_text: "Batas waktu lamaran 10 Des 2099" },
+      { ...ad, id: 3, description_text: "Batas waktu lamaran 10 Des 2025", source: "manual" },
+    ]);
+    m.getConfig.mockResolvedValue(cfg({ maxJobAgeDays: 0 }));
+    m.skipJob.mockResolvedValue(true);
+    expect(await expireStaleJobs()).toBe(1);
+    expect(m.skipJob.mock.calls).toEqual([[1, "no longer accepting applications", "Expired: no longer accepting applications"]]);
   });
 });
 

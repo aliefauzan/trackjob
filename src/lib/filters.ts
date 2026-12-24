@@ -1,5 +1,6 @@
 import { SENIORITY_LABEL, type SearchConfig } from "./config";
 import * as repo from "./repo";
+import { isClosedPage, isCourse, isListPage } from "./scraper/web-job";
 import { getConfig } from "./settings";
 import type { JobRow } from "./types";
 
@@ -52,6 +53,13 @@ export const addedByHand = (job: { source?: string; search_query?: string | null
 
 /** In Indonesia "Staff IT" or "Fullstack Developer Staff" is a plain employee, not the level above senior ("Staff Engineer"). */
 const PLAIN_STAFF = /\bstaff\s+(?:it|web|programmer)\b|\b(?:it|web|programmer|developer|engineer)\s+staff\b(?!\s+(?:\w+\s+)?(?:engineer|developer)\b)/i;
+
+/** What the stored ad says about itself: the last day to apply passed since it was found, or it is a page of many jobs or a course. */
+export function notOpenReason(job: { title: string; description_text?: string | null }): string | null {
+  if (isListPage(job.title)) return "not a job posting (a list of jobs)";
+  if (isCourse(job.title, job.description_text ?? "")) return "not a job posting (a course)";
+  return isClosedPage(job.description_text ?? "") ? "no longer accepting applications" : null;
+}
 
 export function filterReason(
   job: { title: string; company: string; description_text?: string | null; seniority?: string | null },
@@ -115,14 +123,15 @@ export function ageDays(job: { posted_at: string | null; scraped_at: string }): 
   return Number.isNaN(t) ? 0 : (Date.now() - t) / 86_400_000;
 }
 
-/** Older than maxJobAgeDays → Skipped. Only New/Shortlisted; anything you've moved further stays. */
+/** Older than maxJobAgeDays, or no longer open by its own words → Skipped. Only New/Shortlisted; anything you've moved further stays. */
 export async function expireStaleJobs(): Promise<number> {
   const days = (await getConfig("search")).maxJobAgeDays;
-  if (!days) return 0;
-  // Posted dates are day-precision, so allow the rest of the last day.
-  const stale = (await repo.listJobs({ stages: ["new", "shortlisted"], limit: 5000 })).filter((j) => !j.starred && !addedByHand(j) && ageDays(j) > days + 1);
-  const reason = `posted more than ${days} days ago`;
   let moved = 0;
-  for (const j of stale) if (await repo.skipJob(j.id, reason, `Expired: ${reason}`)) moved++;
+  for (const j of await repo.listJobs({ stages: ["new", "shortlisted"], limit: 5000 })) {
+    if (addedByHand(j)) continue;
+    // Posted dates are day-precision, so allow the rest of the last day.
+    const reason = notOpenReason(j) ?? (days && !j.starred && ageDays(j) > days + 1 ? `posted more than ${days} days ago` : null);
+    if (reason && (await repo.skipJob(j.id, reason, `Expired: ${reason}`))) moved++;
+  }
   return moved;
 }

@@ -713,14 +713,12 @@ async function cvLetterName(jobId: number): Promise<string | null> {
  * are not part of it and show as skipped.
  */
 export async function runPipeline(progress: Progress, reporter: Reporter = noopReporter) {
-  const [auto, profile, tailoring, search] = await Promise.all([
-    getConfig("automation"), getProfile(), getConfig("tailoring"), getConfig("search"),
-  ]);
+  const [auto, profile, tailoring] = await Promise.all([getConfig("automation"), getProfile(), getConfig("tailoring")]);
   const expire = reporter.node("expire");
   expire.state("running");
   const expired = await expireStaleJobs();
-  if (expired) progress(`Moved ${expired} job(s) older than ${search.maxJobAgeDays} days to Skipped`);
-  expire.count("filtered", expired, expired ? `older than ${search.maxJobAgeDays} days` : undefined);
+  if (expired) progress(`Moved ${expired} old or closed job(s) to Skipped`);
+  expire.count("filtered", expired, expired ? "old or closed" : undefined);
   expire.state("done", expired ? `Moved ${expired} to Skipped` : undefined, { expired });
   await reporter.checkStop();
   const scraped = await scrapeAll(progress, reporter);
