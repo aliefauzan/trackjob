@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 import { setJobStage } from "@/app/actions";
-import { SentDialog, type ApplyJob } from "@/components/apply-button";
+import { NOT_SAVED, SentDialog, type ApplyJob } from "@/components/apply-button";
 import { Modal } from "@/components/modal";
 import { CompanyLogo, num } from "@/components/ui";
 import { columnOf, COLUMNS, type ColumnKey } from "@/lib/applications";
@@ -31,12 +32,19 @@ export function Board({ cards }: { cards: BoardCard[] }) {
   /** A card dropped where one answer is still missing. */
   const [asking, setAsking] = useState<{ card: BoardCard; what: "round" | "sent" } | null>(null);
   const [said, setSaid] = useState("");
+  const [problem, setProblem] = useState("");
 
   const save = (card: BoardCard, stage: Stage) => {
-    setSaid(`${card.company} pindah ke ${STAGE_LABEL[stage]}`);
+    setProblem("");
     start(async () => {
       move({ id: card.id, stage });
-      await setJobStage(card.id, stage);
+      try {
+        await setJobStage(card.id, stage);
+        setSaid(`${card.company} pindah ke ${STAGE_LABEL[stage]}`);
+      } catch (e) {
+        unstable_rethrow(e);
+        setProblem(`${card.company}: ${NOT_SAVED}`);
+      }
     });
   };
   /** From Siap dikirim to Nunggu balasan is "I sent it": ask what was sent, like the button does. */
@@ -54,6 +62,7 @@ export function Board({ cards }: { cards: BoardCard[] }) {
 
   return (
     <>
+      <p role="alert" className="mb-3 text-[14px] leading-5 text-destructive empty:hidden">{problem}</p>
       <div className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-4">
         {COLUMNS.map((column) => {
           const list = shown.filter((c) => columnOf(c.stage) === column.key);

@@ -14,7 +14,7 @@ vi.mock("../lib/settings", async () => {
   };
 });
 
-const { assistant, addWorkingDays, cvUrl, localIso, parseArgs, parseContact } = await import("./tj");
+const { assistant, addWorkingDays, cvUrl, localIso, parseArgs, parseContact, sentIso } = await import("./tj");
 
 describe("tj helpers", () => {
   it("splits positionals, value flags and boolean flags", () => {
@@ -33,10 +33,20 @@ describe("tj helpers", () => {
     expect(cvUrl("abc", "https://docs.google.com/document/d/X")).toBe("https://docs.google.com/document/d/X/edit?tab=t.abc");
     expect(cvUrl("https://a/b", "")).toBe("https://a/b");
     expect(() => cvUrl("t.abc", "")).toThrow("CV_DOC_URL");
+    expect(() => cvUrl("CV Backend", "https://docs.google.com/document/d/X")).toThrow("Not a CV link");
   });
   it("reads local dates", () => {
     expect(new Date(localIso("2026-12-18 14:45")).getHours()).toBe(14);
     expect(() => localIso("soon")).toThrow("Not a date");
+    expect(() => localIso("2026-02-31")).toThrow("Not a date");
+    expect(() => localIso("2026-02-30 14:45")).toThrow("Not a date");
+  });
+  it("refuses a sent date that is still to come", () => {
+    const now = new Date(2026, 11, 24, 9, 0);
+    expect(sentIso("2026-12-24", now)).toBe(now.toISOString());
+    expect(new Date(sentIso("2025-12-31", now)).getFullYear()).toBe(2025);
+    expect(() => sentIso("2027-01-04", now)).toThrow("today or earlier");
+    expect(() => sentIso("2026-12-24 21:00", now)).toThrow("today or earlier");
   });
   it("reads a contact", () => {
     expect(parseContact("Rina HR <rina@acme.co>")).toEqual({ name: "Rina HR", email: "rina@acme.co" });

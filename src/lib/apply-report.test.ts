@@ -25,9 +25,23 @@ describe("readReport", () => {
 });
 
 describe("secrets", () => {
-  it.each(["Password", "Create a passcode", "Kata sandi baru", "OTP", "Enter the verification code", "Kode verifikasi dari email"])("refuses %s without repeating it", (question) => {
+  it.each(["Password", "Create a passcode", "Kata sandi baru", "OTP", "Enter the verification code", "Kode verifikasi dari email", "PIN", "Enter PIN", "Sandi", "2FA code", "One-time code", "Authentication code"])("refuses %s without repeating it", (question) => {
     expect(() => readAnswers([{ question, answer: "s3cret-value" }])).toThrow(/Refused/);
     try { readAnswers([{ question, answer: "s3cret-value" }]); } catch (e) { expect((e as Error).message).not.toContain("s3cret-value"); }
+  });
+  it.each(["password: hunter2", "Kata sandi = abc123", "Kode OTP 482913", "OTP: 4829"])("refuses the value itself: %s", (value) => {
+    expect(() => readAnswers([{ question: "Login", answer: value }])).toThrow(/Refused/);
+    expect(() => readBlanks([{ question: "Login", reason: value }])).toThrow(/Refused/);
+    expect(() => readReport({ assistant: "claude", status: "needs_you", needs: value }, undefined, none)).toThrow(/Refused/);
+    try { readBlanks([{ question: "Login", reason: value }]); } catch (e) { expect((e as Error).message).not.toContain(value); }
+  });
+  it("text about passwords and codes is fine", () => {
+    for (const answer of ["Built an OTP login for 100 users", "Reset password flow: 3 screens", "Kode pos 80361", "PIN code 560001"]) expect(readAnswers([{ question: "Pengalaman", answer }])).toHaveLength(1);
+    expect(readAnswers([{ question: "PIN code", answer: "560001" }, { question: "Pinned repositories", answer: "x" }])).toHaveLength(2);
+    expect(readReport({ assistant: "claude", status: "needs_you", needs: "Ketik kode verifikasi 6 digit dari email lo. Kata sandi: lo isi sendiri" }, undefined, none).status).toBe("needs_you");
+  });
+  it("drops what Postgres cannot store", () => {
+    expect(readAnswers([{ question: "a\0b", answer: "x \ud83d" }])).toEqual([{ question: "ab", answer: "x \ufffd" }]);
   });
   it("lets ordinary questions through, and a password as a blank", () => {
     expect(readAnswers([{ question: "Describe your cloud footprint", answer: "GCP" }])).toHaveLength(1);

@@ -14,10 +14,26 @@ describe("matchTab", () => {
     expect(hit("https://example.com/careers?gh_jid=1", "https://example.com/careers?gh_jid=2")).toBeNull();
     expect(hit("https://example.com/careers?gh_jid=1", "https://example.com/careers?gh_jid=2", "https://example.com/careers?gh_jid=1&s=9")).toBe("2");
   });
+  it("the list of all jobs is not the form", () => {
+    expect(hit("https://example.com/careers?gh_jid=1", "https://example.com/careers")).toBeNull();
+  });
+  it("follows the form to a page below it, but only from an address with a number", () => {
+    expect(hit("https://jobs.example.com/acme/3f2a-9", "https://jobs.example.com/acme/3f2a-90/apply", "https://jobs.example.com/acme/3f2a-9/apply?step=2")).toBe("2");
+    expect(hit("https://jobs.example.com/acme/3f2a-9", "https://jobs.example.com/acme/3f2a-9/apply", "https://jobs.example.com/acme/3f2a-9")).toBe("2");
+    expect(hit("https://jobs.example.com/acme/jobs", "https://jobs.example.com/acme/jobs/other")).toBeNull();
+  });
+  it("ports, IDN hosts, quotes and two of the same", () => {
+    expect(hit("http://localhost:3000/f", "http://localhost:3001/f", "http://localhost:3000/f")).toBe("2");
+    expect(hit("https://example.com:443/f", "https://example.com/f")).toBe("1");
+    expect(hit("https://bücher.example/f", "https://xn--bcher-kva.example/f")).toBe("1");
+    expect(hit('https://example.com/a"b\' & do shell script "x"', "https://example.com/a%22b'%20&%20do%20shell%20script%20%22x%22")).toBe("1");
+    expect(hit("https://example.com/f", "https://example.com/f", "https://example.com/f")).toBe("1");
+  });
   it("prefers the tab that shares the most of the query", () => {
     expect(hit("https://example.com/form?lang=id&x=1", "https://example.com/form", "https://example.com/form?lang=id")).toBe("2");
   });
   it("reads a #/ route as part of the path", () => {
+    expect(hit("https://example.com/#!/apply/1", "https://example.com/#!/apply/2")).toBeNull();
     expect(hit("https://example.com/#/apply/1", "https://example.com/#/apply/2", "https://example.com/#/apply/1/")).toBe("2");
   });
   it("only web links", () => {

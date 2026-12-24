@@ -54,6 +54,16 @@ describe("tj apply", () => {
     await expect(call({ assistant: "claude" })).rejects.toThrow("already at");
     expect(m.reportApply).not.toHaveBeenCalled();
   });
+  it("tells a stopped session to stop, not how to start", async () => {
+    m.job!.stage = "ready";
+    m.latest = { status: "stopped", assistant: "claude" };
+    await expect(call({ status: "needs_you", needs: "Login" })).rejects.toThrow("was stopped");
+    expect(m.reportApply).not.toHaveBeenCalled();
+  });
+  it("refuses a misspelled option", async () => {
+    await expect(call({ assistant: "claude", stauts: "ready" })).rejects.toThrow("Unknown option --stauts");
+    expect(m.reportApply).not.toHaveBeenCalled();
+  });
   it("puts one line on the timeline when the form is filled in", async () => {
     m.job!.stage = "ready";
     m.latest = { status: "working", assistant: "claude" };
