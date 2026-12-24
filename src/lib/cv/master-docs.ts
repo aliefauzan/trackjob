@@ -1,3 +1,4 @@
+import { docLink, type DocHome } from "./doc-home";
 import { fullLink } from "./safe-href";
 import fs from "node:fs";
 import vm from "node:vm";
@@ -28,25 +29,17 @@ export type MasterData = {
   skills: Skill[];
 };
 
-export const CV_DOC_URL = process.env.CV_DOC_URL ?? "";
-/** Tab id of the master tab in the CV Google Doc, for a direct link. */
-export const CV_DOC_MASTER_TAB = process.env.CV_DOC_MASTER_TAB ?? "";
 export const CV_MASTER_DATA_PATH = process.env.CV_MASTER_DATA_PATH ?? "";
-
-export function cvDocLink(tab = CV_DOC_MASTER_TAB): string {
-  if (!CV_DOC_URL) return "";
-  return tab ? `${CV_DOC_URL.replace(/[?#].*$/, "")}?tab=${tab}` : CV_DOC_URL;
-}
 
 /**
  * A job's CV link: a full Google Docs URL, or just a tab id ("t.ur9lqrsawbby") of the CV Doc.
  * Returns null for anything else, so only Google Docs links are stored and rendered.
  */
-export function normalizeCvDocUrl(input: string): string | null {
+export function normalizeCvDocUrl(input: string, home: DocHome | null = null): string | null {
   const v = input.trim();
-  if (/^t\.[\w-]+$/.test(v)) return cvDocLink(v) || null;
+  if (/^t\.[\w-]+$/.test(v)) return docLink(home, v) || null;
   try {
-    const u = new URL(v);
+    const u = new URL(fullLink(v));
     return u.protocol === "https:" && u.hostname === "docs.google.com" ? u.toString() : null;
   } catch {
     return null;

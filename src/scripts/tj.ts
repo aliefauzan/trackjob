@@ -28,7 +28,7 @@
  *                                       show the assistant's run on a job, or report progress on it
  *   pnpm tj tailor <id>                 make TrackJob's own CV and cover letter for a job (PDF)
  *   pnpm tj mail list | add --company <c> --summary <s> --url <u> --kind reply|draft [--job id] [--needs-reply] [--date d]
- *   pnpm tj docs | docs set <file.json>  where CVs are kept, and what is in the CV Google Doc
+ *   pnpm tj docs | docs link <link> | docs set <file.json>  where CVs are kept, and what is in the CV Google Doc
  *
  * Add --json to any read command for machine-readable output.
  */
@@ -38,6 +38,7 @@ import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
 import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } from "../lib/config";
 import { closeDb, getDb } from "../lib/db";
+import { docHome } from "../lib/cv/doc-home";
 import { filterReason } from "../lib/filters";
 import { localAppUrl } from "../lib/local-stack";
 import * as repo from "../lib/repo";
@@ -50,7 +51,6 @@ import { apply, docs, mail, tailor } from "./tj-apply";
 nextEnv.loadEnvConfig(process.cwd());
 
 const APP = localAppUrl();
-const CV_DOC = (process.env.CV_DOC_URL || "").replace(/\/edit.*$/, "").replace(/\/$/, "");
 
 // --- Arguments ---------------------------------------------------------------
 
@@ -83,10 +83,15 @@ export function localIso(value: string): string {
   return d.toISOString();
 }
 
+/** The CV Google Doc without "/edit", or "" when none is saved. */
+async function cvDocBase(): Promise<string> {
+  return docHome((await getConfig("tailoring")).cvDocUrl)?.url.replace(/\/edit$/, "") ?? "";
+}
+
 /** A Google Docs tab id ("t.abc123") becomes a link into the CV doc; a URL stays as it is. */
-export function cvUrl(value: string, docBase = CV_DOC): string {
+export function cvUrl(value: string, docBase: string): string {
   if (/^https?:\/\//.test(value)) return value;
-  if (!docBase) throw new Error("--cv got a tab id but CV_DOC_URL is not set in .env.local. Pass the full URL.");
+  if (!docBase) throw new Error("--cv got a tab id but the CV Google Doc is not known. Pass the full URL, or save the Doc first: pnpm tj docs link <link>");
   return `${docBase}/edit?tab=${value.startsWith("t.") ? value : `t.${value}`}`;
 }
 
@@ -171,7 +176,7 @@ async function stage({ pos, opt }: Ctx) {
     const patch: Partial<JobRow> = {};
     if (opt.date) patch.applied_at = localIso(opt.date);
     if (opt.cv) {
-      patch.cv_doc_url = cvUrl(opt.cv);
+      patch.cv_doc_url = cvUrl(opt.cv, await cvDocBase());
       patch.cv_doc_label = opt["cv-label"] ?? before.cv_doc_label ?? "CV";
     }
     if (opt.contact) {
@@ -210,7 +215,7 @@ async function set({ pos }: Ctx) {
     if (value === "") patch[key] = null;
     else if (DATE_FIELDS.has(key)) patch[key] = localIso(value);
     else if (key === "starred") patch[key] = /^(1|true|yes|on)$/i.test(value) ? 1 : 0;
-    else if (key === "cv_doc_url") patch[key] = cvUrl(value);
+    else if (key === "cv_doc_url") patch[key] = cvUrl(value, await cvDocBase());
     else patch[key] = value;
   }
   if (!(await repo.getJob(id))) throw new Error(`No job #${id}`);

@@ -308,6 +308,8 @@ export const tailoringConfigSchema = z.object({
   maxRevisions: z.number().int().min(0).max(5).default(3),
   /** Where the CV you send lives: a tab in your CV Google Doc (made by the assistant), or a PDF TrackJob makes. */
   cvHome: z.enum(["docs", "pdf"]).default("pdf"),
+  /** Link to that Google Doc, copied with the tab of the full CV open (?tab=…). Empty: CV_DOC_URL in .env.local. */
+  cvDocUrl: z.string().max(500).default(""),
 });
 
 /** What the assistant last saw in the CV Google Doc. TrackJob itself cannot open it. */

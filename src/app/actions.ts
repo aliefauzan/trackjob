@@ -1,5 +1,6 @@
 "use server";
 
+import { docHome, docLink, parseDocHome } from "@/lib/cv/doc-home";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -172,7 +173,7 @@ export async function markApplied(jobId: number, formData: FormData) {
   }
   const cv = text("cv_doc_url");
   if (cv) {
-    const url = normalizeCvDocUrl(cv) ?? (/^https?:\/\//i.test(cv) ? cv : null);
+    const url = normalizeCvDocUrl(cv, docHome((await getConfig("tailoring")).cvDocUrl)) ?? (/^https?:\/\//i.test(cv) ? cv : null);
     if (!url) return { ok: false as const, error: "CV: tempel link (Google Docs, Drive) atau id tab kayak t.abc123." };
     patch.cv_doc_url = url;
     patch.cv_doc_label = text("cv_doc_label").slice(0, 120) || before.cv_doc_label || "CV";
@@ -213,7 +214,7 @@ export async function setCvDoc(jobId: number, formData: FormData) {
     refresh();
     return { ok: true as const };
   }
-  const url = normalizeCvDocUrl(raw);
+  const url = normalizeCvDocUrl(raw, docHome((await getConfig("tailoring")).cvDocUrl));
   if (!url) return { ok: false as const, error: "Tempel link Google Docs atau id tab, contohnya t.abc123." };
   const before = await repo.getJob(jobId);
   await repo.updateJob(jobId, { cv_doc_url: url, cv_doc_label: label });
@@ -315,6 +316,9 @@ export async function uploadCv(formData: FormData) {
     } else if (link) {
       // Only docs.google.com is fetched: fetchGoogleDocText rejects every other address.
       await repo.enqueueTask("parse_cv", { rawText: await fetchGoogleDocText(link) });
+      // The same Doc is where new CVs go when the user keeps CVs in Google Docs.
+      const tailoring = await getConfig("tailoring");
+      if (!docHome(tailoring.cvDocUrl) && parseDocHome(link)) await setConfig("tailoring", { ...tailoring, cvDocUrl: docLink(parseDocHome(link)) });
     } else if (text) {
       await repo.enqueueTask("parse_cv", { rawText: text });
     } else {
@@ -323,6 +327,15 @@ export async function uploadCv(formData: FormData) {
   } catch (e) {
     return { ok: false as const, error: (e as Error).message.slice(0, 400) };
   }
+  refresh();
+  return { ok: true as const };
+}
+
+/** Remember which Google Doc holds the CVs. TrackJob only links to it; the assistant opens it. */
+export async function saveCvDocHome(link: string) {
+  const home = parseDocHome(link);
+  if (!home) return { ok: false as const, error: "Itu bukan link Google Docs. Buka dokumennya, lalu salin alamatnya dari browser." };
+  await setConfig("tailoring", { ...(await getConfig("tailoring")), cvHome: "docs", cvDocUrl: docLink(home) });
   refresh();
   return { ok: true as const };
 }

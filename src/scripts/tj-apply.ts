@@ -3,7 +3,7 @@ import { applyRefusal, isApplyLost, isOpen, latestApplyRuns, listMail, reportApp
 import { readReport } from "../lib/apply-report";
 import { webUrl } from "../lib/chrome-tab";
 import { cvDocsConfigSchema, DOCS_TAB_LIMIT } from "../lib/config";
-import { cvDocLink } from "../lib/cv/master-docs";
+import { docHome, docLink, parseDocHome } from "../lib/cv/doc-home";
 import * as repo from "../lib/repo";
 import { getConfig, getProfile, setConfig } from "../lib/settings";
 import { changeStage } from "../lib/stage-hooks";
@@ -113,13 +113,20 @@ export async function docs({ pos, json }: Ctx) {
     await setConfig("cv_docs", { ...parsed.data, reportedAt: new Date().toISOString() });
     return console.log(`Saved: ${parsed.data.tabs} of ${DOCS_TAB_LIMIT} tabs, ${parsed.data.groups.length} parent tabs, ${parsed.data.waiting.length} CVs waiting for space.`);
   }
-  if (pos[0]) throw new Error("Usage: tj docs | tj docs set <file.json>");
-  const [cfg, { cvHome }] = await Promise.all([getConfig("cv_docs"), getConfig("tailoring")]);
-  const doc = cvDocLink("") || null;
-  const master = process.env.CV_DOC_MASTER_TAB || null;
+  if (pos[0] === "link") {
+    const home = parseDocHome(pos[1] ?? "");
+    if (!home) throw new Error("Usage: tj docs link <Google Docs link, copied with the tab of the full CV open>");
+    await setConfig("tailoring", { ...(await getConfig("tailoring")), cvHome: "docs", cvDocUrl: docLink(home) });
+    return console.log(`CVs go to ${home.url}${home.tab ? `, full CV in tab ${home.tab}` : ". The link names no tab: the first tab is the full CV"}.`);
+  }
+  if (pos[0]) throw new Error("Usage: tj docs | tj docs link <link> | tj docs set <file.json>");
+  const [cfg, { cvHome, cvDocUrl }] = await Promise.all([getConfig("cv_docs"), getConfig("tailoring")]);
+  const home = docHome(cvDocUrl);
+  const doc = home?.url ?? null;
+  const master = home?.tab || null;
   if (json) return console.log(JSON.stringify({ cvHome, doc, master, ...cfg }));
   console.log(`CVs are kept in  ${cvHome === "docs" ? "Google Docs" : "PDF made by TrackJob"}`);
-  console.log(`CV Google Doc    ${doc ?? "not set (CV_DOC_URL in .env.local)"}`);
+  console.log(`CV Google Doc    ${doc ?? "not set. Ask the user for the link, then: pnpm tj docs link <link>"}`);
   if (master) console.log(`Master tab       ${master}`);
   console.log(`Tabs             ${cfg.reportedAt ? `${cfg.tabs} of ${DOCS_TAB_LIMIT}, reported ${new Date(cfg.reportedAt).toLocaleDateString("sv-SE")}` : "not reported yet"}`);
   for (const g of cfg.groups) console.log(`  ${g.name} (${g.cvs.length})${g.cvs.length ? `: ${g.cvs.join(", ")}` : ""}`);

@@ -2,7 +2,7 @@
 
 import { Loader2, RefreshCw, Upload } from "lucide-react";
 import { useState, useTransition } from "react";
-import { syncCvFromDocs, uploadCv } from "@/app/actions";
+import { saveCvDocHome, syncCvFromDocs, uploadCv } from "@/app/actions";
 
 const OFFLINE = { ok: false as const, error: "TrackJob nggak bisa dihubungi" };
 
@@ -93,6 +93,32 @@ export function CvUpload({ parsing }: { parsing: boolean }) {
         </button>
         <Status msg={msg} />
       </div>
+    </form>
+  );
+}
+
+/** Tell TrackJob which Google Doc holds the CVs. The assistant adds one tab per application there. */
+export function CvDocLinkForm() {
+  const [msg, setMsg] = useState<Msg>(null);
+  const [pending, start] = useTransition();
+  return (
+    <form
+      className="mt-4 flex flex-wrap items-end gap-3"
+      action={(fd) =>
+        start(async () => {
+          const res = await saveCvDocHome(String(fd.get("doc") ?? "")).catch(() => OFFLINE);
+          setMsg(res.ok ? { ok: true, text: "Tersimpan" } : { ok: false, text: res.error });
+        })
+      }
+    >
+      <div className="min-w-[min(100%,18rem)] flex-1">
+        <label className="label" htmlFor="cv-doc-home">Link Google Docs</label>
+        <input id="cv-doc-home" name="doc" type="text" inputMode="url" required className="input" placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
+      </div>
+      <button className="btn btn-primary" disabled={pending}>
+        {pending && <Loader2 aria-hidden className="size-3.5 animate-spin" />} Simpan
+      </button>
+      <span className="basis-full empty:hidden"><Status msg={msg} /></span>
     </form>
   );
 }
