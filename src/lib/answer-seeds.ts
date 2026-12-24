@@ -15,11 +15,13 @@ export async function answerSeeds(): Promise<{ question: string; answer: string 
     .map(([question, answer]) => ({ question, answer: answer.trim() }));
 }
 
-/** "Years of work experience" also fits a question about one skill, so only the exact question follows. */
 const YEARS = "How many years of work experience do you have?";
+const RELOCATE = "Are you willing to relocate?";
+/** Only the exact question follows: "2" can also be the years with one skill, and "No" the answer about moving abroad. */
+const EXACT = new Set([YEARS, RELOCATE]);
 
 const proposals = (a: ApplicantConfig): [string, string][] => [
-  ["Are you willing to relocate?", a.city || a.preferredLocations.length ? (a.willingToRelocate ? "Yes" : "No") : ""],
+  [RELOCATE, a.city || a.preferredLocations.length ? (a.willingToRelocate ? "Yes" : "No") : ""],
   ["Where are you currently based?", a.city],
   ["What is your expected salary?", a.expectedSalary],
   ["What is your notice period?", a.noticePeriod],
@@ -37,7 +39,7 @@ export async function followApplicant(before: ApplicantConfig, after: ApplicantC
   const changed = proposals(before).filter(([q, ans]) => ans.trim() && now.get(q)!.trim() && now.get(q)!.trim() !== ans.trim());
   if (!changed.length) return;
   for (const row of await repo.listAnswers()) {
-    const hit = changed.find(([q, ans]) => (row.question === q || (q !== YEARS && covers(row.question, q))) && row.answer.trim() === ans.trim());
+    const hit = changed.find(([q, ans]) => (row.question === q || (!EXACT.has(q) && covers(row.question, q))) && row.answer.trim() === ans.trim());
     if (hit) await repo.upsertAnswer({ id: row.id, question: row.question, answer: now.get(hit[0])!.trim(), tags: row.tags ?? undefined });
   }
 }

@@ -27,8 +27,9 @@ it("changes a copied answer together with Data diri, and leaves the user's own w
     { id: 4, question: "What is your expected monthly salary (IDR)?", answer: "12000000", tags: "salary" },
     { id: 5, question: "What is your expected monthly salary (USD)?", answer: "900", tags: "salary" },
     { id: 6, question: "How many years of work experience with Go do you have?", answer: "2", tags: "skills" },
+    { id: 7, question: "Are you willing to relocate outside Indonesia?", answer: "No", tags: "location" },
   );
-  const before = applicantConfigSchema.parse({ city: "Denpasar", expectedSalary: "12000000", noticePeriod: "1 month", yearsOfExperience: "2" });
-  await followApplicant(before, { ...before, expectedSalary: "15000000", noticePeriod: "None", city: "", yearsOfExperience: "3" });
+  const before = applicantConfigSchema.parse({ city: "Denpasar", expectedSalary: "12000000", noticePeriod: "1 month", yearsOfExperience: "2", willingToRelocate: false });
+  await followApplicant(before, { ...before, expectedSalary: "15000000", noticePeriod: "None", city: "", yearsOfExperience: "3", willingToRelocate: true, preferredLocations: ["Bandung"] });
   expect(m.upsertAnswer.mock.calls.map(([a]) => [a.id, a.answer])).toEqual([[1, "15000000"], [4, "15000000"]]);
 });
