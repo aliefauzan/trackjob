@@ -23,7 +23,12 @@ it("changes a copied answer together with Data diri, and leaves the user's own w
     { id: 2, question: "What is your notice period?", answer: "One month, but we can talk", tags: "profile" },
     { id: 3, question: "Where are you currently based?", answer: "Denpasar", tags: "profile" },
   ];
-  const before = applicantConfigSchema.parse({ city: "Denpasar", expectedSalary: "12000000", noticePeriod: "1 month" });
-  await followApplicant(before, { ...before, expectedSalary: "15000000", noticePeriod: "None", city: "" });
-  expect(m.upsertAnswer.mock.calls).toEqual([[{ id: 1, question: "What is your expected salary?", answer: "15000000", tags: "profile" }]]);
+  m.answers.push(
+    { id: 4, question: "What is your expected monthly salary (IDR)?", answer: "12000000", tags: "salary" },
+    { id: 5, question: "What is your expected monthly salary (USD)?", answer: "900", tags: "salary" },
+    { id: 6, question: "How many years of work experience with Go do you have?", answer: "2", tags: "skills" },
+  );
+  const before = applicantConfigSchema.parse({ city: "Denpasar", expectedSalary: "12000000", noticePeriod: "1 month", yearsOfExperience: "2" });
+  await followApplicant(before, { ...before, expectedSalary: "15000000", noticePeriod: "None", city: "", yearsOfExperience: "3" });
+  expect(m.upsertAnswer.mock.calls.map(([a]) => [a.id, a.answer])).toEqual([[1, "15000000"], [4, "15000000"]]);
 });
