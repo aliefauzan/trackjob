@@ -99,6 +99,13 @@ describe("runSteps", () => {
     expect(dead.some((s) => s.state === "active" || s.state === "waiting")).toBe(false);
   });
 
+  it("a run cut short while searching gets no check mark for it", () => {
+    const events = [state("linkedin_guest", "done"), state("kalibrr", "stopped"), state("refilter", "skipped", "hunt stopped")];
+    expect(runSteps(view(events, { run: run({ status: "stopped" }) }))[0].state).toBe("skipped");
+    expect(runSteps(view(events, { run: run({ status: "failed" }) }))[0].state).toBe("lost");
+    expect(runSteps(view(events, { run: run({ status: "done" }) }))[0].state).toBe("done");
+  });
+
   it("no steps for a run that does one thing", () => {
     expect(runSteps(view([], { run: run({ kind: "refilter" }) }))).toEqual([]);
   });

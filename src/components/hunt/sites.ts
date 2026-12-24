@@ -187,10 +187,12 @@ export function runSteps(v: RunView): StepView[] {
   const dropped = droppedCount(graph);
 
   const searching = live && !later;
+  // Ended before every site had its turn: no check mark. (A finished run can miss a site that was switched on later.)
+  const cut = !live && run.status !== "done" && rows.some((r) => r.state === "missed" || r.state === "lost");
   const search: StepView = {
     key: "search",
     label: "Cari loker",
-    state: searching ? "active" : dead && !later ? "lost" : "done",
+    state: searching ? "active" : !cut ? "done" : run.status === "stopped" ? "skipped" : "lost",
     text: searching ? `${checked} dari ${rows.length} situs` : `${num(found)} loker baru`,
   };
 
