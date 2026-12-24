@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { eventLine, fitTag, jobLevel, jobType, messageTitle, noteText, pay, place, skipReason } from "./job-text";
+
+describe("skipReason", () => {
+  it.each([
+    ['title contains "Senior"', "Judul ada kata Senior"],
+    ['asks for 5+ years ("…5+ years of experience…")', "Minta 5 tahun pengalaman"],
+    ["posted more than 30 days ago", "Udah lebih dari 30 hari"],
+    ["posted over 30 days ago", "Udah lebih dari 30 hari"],
+    ['remote region "USA" excludes you', "Remote khusus USA"],
+    ["LinkedIn: no longer accepting applications", "Lokernya udah tutup"],
+    ["Threads: not a hiring post", "Bukan iklan loker"],
+    ["skor rating Claude < 60 (hunt 19 Des)", "Nilai AI di bawah 60%"],
+    ['Re-filter: seniority "Director"', "Levelnya Director"],
+    [null, "Lo lewati sendiri"],
+  ])("%s", (raw, out) => expect(skipReason(raw)).toBe(out));
+
+  it("shows a reason typed by hand as it is", () => {
+    expect(skipReason("Khusus warga AS")).toBe("Khusus warga AS");
+  });
+});
+
+describe("eventLine", () => {
+  it("says stage moves, ratings and sources in plain words", () => {
+    expect(eventLine({ type: "stage", to_stage: "shortlisted", message: "Match score 85" })).toEqual({ text: "Dinilai AI, 85% cocok" });
+    expect(eventLine({ type: "stage", to_stage: "interview_hr", message: null })).toEqual({ text: "Pindah ke Interview HR" });
+    expect(eventLine({ type: "stage", to_stage: "rejected", message: "Gmail 18 Des" })).toEqual({ text: "Pindah ke Ditolak. Gmail 18 Des" });
+    expect(eventLine({ type: "stage", to_stage: null, message: "Rejected (email)" })).toEqual({ text: "Rejected (email)" });
+    expect(eventLine({ type: "system", to_stage: null, message: "Found via jobstreet" })).toEqual({ text: "Ketemu di JobStreet" });
+    expect(eventLine({ type: "system", to_stage: null, message: 'Auto-skipped: title contains "Lead"' })).toEqual({ text: "Dilewati: Judul ada kata Lead" });
+  });
+
+  it("keeps the machine's own words for a failure apart", () => {
+    expect(eventLine({ type: "system", to_stage: null, message: "Scoring failed: timeout" })).toEqual({ text: "Gagal dinilai AI", error: "timeout" });
+  });
+
+  it("never touches a note", () => {
+    expect(eventLine({ type: "note", to_stage: null, message: "Found via manual" }).text).toBe("Found via manual");
+  });
+});
+
+describe("place", () => {
+  it.each([
+    ["Jakarta, Jakarta, Indonesia", "Jakarta"],
+    ["Jakarta, Jakarta, Indonesia (Remote)", "Jakarta (remote)"],
+    ["Denpasar, Bali", "Denpasar, Bali"],
+    ["Indonesia", "Indonesia"],
+    ["See posting", null],
+    ["", null],
+  ])("%s", (raw, out) => expect(place(raw)).toBe(out));
+
+  it("keeps only the first part when short", () => {
+    expect(place("Jakarta Utara, Jakarta Raya", true)).toBe("Jakarta Utara");
+    expect(place("Jakarta Barat, DKI Jakarta (hybrid)", true)).toBe("Jakarta Barat (hybrid)");
+  });
+});
+
+describe("pay", () => {
+  it.each([
+    ["Rp 5.000.000 – Rp 6.500.000 per month", "Rp 5–6,5 juta per bulan"],
+    ["Rp 3.4–3.6 jt /month", "Rp 3,4–3,6 juta per bulan"],
+    ["Rp 7–15 jt /month", "Rp 7–15 juta per bulan"],
+    ["Gaji: Rp 10 jt-Rp 15 jt", "Rp 10–15 juta"],
+    ["IDR 6,000,000.00/mo - IDR 7,000,000.00/mo", "Rp 6–7 juta per bulan"],
+    ["USD 20–100/hr", "USD 20–100 per jam"],
+    ["Compensation: $50 - $100/hour", "$50 - $100 per jam"],
+    ["Compensation Range: $140K - $160K", "$140K - $160K"],
+    ["Rp 8.000.000 - 12,000,000 per month", "Rp 8–12 juta per bulan"],
+    ["Salary IDR 8,000,000 to 11,000,000 per month", "Rp 8–11 juta per bulan"],
+    ["€3,000.00/month - €5,000.00/month", "€3,000.00 - €5,000.00 per bulan"],
+    ["Asked: USD 1000/month", "Diminta USD 1000 per bulan"],
+    ["Rp 12.750.000 per month", "Rp 12,75 juta per bulan"],
+    [null, null],
+  ])("%s", (raw, out) => expect(pay(raw)).toBe(out));
+});
+
+it("names job types and levels", () => {
+  expect([jobType("Full time"), jobType("Contract/Temp"), jobType("Internship"), jobType("Freelance / contract"), jobType(null)]).toEqual(["Full-time", "Kontrak", "Magang", "Freelance, kontrak", null]);
+  expect([jobLevel("Entry level"), jobLevel("Not Applicable"), jobLevel(null)]).toEqual(["Pemula", null, null]);
+});
+
+it("translates estimate tags but not skills", () => {
+  expect([fitTag("asks 3+ yrs"), fitTag("role: backend"), fitTag("PostgreSQL")]).toEqual(["Minta 3 tahun pengalaman", "Posisi backend", "PostgreSQL"]);
+});
+
+it("splits a stored message title into its kind and subject", () => {
+  expect(messageTitle("follow up: Backend Engineer application")).toEqual({ title: "Tanya hasil", subject: "Backend Engineer application" });
+  expect(messageTitle("Application email: Hello")).toEqual({ title: "Email lamaran", subject: "Hello" });
+  expect(messageTitle("Catatan: bebas")).toEqual({ title: "Catatan: bebas", subject: null });
+});
+
+it("translates only its own default note", () => {
+  expect(noteText("Follow up if there is no reply")).toBe("Follow-up kalau belum ada balasan");
+  expect(noteText("Follow up Sarah")).toBe("Follow up Sarah");
+});

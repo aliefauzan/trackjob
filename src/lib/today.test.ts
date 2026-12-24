@@ -26,6 +26,10 @@ describe("todayTasks", () => {
     ], now);
     expect(t.map((x) => x.title)).toEqual(["Cek kabar dari D", "Siapin interview C", "Kirim 2 lamaran yang siap"]);
   });
+  it("asks for the result once the interview is over", () => {
+    const [t] = todayTasks([job({ id: 7, stage: "interview_hr", interview_at: "2026-12-18T06:45:00Z", next_action_at: "2026-12-18T06:45:00Z" })], now);
+    expect(t).toMatchObject({ title: "Tanya hasil interview ke Acme", action: { label: "Tulis pesan", href: "/jobs/7?tab=messages" } });
+  });
   it("a single ready application opens its own form", () => {
     expect(todayTasks([job({ stage: "ready" })], now)[0].action).toEqual({ label: "Buka form", href: "https://a.co/1", external: true });
   });
