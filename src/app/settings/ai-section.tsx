@@ -57,7 +57,8 @@ export function AiSection({ initialLlm, initialTailoring, keySaved, skills }: { 
     };
     const a = await saveAi(base.llm, sent.llm, apiKey, removeKey);
     if (!a.ok) return { ok: false as const, error: saveError("llm", a.error) };
-    setApiKey("");
+    // What was typed while the save ran stays, and is not saved yet.
+    setApiKey((now) => (now === apiKey ? "" : now));
     setHasKey(!!a.keySaved);
     setRemoveKey(false);
     const b = await saveSection("tailoring", base.tailoring, tailoring);
