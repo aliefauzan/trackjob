@@ -55,6 +55,7 @@ import { countStaleJobs, skipStaleJobs } from "../lib/stale-jobs";
 import { yourTurn } from "../lib/today";
 import { interviewAhead, waitingOn } from "../lib/turn";
 import { ACTIVE_STAGES, STAGES, STAGE_LABEL, type JobRow, type Stage } from "../lib/types";
+import { parseBoard } from "../app/settings/search-config";
 import { findByUrl, identify } from "./import-sheet-jobs";
 import { apply, docs, mail, tailor } from "./tj-apply";
 
@@ -533,14 +534,17 @@ async function sources({ pos }: Ctx) {
   console.log(`career boards       ${xs.ats.companies.length} companies (pnpm tj ats list)`);
 }
 
-async function ats({ pos }: Ctx) {
+export async function ats({ pos }: Ctx) {
   const cfg = await getConfig("search");
   const a = cfg.extraSources.ats;
   if (pos[0] === "add") {
-    const [, kind, slug, ...name] = pos;
-    if (!(ATS_KINDS as readonly string[]).includes(kind) || !slug) throw new Error(`Usage: tj ats add <${ATS_KINDS.join("|")}> <slug> [name]`);
+    const [, given, address, ...name] = pos;
+    if (!(ATS_KINDS as readonly string[]).includes(given) || !address) throw new Error(`Usage: tj ats add <${ATS_KINDS.join("|")}> <slug> [name]`);
+    const board = parseBoard(address, given as (typeof ATS_KINDS)[number]);
+    if (!board) throw new Error(`Not a career board: "${address}". Use the name in its address, like acme in jobs.lever.co/acme`);
+    const { ats: kind, slug } = board;
     if (a.companies.some((c) => c.ats === kind && c.slug === slug)) return console.log(`${kind}/${slug} is already listed.`);
-    a.companies.push({ ats: kind as (typeof ATS_KINDS)[number], slug, name: name.join(" ") });
+    a.companies.push({ ats: kind, slug, name: name.join(" ") });
     await setConfig("search", cfg);
     return console.log(`Added ${kind}/${slug}. ${a.companies.length} companies.${a.enabled ? "" : " Switch the source on: pnpm tj sources ats=on"}`);
   }
@@ -548,6 +552,7 @@ async function ats({ pos }: Ctx) {
     if (!pos[1]) throw new Error("Usage: tj ats remove <slug>");
     const before = a.companies.length;
     a.companies = a.companies.filter((c) => c.slug !== pos[1]);
+    if (a.companies.length === before) throw new Error(`No career board "${pos[1]}". See: pnpm tj ats list`);
     await setConfig("search", cfg);
     return console.log(`Removed ${before - a.companies.length}. ${a.companies.length} companies.`);
   }
