@@ -34,6 +34,8 @@ describe("taskResult", () => {
     ["score", { scored: 70, failed: 2, shortlisted: [4, 5] }, "70 loker dinilai, 2 cocok, 2 gagal"],
     ["score", { runId: 9, status: "done", result: { scored: 0, failed: 0 } }, "Nggak ada loker yang perlu dinilai"],
     ["pipeline", { expired: 0, scraped: { inserted: 4, errors: 0 }, scored: { scored: 4, failed: 0 }, tailored: 1 }, "4 loker baru, 4 loker dinilai, 1 CV jadi"],
+    ["pipeline", { scraped: { inserted: 9, errors: 0 }, scored: { scored: 4, failed: 1, untried: 4, error: "Claude error: Not logged in" }, tailored: 0 }, "9 loker baru, 4 loker dinilai, 1 gagal. 4 belum dicoba. Claude belum login. Jalanin `claude auth login` di terminal, lalu coba lagi."],
+    ["pipeline", { scraped: { inserted: 4, errors: 0 }, scored: { scored: 4, failed: 0 }, tailored: 1, tailorFailed: 1, tailorError: "Claude CLI timed out after 360s" }, "4 loker baru, 4 loker dinilai, 1 CV jadi, 1 CV gagal dibikin. Kelamaan nggak ada jawaban, jadi dihentikan."],
     ["refilter", { runId: 1, status: "done", result: { checked: 40, tally: { "too old": 3, closed: 1 }, unchanged: 36 } }, "40 loker dicek, 4 dilewati"],
     ["enrich", { runId: 1, status: "done" }, "Selesai"],
     ["tailor", { cvDocId: 1, clDocId: 2 }, "CV dan surat lamaran jadi"],
@@ -57,6 +59,7 @@ describe("taskState", () => {
     expect(taskState(task("score", { scored: 5, failed: 1 }))).toBe("partial");
     expect(taskState(task("hunt_source", { runId: 1, result: { inserted: 1, errors: 3 } }))).toBe("partial");
     expect(taskState(task("score", { scored: 5, failed: 0 }))).toBe("done");
+    expect(taskState(task("pipeline", { scraped: { errors: 0 }, scored: { scored: 4, failed: 3, untried: 5 }, tailored: 0 }))).toBe("partial");
     expect(taskState(task("prep", null, {}, "running"))).toBe("running");
   });
 });

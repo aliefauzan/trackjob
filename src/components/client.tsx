@@ -103,6 +103,8 @@ export function TaskWatcher() {
         const data = (await res.json()) as {
           active: TaskRow[];
           recent: { id: number; type: TaskType; status: string; error: string | null }[];
+          /** Failed tasks whose work was started again since. */
+          redone: number[];
         };
         if (stop) return false;
         // Back to a tab that was hidden: another tab, the terminal or the night changed what it shows.
@@ -122,6 +124,7 @@ export function TaskWatcher() {
           // Keep failures you have not dismissed yet; add the new ones.
           if (newFailures.length) setFailed((x) => [...x.filter((f) => !newFailures.some((n) => n.id === f.id)), ...newFailures]);
         }
+        setFailed((x) => (x.some((f) => data.redone.includes(f.id)) ? x.filter((f) => !data.redone.includes(f.id)) : x));
         seen.current = new Set([...(seen.current ?? []), ...data.recent.map((r) => r.id)]);
         return data.active.length > 0;
       } catch {

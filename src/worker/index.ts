@@ -43,7 +43,7 @@ async function execute(task: TaskRow) {
     case "scrape":
       return huntTasks.scrapeTask(task.id, progress);
     case "score":
-      return p.huntRun ? huntTasks.rateTask(task.id, p, progress) : pipeline.scoreJobs(progress, p.jobIds);
+      return p.huntRun ? huntTasks.rateTask(task.id, p, progress) : pipeline.wholeRating(await pipeline.scoreJobs(progress, p.jobIds));
     case "hunt":
       return huntTasks.huntTask(task.id, p, progress);
     case "hunt_source":

@@ -20,6 +20,7 @@ const KNOWN: [RegExp, string][] = [
   [/no master cv yet|add your (master )?cv/i, "CV utama lo belum ada. Tambahin dulu di Profil."],
   [/^job \d+ not found/i, "Lokernya sudah dihapus."],
   [/^CV text is empty|that (cv )?file has no text/i, "Nggak ada teks di file itu. Kalau CV lo hasil scan atau gambar, tempel isinya sebagai teks di Profil."],
+  [/found no CV in that text/i, "AI nggak nemu isi CV di situ, jadi CV lo yang sekarang nggak diubah. Cek file atau teksnya, lalu coba lagi."],
   [/no password given|PasswordException/i, "PDF-nya dikunci kata sandi. Simpan ulang tanpa kata sandi, lalu upload lagi."],
   [/invalid pdf/i, "File PDF-nya rusak atau bukan PDF. Simpan ulang sebagai PDF, lalu upload lagi."],
   [/still not signed in/i, "Login-nya belum selesai."],
@@ -33,13 +34,19 @@ const KNOWN: [RegExp, string][] = [
 export function failureReason(error: string | null | undefined): string {
   const e = (error ?? "").replace(/Claude error \(success\)/g, "Claude error");
   // Before the login check: these quote the answer, and an answer can hold any words.
-  if (/gave (unexpected output|an empty answer)|doesn't match the schema|invalid structured data|returned non-JSON/.test(e)) return "Jawaban asisten nggak kebaca. Coba lagi.";
+  if (/gave (unexpected output|an empty answer)|doesn't match the schema|invalid structured data|returned non-JSON|error_max_structured_output_retries/.test(e)) return "Jawaban asisten nggak kebaca. Coba lagi.";
   // Tasks keep only text, and assistant errors carry the name: "Codex error: …", "Codex CLI not found …".
   const named = Object.values(ASSISTANTS).find((a) => new RegExp(`\\b${a.short} (error|CLI)\\b`).test(e));
   if (!named && /\bAPI error 401\b/.test(e)) return "API key-nya ditolak. Cek di Pengaturan, Asisten AI.";
   if (!named && /\bAPI error 429\b/.test(e)) return "Batas API lo lagi kena, atau saldonya habis. Cek akun penyedia API lo.";
   const { short, loginCommand, installHint } = named ?? ASSISTANTS.claude;
   if (isLoginError(e) || /loggedIn/i.test(e)) return `${short} belum login. Jalanin \`${loginCommand}\` di terminal, lalu coba lagi.`;
+  if (named || /\bAPI error 40[04]\b/.test(e)) {
+    // Before "not found", which is about the program, and before "429", which is about the job sites.
+    if (/selected model|\bmodel\b[^.]*(not exist|not supported|not found)/i.test(e)) return "Nama modelnya nggak dikenal, atau nggak termasuk paket lo. Cek di Pengaturan, Asisten AI.";
+  }
+  if (named && /\b429\b|rate.?limit/i.test(e)) return `Jatah ${short} lo lagi kena batas. Coba lagi nanti.`;
+  if (/\bAPI error:? 5\d\d\b|overloaded/i.test(e)) return "Server AI-nya lagi penuh. Coba lagi beberapa menit lagi.";
   if (/ENOENT|not found/i.test(e) && (named || /claude/i.test(e))) return `Program ${short} nggak ketemu. Pasang dulu (${installHint}), atau isi alamatnya di Pengaturan, Asisten AI.`;
   const known = KNOWN.find(([re]) => re.test(e));
   if (known) return known[1];

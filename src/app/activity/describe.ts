@@ -1,5 +1,5 @@
 import { sourceLabel } from "@/lib/config";
-import { taskFailed } from "@/lib/task-failure";
+import { failureReason, taskFailed } from "@/lib/task-failure";
 import type { TaskRow, TaskType } from "@/lib/types";
 
 /** Turns a background task's raw payload and result into the short lines Aktivitas shows. */
@@ -61,7 +61,9 @@ export function taskState(t: Pick<TaskRow, "status" | "result">): TaskState {
   if (taskFailed(t)) return "failed";
   const r = parse(t.result);
   const inner = obj(r?.result) ?? r;
-  return (count(inner?.failed) ?? 0) > 0 || (count(inner?.errors) ?? 0) > 0 ? "partial" : "done";
+  // The scheduled search keeps the numbers of each step apart.
+  const failed = [inner?.failed, inner?.errors, inner?.tailorFailed, obj(inner?.scored)?.failed, obj(inner?.scraped)?.errors];
+  return failed.some((n) => (count(n) ?? 0) > 0) ? "partial" : "done";
 }
 
 const newJobs = (n: number) => (n ? `${num(n)} loker baru` : "Nggak ada yang baru");
@@ -84,6 +86,12 @@ function scoreLine(r: Obj): string {
   return `${scored ? `${num(scored)} loker dinilai` : failed ? "" : "Nggak ada loker yang perlu dinilai"}${good ? `, ${num(good)} cocok` : ""}${failed ? `${scored ? ", " : ""}${num(failed)} gagal` : ""}`;
 }
 
+/** Why a search rated only a part of what it found: the assistant was logged out, or its limit was reached. */
+function leftLine(r: Obj): string {
+  const left = count(r.untried) ?? 0;
+  return left ? `${num(left)} belum dicoba. ${failureReason(text(r.error))}` : "";
+}
+
 function resultLine(type: TaskType, r: Obj): string {
   switch (type) {
     case "hunt": {
@@ -99,7 +107,11 @@ function resultLine(type: TaskType, r: Obj): string {
       return scoreLine(r);
     case "pipeline": {
       const cvs = count(r.tailored) ?? 0;
-      return [scrapeLine(obj(r.scraped) ?? {}), scoreLine(obj(r.scored) ?? {}), cvs ? `${num(cvs)} CV jadi` : ""].filter(Boolean).join(", ");
+      const scored = obj(r.scored) ?? {};
+      const cvFailed = count(r.tailorFailed) ?? 0;
+      const why = leftLine(scored) || (cvFailed ? failureReason(text(r.tailorError)) : "");
+      const line = [scrapeLine(obj(r.scraped) ?? {}), scoreLine(scored), cvs ? `${num(cvs)} CV jadi` : "", cvFailed ? `${num(cvFailed)} CV gagal dibikin` : ""].filter(Boolean).join(", ");
+      return why ? `${line}. ${why}` : line;
     }
     case "refilter": {
       const checked = count(r.checked);

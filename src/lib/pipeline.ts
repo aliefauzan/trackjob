@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { extractText, getDocumentProxy } from "unpdf";
+import { extractLinks, extractText, getDocumentProxy } from "unpdf";
 import { BOARD_LABEL, EXTRA_SOURCE_LABEL, type SearchConfig } from "./config";
 import { ageDays, expireStaleJobs, filterReason, looksRemote, onsiteIsFine } from "./filters";
 import { checkCv2, cv2Schema, isCv2, readCv2Report, renderCv2Html, type CheckResult, type Cv2Report } from "./cv/cv2";
@@ -468,6 +468,7 @@ const cvEvidence = async (cv: Cv) => [cvToText(cv), await declaredSkills()].filt
  * next call would hit too (the assistant is logged out or not installed) empties the queue, and so do
  * five calls in a row without any usable result (the quota is used up, the AI hangs, the database is down). A
  * `StopRequested` from the reporter stops all three workers and propagates.
+ * `untried` and `error`: how many jobs an emptied queue left, and why it was emptied.
  */
 export async function scoreJobs(progress: Progress, jobIds?: number[], reporter: Reporter = noopReporter) {
   const node = reporter.node("rate");
@@ -548,7 +549,13 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
   const result = { scored: done - failed, failed };
   node.state(failed ? "warn" : "done", failed ? `${failed} scoring calls failed${untried && `${untried}: ${lastError.slice(0, 200)}`}` : undefined, result);
   /** `shortlisted`: ids this call moved to Best matches. */
-  return { ...result, shortlisted };
+  return { ...result, shortlisted, ...(done < jobs.length ? { untried: jobs.length - done, error: lastError.slice(0, 300) } : {}) };
+}
+
+/** A `score` task whose queue was emptied half way: "done" would hide why the rest has no rating, and offer no "Coba lagi". */
+export function wholeRating<T extends { scored: number; failed: number; untried?: number; error?: string }>(r: T): T {
+  if (r.untried) throw new Error(`Scoring stopped after ${r.scored} rated, ${r.failed} failed, ${r.untried} not tried: ${r.error}`);
+  return r;
 }
 
 // ---------------------------------------------------------------------------
@@ -729,9 +736,10 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
   const scraped = await scrapeAll(progress, reporter);
   reporter.node("refilter").state("skipped", "not part of the scheduled pipeline");
   reporter.node("enrich").state("skipped", "not part of the scheduled pipeline");
-  let scored: { scored: number; failed: number; shortlisted?: number[] } = { scored: 0, failed: 0 };
+  let scored: { scored: number; failed: number; shortlisted?: number[]; untried?: number; error?: string } = { scored: 0, failed: 0 };
   const tailored: number[] = [];
   let tailorFailed = 0;
+  let tailorError = "";
   const tn = reporter.node("tailor_notify");
   const sl = reporter.node("shortlist");
   if (auto.autoScore && (profile.cv || tailoring.portfolioDir.trim())) {
@@ -759,6 +767,7 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
         tn.job(j.id);
       } catch (e) {
         tailorFailed++;
+        tailorError = (e as Error).message.slice(0, 300);
         tn.error(`${j.company}: ${(e as Error).message.slice(0, 200)}`);
         await repo.addEvent(j.id, "system", `Tailoring failed: ${(e as Error).message.slice(0, 300)}`).catch(() => {});
         if (blocksEveryCall(e)) break;
@@ -770,7 +779,7 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
     tn.state("running");
   }
   tn.state(tailorFailed ? "warn" : "done", tailorFailed ? `${tailorFailed} tailoring runs failed` : undefined, { tailored: tailored.length });
-  return { expired, scraped, scored, tailored: tailored.length };
+  return { expired, scraped, scored, tailored: tailored.length, ...(tailorFailed ? { tailorFailed, tailorError } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -800,10 +809,15 @@ export async function importCv(payload: { rawText?: string; pdfPath?: string }, 
     const pdf = await getDocumentProxy(buf);
     const { text: pages } = await extractText(pdf, { mergePages: true });
     text = String(pages);
+    // A CV says "LinkedIn | GitHub": the addresses behind the words are not in its text.
+    const { links } = await extractLinks(pdf);
+    if (text.trim() && links.length) text += `\n\nLinks in the file:\n${[...new Set(links)].join("\n")}`;
   }
   if (!text.trim()) throw new Error("CV text is empty.");
   progress("Structuring your CV with AI…");
   const cv = await parseCv(text);
+  // An empty answer has the right form. Storing it would wipe the CV you have now.
+  if (!cv.experience.length && !cv.projects.length && !cv.education.length && !cv.skills.length) throw new Error("The AI found no CV in that text.");
   await setProfile({ cv, rawText: text });
   return { name: cv.name, experience: cv.experience.length };
 }
