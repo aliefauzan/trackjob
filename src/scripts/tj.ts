@@ -141,9 +141,9 @@ export function cvUrl(value: string, docBase: string): string {
 }
 
 export function parseContact(value: string): { name: string; email: string | null } {
-  const m = /^(.*?)\s*<([^>]+)>\s*$/.exec(value);
-  if (m) return { name: m[1].trim(), email: m[2].trim() };
-  return /@/.test(value) && !/\s/.test(value.trim()) ? { name: "", email: value.trim() } : { name: value.trim(), email: null };
+  // "Rina <rina@acme.co>", and also without the brackets: the address must not end up in the name.
+  const m = /^(.*?)[\s<(,]*([^\s<>(),]+@[^\s<>(),]+)[>)]?$/.exec(value.trim());
+  return m ? { name: m[1].trim(), email: m[2] } : { name: value.trim(), email: null };
 }
 
 // --- Output ------------------------------------------------------------------
@@ -246,7 +246,7 @@ export async function stage({ pos, opt }: Ctx) {
     if (cv) {
       patch.cv_doc_url = cv;
       patch.cv_doc_label = opt["cv-label"] ?? before.cv_doc_label ?? "CV";
-    }
+    } else if (opt["cv-label"]?.trim()) patch.cv_doc_label = opt["cv-label"].trim();
     if (opt.contact) {
       const c = parseContact(opt.contact);
       if (c.name) patch.contact_name = c.name;
@@ -261,7 +261,7 @@ export async function stage({ pos, opt }: Ctx) {
       if (!moved.next_action_note) patch.next_action_note = FOLLOW_UP_NOTE;
     } else if (opt.next !== undefined) patch.next_action_at = null;
     // Closed applications need no follow-up.
-    if (["rejected", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
+    if (["rejected", "withdrawn", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
     if (Object.keys(patch).length) await repo.updateJob(id, patch);
     const after = (await repo.getJob(id))!;
     console.log(`#${id} ${before.stage} → ${after.stage}  ${cut(after.title, 50)} — ${cut(after.company, 30)}${after.applied_at ? ` · applied ${day(after.applied_at)}` : ""}${after.next_action_at ? ` · follow up ${day(after.next_action_at)}` : ""}${opt.interview && interviewAt ? ` · ${interviewNote(opt.interview, interviewAt)}` : ""}`);
