@@ -42,13 +42,13 @@ import { runAsOwner } from "../lib/auth";
 import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } from "../lib/config";
 import { closeDb, getDb } from "../lib/db";
 import { docHome } from "../lib/cv/doc-home";
-import { filterReason } from "../lib/filters";
+import { ADDED_BY_HAND, filterReason } from "../lib/filters";
 import { TODO_MAX } from "../lib/job-fields";
 import { fillLogos } from "../lib/logo-finder";
 import { localAppUrl } from "../lib/local-stack";
 import * as repo from "../lib/repo";
 import { getConfig, setConfig } from "../lib/settings";
-import { changeStage } from "../lib/stage-hooks";
+import { changeStage, markSent } from "../lib/stage-hooks";
 import { yourTurn } from "../lib/today";
 import { waitingOn } from "../lib/turn";
 import { ACTIVE_STAGES, STAGES, STAGE_LABEL, type JobRow, type Stage } from "../lib/types";
@@ -61,18 +61,19 @@ const APP = localAppUrl();
 
 // --- Arguments ---------------------------------------------------------------
 
-const BOOLEAN_FLAGS = new Set(["--json", "--apply", "--all", "--needs-reply"]);
+const BOOLEAN_FLAGS = new Set(["--json", "--apply", "--needs-reply"]);
 
 export function parseArgs(argv: string[]) {
   const pos: string[] = [];
   const opt: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
+    if (a === "--") continue;
     if (!a.startsWith("--")) pos.push(a);
     else if (BOOLEAN_FLAGS.has(a)) opt[a.slice(2)] = "true";
     else {
       const v = argv[++i];
-      if (v === undefined) throw new Error(`${a} needs a value`);
+      if (v === undefined || v.startsWith("--")) throw new Error(`${a} needs a value`);
       opt[a.slice(2)] = v;
     }
   }
@@ -81,6 +82,20 @@ export function parseArgs(argv: string[]) {
 
 /** N working days (Mon–Fri) after `from`, at 09:00 local time. */
 export { addWorkingDays };
+
+/** "field=value". Without "=" there is nothing to save. */
+function pair(p: string): [string, string] {
+  const eq = p.indexOf("=");
+  if (eq < 1) throw new Error(`Write field=value, not "${p}"`);
+  return [p.slice(0, eq), p.slice(eq + 1)];
+}
+
+/** Anything else is an error: "ya" was once saved as no. */
+export function yesNo(value: string): boolean {
+  if (/^(1|true|yes|on|ya|iya)$/i.test(value)) return true;
+  if (/^(0|false|no|off|tidak|nggak)$/i.test(value)) return false;
+  throw new Error(`Use yes or no, not "${value}"`);
+}
 
 /** "2026-12-14" or "2026-12-18 14:45" in local time → ISO. */
 export function localIso(value: string): string {
@@ -182,15 +197,20 @@ async function show({ pos, json }: Ctx) {
   for (const e of events.slice(0, 8)) console.log(`  ${day(e.at)} ${e.type}${e.to_stage ? ` → ${e.to_stage}` : ""}${e.message ? `: ${cut(e.message, 120)}` : ""}`);
 }
 
-const STAGE_OPTIONS = ["note", "date", "cv", "cv-label", "salary", "contact", "next", "interview", "json"];
+const STAGE_OPTIONS = ["note", "date", "cv", "cv-label", "salary", "contact", "next", "interview"];
+
+/** A misspelled option must not look like one that worked. */
+function checkOptions(opt: Record<string, string>, known: string[]) {
+  const unknown = Object.keys(opt).find((o) => o !== "json" && !known.includes(o));
+  if (unknown) throw new Error(`Unknown option --${unknown}. ${known.length ? `Options: ${known.map((o) => `--${o}`).join(", ")}` : "This command has no options."}`);
+}
 
 export async function stage({ pos, opt }: Ctx) {
   const target = pos[pos.length - 1] as Stage;
   const ids = pos.slice(0, -1).map(jobNumber);
   if (!STAGES.includes(target) || !ids.length || !ids.every((n) => n !== null)) throw new Error(`Usage: tj stage <id…> <stage>. Stages: ${STAGES.join(", ")}`);
   // Read every option first: a bad date must not leave a job that is moved but not recorded.
-  const unknown = Object.keys(opt).find((o) => !STAGE_OPTIONS.includes(o));
-  if (unknown) throw new Error(`Unknown option --${unknown}. Options: ${STAGE_OPTIONS.map((o) => `--${o}`).join(", ")}`);
+  checkOptions(opt, STAGE_OPTIONS);
   const appliedAt = opt.date ? sentIso(opt.date) : undefined;
   const cv = opt.cv ? cvUrl(opt.cv, await cvDocBase()) : undefined;
   const interviewAt = opt.interview ? localIso(opt.interview) : undefined;
@@ -200,6 +220,7 @@ export async function stage({ pos, opt }: Ctx) {
     const before = await repo.getJob(id);
     if (!before) {
       console.log(`#${id}: not found`);
+      process.exitCode = 1;
       continue;
     }
     await changeStage(id, target, opt.note);
@@ -239,13 +260,11 @@ async function set({ pos }: Ctx) {
   if (!id || !pairs.length) throw new Error(`Usage: tj set <id> field=value…  Fields: ${SETTABLE.join(", ")}`);
   const patch: Record<string, string | number | null> = {};
   for (const p of pairs) {
-    const eq = p.indexOf("=");
-    const key = p.slice(0, eq);
-    const value = p.slice(eq + 1);
-    if (eq < 1 || !(SETTABLE as readonly string[]).includes(key)) throw new Error(`Cannot set "${key}". Fields: ${SETTABLE.join(", ")}`);
+    const [key, value] = pair(p);
+    if (!(SETTABLE as readonly string[]).includes(key)) throw new Error(`Cannot set "${key}". Fields: ${SETTABLE.join(", ")}`);
     if (value === "") patch[key] = null;
     else if (DATE_FIELDS.has(key)) patch[key] = localIso(value);
-    else if (key === "starred") patch[key] = /^(1|true|yes|on)$/i.test(value) ? 1 : 0;
+    else if (key === "starred") patch[key] = yesNo(value) ? 1 : 0;
     else if (key === "cv_doc_url") patch[key] = cvUrl(value, await cvDocBase());
     else if (key === "waiting_on" && value !== "me" && value !== "them") throw new Error("waiting_on is me, them, or empty (TrackJob decides)");
     else if (key === "todo" && [...value].length > TODO_MAX) throw new Error(`todo is at most ${TODO_MAX} characters, this is ${[...value].length}`);
@@ -257,9 +276,11 @@ async function set({ pos }: Ctx) {
 }
 
 async function add({ ownerId, opt, json }: Ctx) {
-  if (!opt.url || !opt.title || !opt.company) throw new Error("Usage: tj add --url <u> --title <t> --company <c> [--location l] [--salary s] [--stage s] [--note n] [--desc-file f]");
+  if (!opt.url || !opt.title?.trim() || !opt.company?.trim()) throw new Error("Usage: tj add --url <u> --title <t> --company <c> [--location l] [--salary s] [--stage s] [--note n] [--desc-file f]");
   const target = (opt.stage ?? "new") as Stage;
   if (!STAGES.includes(target)) throw new Error(`Unknown stage "${opt.stage}". Stages: ${STAGES.join(", ")}`);
+  if (!/^https?:\/\/[^/\s]+\.\S+$/i.test(opt.url.trim())) throw new Error(`--url must be a web address, like https://example.com/jobs/1. Not "${opt.url}"`);
+  const postedAt = opt.posted ? localIso(opt.posted) : null;
   const sql = getDb();
   const id = identify(opt.url);
   const source = id.source === "duet" ? "manual" : id.source;
@@ -290,16 +311,18 @@ async function add({ ownerId, opt, json }: Ctx) {
     job_function: null,
     description_html: desc ? `<p>${esc(desc).replace(/\n/g, "<br>")}</p>` : null,
     description_text: desc || null,
-    posted_at: opt.posted ? localIso(opt.posted) : null,
+    posted_at: postedAt,
     applicants: null,
     salary: opt.salary ?? null,
-    search_query: opt.note ? `Added by hand · ${opt.note}`.slice(0, 500) : "Added by hand",
+    search_query: opt.note ? `${ADDED_BY_HAND} · ${opt.note}`.slice(0, 500) : ADDED_BY_HAND,
   };
   // A job you add by hand is one you chose: the filters only warn.
   const warn = filterReason(job, await getConfig("search"));
   const newId = await repo.insertJob({ ...job, filter_reason: null });
   if (!newId) throw new Error("Insert failed (a job with this source and id exists).");
-  if (target !== "new") await changeStage(newId, target, opt.note);
+  // Already sent: it gets the follow-up that `tj stage <id> applied` gives.
+  if (target === "applied") await markSent(newId, opt.note ?? ADDED_BY_HAND);
+  else if (target !== "new") await changeStage(newId, target, opt.note);
   if (json) console.log(JSON.stringify({ status: "added", id: newId, stage: target, filter_warning: warn }));
   else console.log(`Added #${newId} (${target})${warn ? ` · note: your filters would skip it (${warn})` : ""}  ${APP}/jobs/${newId}`);
 }
@@ -331,8 +354,11 @@ async function due({ json }: Ctx) {
 }
 
 async function top({ ownerId, pos, opt, json }: Ctx) {
-  const n = Number(pos[0]) || 15;
+  const n = Number(pos[0] ?? 15);
+  if (!Number.isInteger(n) || n < 1) throw new Error(`Usage: tj top [n]. n is a whole number, 1 or more, not "${pos[0]}"`);
   const stages = (opt.stage ?? "shortlisted,ready").split(",").map((s) => s.trim()) as Stage[];
+  const bad = stages.find((s) => !STAGES.includes(s));
+  if (bad !== undefined) throw new Error(`Unknown stage "${bad}". Stages: ${STAGES.join(", ")}`);
   const sql = getDb();
   const rows = await sql<JobRow[]>`
     select ${sql.unsafe(SLIM)} from jobs where owner_id = ${ownerId} and stage in ${sql(stages)} and filter_reason is null
@@ -377,15 +403,32 @@ async function skipStale({ ownerId, opt }: Ctx) {
   console.log(`Skipped ${rows.length} jobs (${reason}). Undo one with: pnpm tj stage <id> new`);
 }
 
+/** The file of `tj answers import`. All or nothing: an answer that is left out would only be missed on the next form. */
+export function readAnswers(raw: string): { question: string; answer: string; tags?: string }[] {
+  const shape = 'The file must be a JSON list of {"question": "...", "answer": "...", "tags": "..."}';
+  let rows: unknown;
+  try {
+    rows = JSON.parse(raw);
+  } catch {
+    throw new Error(`Not valid JSON. ${shape}`);
+  }
+  if (!Array.isArray(rows)) throw new Error(shape);
+  return rows.map((r: Record<string, unknown> | null, i) => {
+    const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
+    const [question, answer] = [text(r?.question), text(r?.answer)];
+    if (!question || !answer) throw new Error(`Entry ${i + 1} has no question or no answer. ${shape}`);
+    return { question, answer, ...(r?.tags != null ? { tags: Array.isArray(r.tags) ? r.tags.join(",") : String(r.tags) } : {}) };
+  });
+}
+
 async function answers({ pos, json }: Ctx) {
   if (pos[0] === "import") {
     if (!pos[1]) throw new Error("Usage: tj answers import <file.json>");
-    const rows = JSON.parse(fs.readFileSync(pos[1], "utf8")) as { question: string; answer: string; tags?: string }[];
+    const rows = readAnswers(fs.readFileSync(pos[1], "utf8"));
     const existing = new Map((await repo.listAnswers()).map((r) => [r.question.trim().toLowerCase(), r]));
     let added = 0;
     let updated = 0;
     for (const r of rows) {
-      if (!r.question?.trim() || !r.answer?.trim()) continue;
       const old = existing.get(r.question.trim().toLowerCase());
       if (old && old.answer.trim() === r.answer.trim()) continue;
       await repo.upsertAnswer({ id: old?.id, question: r.question.trim(), answer: r.answer.trim(), tags: r.tags ?? old?.tags ?? "imported" });
@@ -394,6 +437,7 @@ async function answers({ pos, json }: Ctx) {
     }
     return console.log(`Answer Bank: ${added} added, ${updated} updated, ${rows.length - added - updated} unchanged.`);
   }
+  if (pos[0] && pos[0] !== "list") throw new Error("Usage: tj answers list | tj answers import <file.json>");
   const rows = await repo.listAnswers();
   if (json) return console.log(JSON.stringify(rows));
   for (const r of rows) console.log(`${cut(r.question, 70).padEnd(72)} ${cut(r.answer, 70)}${r.tags ? `  [${r.tags}]` : ""}`);
@@ -406,11 +450,9 @@ async function applicant({ pos, json }: Ctx) {
   const keys = Object.keys(applicantConfigSchema.shape);
   const next: Record<string, unknown> = { ...current };
   for (const p of pos) {
-    const eq = p.indexOf("=");
-    const key = p.slice(0, eq);
-    const value = p.slice(eq + 1);
-    if (eq < 1 || !keys.includes(key)) throw new Error(`Unknown field "${key}". Fields: ${keys.join(", ")}`);
-    next[key] = key === "willingToRelocate" ? /^(1|true|yes|on)$/i.test(value) : key === "preferredLocations" ? value.split(",").map((s) => s.trim()).filter(Boolean) : value;
+    const [key, value] = pair(p);
+    if (!keys.includes(key)) throw new Error(`Unknown field "${key}". Fields: ${keys.join(", ")}`);
+    next[key] = key === "willingToRelocate" ? yesNo(value) : key === "preferredLocations" ? value.split(",").map((s) => s.trim()).filter(Boolean) : value;
   }
   await setConfig("applicant", next);
   console.log(`Applicant details updated: ${pos.map((p) => p.split("=")[0]).join(", ")}`);
@@ -469,11 +511,13 @@ async function ats({ pos }: Ctx) {
     return console.log(`Added ${kind}/${slug}. ${a.companies.length} companies.${a.enabled ? "" : " Switch the source on: pnpm tj sources ats=on"}`);
   }
   if (pos[0] === "remove") {
+    if (!pos[1]) throw new Error("Usage: tj ats remove <slug>");
     const before = a.companies.length;
     a.companies = a.companies.filter((c) => c.slug !== pos[1]);
     await setConfig("search", cfg);
     return console.log(`Removed ${before - a.companies.length}. ${a.companies.length} companies.`);
   }
+  if (pos[0] && pos[0] !== "list") throw new Error("Usage: tj ats list | tj ats add … | tj ats remove <slug>");
   for (const c of a.companies) console.log(`${c.ats.padEnd(11)} ${c.slug.padEnd(28)} ${c.name}`);
   console.log(`${a.companies.length} companies · ${a.enabled ? "on" : "off"} · locations: ${a.locationKeywords.join(", ")}`);
 }
@@ -487,6 +531,15 @@ async function logos({ opt, json }: Ctx) {
 
 const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = { find, show, stage, set, add, due, top, stats, "skip-stale": skipStale, answers, applicant, assistant, sources, ats, apply, tailor, mail: (c) => mail(c, localIso), docs, logos };
 
+const OPTIONS: Record<string, string[]> = {
+  stage: STAGE_OPTIONS,
+  add: ["url", "title", "company", "location", "salary", "stage", "note", "desc-file", "posted"],
+  top: ["stage"],
+  "skip-stale": ["days", "apply"],
+  logos: ["limit"],
+  mail: ["company", "summary", "url", "kind", "job", "needs-reply", "date"],
+};
+
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const run = COMMANDS[cmd ?? ""];
@@ -496,6 +549,8 @@ async function main() {
     return;
   }
   const { pos, opt } = parseArgs(rest);
+  // `apply` checks its own.
+  if (cmd !== "apply") checkOptions(opt, OPTIONS[cmd] ?? []);
   const [owner] = await getDb()<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
   if (!owner) throw new Error("No user found. Open TrackJob once so the user is created.");
   await runAsOwner(owner.id, () => run({ ownerId: owner.id, pos, opt, json: opt.json === "true" }));

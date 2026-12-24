@@ -18,6 +18,7 @@
  *   pnpm refilter --dry              report without changing anything
  */
 import nextEnv from "@next/env";
+import { readFlags, wholeNumber } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { runAsOwner } from "../lib/auth";
 import { busyMessage, runIdFromEnv, withRun } from "../lib/hunt/lifecycle";
@@ -26,17 +27,13 @@ import { refilterJobs } from "../lib/refilter";
 
 nextEnv.loadEnvConfig(process.cwd());
 
-function argValue(flag: string) {
-  const i = process.argv.indexOf(flag);
-  return i >= 0 ? process.argv[i + 1] : undefined;
-}
-
 async function main() {
-  const days = Number(argValue("--days") ?? 30);
-  const dry = process.argv.includes("--dry");
-  const open = !process.argv.includes("--no-open");
-  const checkLinkedin = !process.argv.includes("--no-linkedin");
-  const sinceHours = Number(argValue("--since-hours") ?? 0);
+  const flags = readFlags(process.argv.slice(2), { values: ["--days", "--since-hours"], switches: ["--no-open", "--no-linkedin", "--dry"] });
+  const days = wholeNumber(flags, "--days", 30);
+  const dry = !!flags["--dry"];
+  const open = !flags["--no-open"];
+  const checkLinkedin = !flags["--no-linkedin"];
+  const sinceHours = wholeNumber(flags, "--since-hours", 0);
   const sql = getDb();
   const [owner] = await sql<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
   if (!owner) throw new Error("No user found. Sign in once first.");

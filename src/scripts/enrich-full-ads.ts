@@ -11,6 +11,7 @@
  *   pnpm enrich:ads --id 3054         just this job
  */
 import nextEnv from "@next/env";
+import { readFlags, wholeNumber } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { runAsOwner } from "../lib/auth";
 import { enrichAds } from "../lib/enrich";
@@ -21,12 +22,11 @@ import { FULL_AD_SOURCES } from "../lib/scraper/full-ads";
 nextEnv.loadEnvConfig(process.cwd());
 
 async function main() {
-  const argv = process.argv.slice(2);
-  const opt = (name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
-  const all = argv.includes("--all");
-  const limit = Number(opt("--limit") ?? 10_000);
-  const onlyId = opt("--id") ? Number(opt("--id")) : null;
-  const sources = opt("--source") ? [opt("--source")!] : [...FULL_AD_SOURCES];
+  const flags = readFlags(process.argv.slice(2), { values: ["--source", "--limit", "--id"], switches: ["--all"] });
+  const all = !!flags["--all"];
+  const limit = wholeNumber(flags, "--limit", 10_000);
+  const onlyId = wholeNumber(flags, "--id", 0) || null;
+  const sources = flags["--source"] ? [flags["--source"]] : [...FULL_AD_SOURCES];
   const bad = sources.filter((s) => !(FULL_AD_SOURCES as readonly string[]).includes(s));
   if (bad.length) throw new Error(`--source takes ${FULL_AD_SOURCES.join(" or ")}`);
   const db = getDb();

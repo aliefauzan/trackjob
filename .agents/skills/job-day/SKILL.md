@@ -87,6 +87,7 @@ pnpm -s tj top 10
 This lists the best matches that the user did not apply to.
 Before you recommend a job, read it with `pnpm -s tj show <id>`.
 To skip closed postings, run `pnpm -s refilter --no-linkedin`. It checks Glints, JobStreet, and Kalibrr postings.
+Run it in the background after the hunt: it takes about 5 seconds for each posting, and no hunt can run at the same time. Add `--since-hours 24` to check only new jobs.
 
 `pnpm -s tj stats` shows the counts per stage and the gaps in the records.
 If many old jobs are not reviewed, run `pnpm -s tj skip-stale --days 14`. It is a dry run. Add `--apply` only after the user agrees.

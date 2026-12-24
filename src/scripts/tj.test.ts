@@ -18,12 +18,24 @@ vi.mock("../lib/settings", async () => {
   };
 });
 
-const { assistant, addWorkingDays, cvUrl, localIso, parseArgs, parseContact, sentIso, stage } = await import("./tj");
+const { assistant, addWorkingDays, cvUrl, localIso, parseArgs, parseContact, readAnswers, sentIso, stage, yesNo } = await import("./tj");
 
 describe("tj helpers", () => {
   it("splits positionals, value flags and boolean flags", () => {
     expect(parseArgs(["12", "13", "applied", "--cv", "t.abc", "--json", "--next", "5"])).toEqual({ pos: ["12", "13", "applied"], opt: { cv: "t.abc", json: "true", next: "5" } });
     expect(() => parseArgs(["--note"])).toThrow("--note needs a value");
+    // Was a note with the text "--date".
+    expect(() => parseArgs(["7", "applied", "--note", "--date", "2026-12-14"])).toThrow("--note needs a value");
+  });
+  it("reads yes and no, and nothing else as no", () => {
+    expect([yesNo("ya"), yesNo("on"), yesNo("tidak"), yesNo("0")]).toEqual([true, true, false, false]);
+    expect(() => yesNo("maybe")).toThrow("Use yes or no");
+  });
+  it("reads an answers file, or says what is wrong with it", () => {
+    expect(readAnswers('[{"question":" Salary? ","answer":5}]')).toEqual([{ question: "Salary?", answer: "5" }]);
+    expect(() => readAnswers("nope")).toThrow("Not valid JSON");
+    expect(() => readAnswers('{"question":"x"}')).toThrow("must be a JSON list");
+    expect(() => readAnswers('[{"question":"x","answer":"y"},{"question":"","answer":"z"}]')).toThrow("Entry 2 has no question or no answer");
   });
   it("counts working days and lands at 09:00", () => {
     // Thursday 17 Dec 2026 + 7 working days = Monday 28 Dec 2026.

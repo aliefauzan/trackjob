@@ -142,7 +142,13 @@ A run with no event for 10 minutes can be taken over by a new hunt. If the old r
 STOPPED <runId>: another run took over (no signal for 10 minutes)
 ```
 
-Ctrl+C in `pnpm hunt` asks for the same stop. Press it again, or send SIGTERM, to quit at once: the run is closed as `stopped` first (2 seconds at most).
+Ctrl+C in a terminal run (`hunt`, `scrape`, `refilter` and the enrich scripts) asks for the same stop. Press it again, close the terminal window, or send SIGTERM, to quit at once: the run is closed as `stopped` first (2 seconds at most).
+
+A wrong flag is an error, and nothing runs. Flags of `pnpm scrape` go after `--`: `pnpm hunt -- --only threads`.
+
+`pnpm refilter` opens every posting that waits for you, about 5 seconds each. With hundreds of jobs it takes an hour or more. It saves each closed posting at once, so you can stop it at any time. `--dry` changes nothing, `--since-hours 24` checks only new jobs.
+
+One worker runs per database. A second `pnpm worker` waits, and takes over when the first one stops.
 
 | Variable | Effect |
 |---|---|
@@ -170,6 +176,7 @@ A `stopped` run prints the `STOPPED` line, then the `Done:` line with what was s
 Usage: `pnpm tj <command> …`. Add `-s` (`pnpm -s tj …`) to hide the pnpm header.
 `--json` gives machine-readable output on `find`, `show`, `add`, `due`, `top`, `stats`, `answers list`, `applicant`, `apply`, `tailor`, `mail` and `docs`.
 Every option except `--json`, `--apply` and `--needs-reply` needs a value.
+An option that a command does not know is an error, and nothing is saved.
 
 ### find
 
@@ -211,7 +218,7 @@ Example: `pnpm tj stage 412 415 applied --cv t.abc123 --cv-label "CV - Backend" 
 `pnpm tj set <id> field=value…` changes fields of one job. An empty value clears the field.
 
 Fields: `notes`, `next_action_note`, `next_action_at`, `contact_name`, `contact_email`, `cv_doc_url`, `cv_doc_label`, `interview_at`, `applied_at`, `salary_offer`, `starred`, `waiting_on` (`me` or `them`), `todo` (at most 60 characters).
-Date fields accept `2026-12-14` or `"2026-12-18 14:45"`. `starred` accepts `1`, `true`, `yes` or `on`.
+Date fields accept `2026-12-14` or `"2026-12-18 14:45"`. `starred` accepts `yes`/`no`, `on`/`off`, `true`/`false` or `1`/`0`.
 
 Example: `pnpm tj set 412 contact_name="Recruiter Name" next_action_note="Follow up by email"`
 
@@ -224,12 +231,12 @@ Example: `pnpm tj set 412 contact_name="Recruiter Name" next_action_note="Follow
 | `--url`, `--title`, `--company` | Required |
 | `--location <l>` | Job location |
 | `--salary <s>` | Salary text from the posting |
-| `--stage <s>` | Start stage (default `new`) |
+| `--stage <s>` | Start stage (default `new`). `applied` also sets the follow-up date |
 | `--note <n>` | Where the job came from |
 | `--desc-file <f>` | Text file with the job description |
 | `--posted <date>` | Posting date |
 
-Your filters do not skip a job that you add by hand. The command prints a note if they would.
+Your filters do not skip a job that you add by hand, also not in `pnpm refilter`. The command prints a note if they would.
 
 Example: `pnpm tj add --url https://example.com/jobs/1 --title "Backend Engineer" --company "Example" --location Jakarta --note "from a recruiter"`
 
@@ -275,7 +282,7 @@ Undo one job with `pnpm tj stage <id> new`.
 | `pnpm tj answers list` | Print the Answer Bank |
 | `pnpm tj answers import <file.json>` | Add or update answers from a JSON file |
 
-The file is a list of `{question, answer, tags?}` objects. A question that exists gets the new answer.
+The file is a list of `{question, answer, tags?}` objects. A question that exists gets the new answer. If one entry has no question or no answer, nothing is saved.
 
 Example: `pnpm tj answers import ~/answers.json`
 
@@ -284,7 +291,7 @@ Example: `pnpm tj answers import ~/answers.json`
 `pnpm tj applicant` prints Profil dan CV → Data diri. `pnpm tj applicant key=value…` changes them.
 
 Keys: `fullName`, `email`, `phone`, `city`, `linkedinUrl`, `githubUrl`, `portfolioUrl`, `expectedSalary`, `noticePeriod`, `yearsOfExperience`, `willingToRelocate`, `preferredLocations`, `availableFrom`, `englishLevel`.
-`preferredLocations` is a comma-separated list. `willingToRelocate` accepts `1`, `true`, `yes` or `on`.
+`preferredLocations` is a comma-separated list. `willingToRelocate` accepts `yes`/`no`, `on`/`off`, `true`/`false` or `1`/`0`.
 
 Example: `pnpm tj applicant city=Jakarta preferredLocations="Bandung,Remote" willingToRelocate=yes`
 

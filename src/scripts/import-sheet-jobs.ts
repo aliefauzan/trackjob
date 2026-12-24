@@ -15,6 +15,7 @@ import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
+import { readFlags } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { filterReason } from "../lib/filters";
 import * as repo from "../lib/repo";
@@ -28,6 +29,8 @@ interface SheetRow {
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const TRACKING = /^(utm_.*|trk|trackingid|ref|refid|referrer|fbclid|gclid|gad_.*|msclkid|igsh|si|src|source|gh_src|lever-source.*|lever-origin|from|campaign|share.*)$/i;
 
 /** Source and external id for a job URL, matching what the scrapers store. */
 export function identify(rawUrl: string): { source: string; external_id: string; url: string } {
@@ -51,7 +54,10 @@ export function identify(rawUrl: string): { source: string; external_id: string;
     return { source: "kalibrr", external_id: m[1], url: `${u.origin}${path}` };
   if ((host.endsWith("threads.com") || host.endsWith("threads.net")) && (m = path.match(/\/post\/([\w-]+)/)))
     return { source: "threads", external_id: m[1], url: `https://www.threads.com${path}` };
-  const clean = `${u.origin}${path}`.replace(/\/$/, "");
+  // "viewjob?jk=1" and "careers?gh_jid=2": the job is in the query. Only what counts visitors goes.
+  for (const key of [...u.searchParams.keys()]) if (TRACKING.test(key)) u.searchParams.delete(key);
+  const query = u.searchParams.toString();
+  const clean = `${`${u.origin}${path}`.replace(/\/$/, "")}${query ? `?${query}` : ""}`;
   return { source: "duet", external_id: `duet:${hash(clean)}`, url: clean };
 }
 
@@ -77,6 +83,7 @@ export function postedToIso(posted: string | undefined, now = new Date()): strin
 
 async function main() {
   const [file, ...rest] = process.argv.slice(2);
+  const noScore = !!readFlags(rest, { switches: ["--no-score"] })["--no-score"];
   if (!file) throw new Error("Usage: import-sheet-jobs.ts <rows.json> [--no-score]");
   const rows = JSON.parse(fs.readFileSync(file, "utf8")) as SheetRow[];
   const db = getDb();
@@ -133,7 +140,7 @@ async function main() {
   });
   console.log(`IMPORTED_IDS ${newIds.join(",")}`);
   console.log(`Done: ${JSON.stringify(stats)}`);
-  if (rest.includes("--no-score") || !newIds.length) return;
+  if (noScore || !newIds.length) return;
   const { scoreJobs } = await import("../lib/pipeline");
   const res = await runAsOwner(owner.id, () => scoreJobs(() => {}, newIds));
   console.log(`Rated ${res.scored}, failed ${res.failed}.`);
@@ -141,6 +148,6 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main()
-    .catch((e) => { console.error(e); process.exitCode = 1; })
+    .catch((e) => { console.error(e instanceof Error ? e.message : e); process.exitCode = 1; })
     .finally(() => closeDb());
 }
