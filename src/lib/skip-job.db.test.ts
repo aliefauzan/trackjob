@@ -39,6 +39,29 @@ describe.skipIf(!enabled)("taking jobs off the to-review list", () => {
     expect(await sql`select from_stage, to_stage, message from events where job_id = ${mine}`).toMatchObject([{ from_stage: "new", to_stage: "skipped", message: "Re-filter: posted over 30 days ago" }]);
   });
 
+  it("leaves a job that the user took back from Dilewati, on every way out", async () => {
+    const { runAsOwner } = await import("./auth");
+    const [{ refilterJobs }, { expireStaleJobs }, { skipStaleJobs }, { setStage }] = [await import("./refilter"), await import("./filters"), await import("./stale-jobs"), await import("./repo")];
+    const id = await add(A);
+    await runAsOwner(A, async () => {
+      await expireStaleJobs();
+      expect(await stage(id)).toBe("skipped");
+      await setStage(id, "new", "Restored");
+      await expireStaleJobs();
+      await skipStaleJobs();
+      await refilterJobs({ days: 30, sinceHours: 0, dry: false, open: false, checkLinkedin: false }, () => {});
+    });
+    expect(await stage(id)).toBe("new");
+  });
+
+  it("lists every row when asked to", async () => {
+    const { runAsOwner } = await import("./auth");
+    const { listJobs } = await import("./repo");
+    await sql`insert into jobs (owner_id, source, external_id, url, title, company, stage) select ${B}, 'x', g::text, '', 't', 'c', 'skipped' from generate_series(1, 301) g`;
+    const n = async (limit?: null) => (await runAsOwner(B, () => listJobs({ stages: ["skipped"], limit }))).length;
+    expect([await n(), await n(null)]).toEqual([300, 301]);
+  });
+
   it("leaves a job that was sent while the check ran", async () => {
     const { runAsOwner } = await import("./auth");
     const { skipJob } = await import("./repo");

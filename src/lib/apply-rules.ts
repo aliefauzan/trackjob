@@ -74,7 +74,7 @@ type SentFields = Pick<JobRow, "stage" | "applied_at" | "next_action_note" | "wa
  * "their turn", and the task of a test does not go along to the interview.
  */
 export function stagePatch(before: SentFields, to: Stage): Partial<JobRow> {
-  if (PRE_APPLY.includes(to) && !PRE_APPLY.includes(before.stage) && before.stage !== "skipped") {
+  if (PRE_APPLY.includes(to) && !PRE_APPLY.includes(before.stage) && (before.stage !== "skipped" || before.applied_at)) {
     return { applied_at: null, interview_at: null, next_action_at: null, next_action_note: isFollowUpNote(before.next_action_note) ? null : before.next_action_note, waiting_on: null, todo: null };
   }
   if (!ACTIVE_STAGES.includes(to) || before.stage === to) return {};

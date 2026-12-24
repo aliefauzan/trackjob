@@ -11,13 +11,18 @@ export async function changeStage(jobId: number, stage: Stage, message?: string)
   if (!before) return undefined;
   const patch = stagePatch(before, stage);
   const unsent = "applied_at" in patch;
-  // The date goes off the job, so the timeline keeps it.
-  const undone = before.applied_at ? `Batal terkirim. Tadinya dicatat ${new Date(before.applied_at).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}` : undefined;
-  const after = await setStage(jobId, stage, message ?? (unsent ? undone : undefined));
+  // These go off the job, so the timeline keeps them: a card dropped in the wrong column can be put right.
+  const lost = [
+    before.applied_at && `terkirim ${new Date(before.applied_at).toLocaleDateString("id-ID", { dateStyle: "medium" })}`,
+    before.interview_at && `interview ${new Date(before.interview_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`,
+    before.todo && `langkah: ${before.todo}`,
+  ].filter(Boolean).join(", ");
+  const undone = unsent && lost ? `Batal terkirim. Tadinya dicatat ${lost}` : null;
+  const after = await setStage(jobId, stage, [message, undone].filter(Boolean).join(". ") || undefined);
   if (Object.keys(patch).length) await updateJob(jobId, patch);
   const runStatus = runStatusForStage(stage);
   if (runStatus) await closeApplyRun(jobId, runStatus);
-  if (["rejected", "withdrawn", "skipped"].includes(stage)) await cancelQueuedForJob(jobId);
+  if (["accepted", "rejected", "withdrawn", "skipped"].includes(stage)) await cancelQueuedForJob(jobId);
   if (unsent && stage === "ready") await reopenSentRun(jobId);
   if (before.stage !== stage && automation.autoPrepOnInterview && INTERVIEW_STAGES.includes(stage) && stage !== "assessment") {
     await enqueueTask("prep", { jobId, stage });
@@ -46,7 +51,9 @@ export async function skipVacancy(jobId: number, message?: string): Promise<numb
 export async function markSent(jobId: number, message?: string) {
   const before = await getJob(jobId);
   await changeStage(jobId, "applied", message);
-  if (!before || (before.next_action_at && !["new", "shortlisted", "ready", "skipped"].includes(before.stage))) return;
+  // A sent application that was skipped by mistake still has its follow-up.
+  const wasSent = before && (before.stage === "skipped" ? !!before.applied_at : !["new", "shortlisted", "ready"].includes(before.stage));
+  if (!before || (before.next_action_at && wasSent)) return;
   const { followUpAfterDays } = await getConfig("automation");
   await updateJob(jobId, { next_action_at: addWorkingDays(new Date(), followUpAfterDays).toISOString(), next_action_note: { ...before, ...stagePatch(before, "applied") }.next_action_note || FOLLOW_UP_NOTE });
 }

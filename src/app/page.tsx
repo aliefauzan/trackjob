@@ -159,7 +159,7 @@ function TaskGrid({ tasks }: { tasks: TodayTask[] }) {
     <ul className="grid grid-cols-1 gap-3 md:grid-cols-3 md:gap-3.5">
       {tasks.map((t) => {
         const [job] = t.jobs;
-        const when = due(t.dueAt);
+        const when = due(t.dueAt, t.interview);
         const chip = when ? { tone: DUE_CHIP[when.tone], text: when.text } : t.stuck ? { tone: "amber" as const, text: "Asisten butuh lo" } : job.stage === "ready" ? { tone: "blue" as const, text: "Siap dikirim" } : null;
         const cta = "btn btn-primary btn-lg w-full";
         return (

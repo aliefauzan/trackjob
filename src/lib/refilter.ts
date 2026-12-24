@@ -1,5 +1,5 @@
 import { currentOwnerId } from "./auth";
-import { skipJob } from "./repo";
+import { notTakenBack, skipJob } from "./repo";
 import { getConfig } from "./settings";
 import { getDb } from "./db";
 import { addedByHand, filterReason, notOpenReason } from "./filters";
@@ -59,7 +59,7 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
   const cfg = await getConfig("search");
   const rows = await sql<Row[]>`
     select id, source, external_id, url, title, company, description_text, seniority, posted_at::text, scraped_at::text, search_query, starred
-    from jobs where owner_id = ${ownerId} and stage in ('new', 'shortlisted')
+    from jobs where owner_id = ${ownerId} and stage in ('new', 'shortlisted') and ${notTakenBack()}
     ${sinceHours > 0 ? sql`and scraped_at > now() - make_interval(hours => ${sinceHours})` : sql``}
     ${runId != null ? sql`and hunt_run_id = ${runId}` : sql``}
     order by id`;

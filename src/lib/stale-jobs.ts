@@ -1,12 +1,13 @@
 import { currentOwnerId } from "./auth";
 import { getDb } from "./db";
+import { notTakenBack } from "./repo";
 
 /** Jobs you never looked at, posted longer ago than this, are the ones worth clearing out in one go. */
 export const STALE_DAYS = 14;
 
-/** Same rule as `pnpm tj skip-stale`: still new, not filtered, not starred. */
+/** Same rule as `pnpm tj skip-stale`: still new, not filtered, not starred, not taken back from Skipped. */
 const stale = (sql: ReturnType<typeof getDb>, ownerId: string, days: number) => sql`
-  owner_id = ${ownerId} and stage = 'new' and filter_reason is null and starred = 0
+  owner_id = ${ownerId} and stage = 'new' and filter_reason is null and starred = 0 and ${notTakenBack()}
   and coalesce(posted_at, scraped_at) < now() - (${days} * interval '1 day')`;
 
 export async function countStaleJobs(days = STALE_DAYS): Promise<number> {

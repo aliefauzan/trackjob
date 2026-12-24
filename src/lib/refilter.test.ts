@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("./auth", () => ({ currentOwnerId: async () => "o" }));
-vi.mock("./repo", () => ({ skipJob: h.skipJob }));
+vi.mock("./repo", () => ({ skipJob: h.skipJob, notTakenBack: () => "" }));
 
 vi.mock("./db", () => ({
   closeDb: async () => {},

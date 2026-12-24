@@ -307,12 +307,13 @@ export function fmtPosted(iso: string | null | undefined): string {
   return fmtDate(iso);
 }
 
-/** "Hari ini 10.04", "Besok 10.04", "21 Nov, 10.04", "Telat 2 hari", with an urgency tone. */
-export function due(iso: string | null | undefined): { text: string; tone: "overdue" | "soon" | "later" } | null {
+/** "Hari ini 10.04", "Besok 10.04", "21 Nov, 10.04", "Telat 2 hari", with an urgency tone. An interview that has started is not late: "Mulai 10.04". */
+export function due(iso: string | null | undefined, interview = false): { text: string; tone: "overdue" | "soon" | "later" } | null {
   if (!iso) return null;
   const d = toDate(iso);
   const now = new Date();
   const dayDiff = Math.round((startOfDay(d) - startOfDay(now)) / 86_400_000);
+  if (interview && d.getTime() < now.getTime()) return { text: `Mulai ${clock(d)}`, tone: "soon" };
   if (d.getTime() < now.getTime()) return { text: dayDiff === 0 ? "Jatuh tempo hari ini" : `Telat ${-dayDiff} hari`, tone: "overdue" };
   if (dayDiff === 0) return { text: `Hari ini ${clock(d)}`, tone: "soon" };
   if (dayDiff === 1) return { text: `Besok ${clock(d)}`, tone: "soon" };

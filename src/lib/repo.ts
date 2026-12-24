@@ -124,16 +124,22 @@ export interface JobFilter {
   appliedOnly?: boolean;
   starredOnly?: boolean;
   sort?: "score" | "recent" | "posted";
-  limit?: number;
+  /** Not the ones the user took back from Dilewati: that was a decision, so a filter or their age must not undo it. */
+  notTakenBack?: boolean;
+  /** 300 when left out, null for every row. */
+  limit?: number | null;
 }
 
 const LIST_COLUMNS = [
   "id", "owner_id", "source", "external_id", "url", "apply_type", "title", "company", "company_url", "company_logo", "location",
-  "employment_type", "seniority", "industries", "job_function", "null::text as description_html", "description_text", "posted_at",
+  "employment_type", "seniority", "industries", "job_function", "null::text as description_html", "case when stage = 'skipped' then null else description_text end as description_text", "posted_at",
   "applicants", "salary", "search_query", "scraped_at", "score", "match_json", "scored_at", "filter_reason", "stage", "stage_updated_at",
   "applied_at", "interview_at", "next_action_at", "next_action_note", "notes", "contact_name", "contact_email", "salary_offer", "starred",
   "cv_doc_url", "cv_doc_label", "waiting_on", "todo",
 ].join(", ");
+
+/** Only the user takes a job out of Dilewati, so a move from there says "I want to see this one". */
+export const notTakenBack = () => getDb()`not exists (select 1 from events e where e.job_id = jobs.id and e.from_stage = 'skipped')`;
 
 export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
   const ownerId = await currentOwnerId();
@@ -145,6 +151,7 @@ export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
   if (f.unscoredOnly) conditions.push(sql`score is null`);
   if (f.appliedOnly) conditions.push(sql`applied_at is not null`);
   if (f.starredOnly) conditions.push(sql`starred = 1`);
+  if (f.notTakenBack) conditions.push(notTakenBack());
   if (f.q) {
     // Literal text: "%" and "_" in the search box must not act as wildcards.
     const q = `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -156,8 +163,8 @@ export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
     : f.sort === "posted"
       ? sql`posted_at desc nulls last`
       : sql`score desc nulls last, scraped_at desc`;
-  // Lists never render the HTML description (a third of the table's size); getJob loads it.
-  return sql<JobRow[]>`select ${sql.unsafe(LIST_COLUMNS)} from jobs where ${where} order by starred desc, ${order} limit ${f.limit ?? 300}`;
+  // Lists never render the HTML description (a third of the table's size), nor any text of a skipped job; getJob loads it.
+  return sql<JobRow[]>`select ${sql.unsafe(LIST_COLUMNS)} from jobs where ${where} order by starred desc, ${order} limit ${f.limit === undefined ? 300 : f.limit}`;
 }
 
 /** Every job that waits for a decision, without its ad: enough to see that two of them are one vacancy (lib/same-vacancy.ts). */
