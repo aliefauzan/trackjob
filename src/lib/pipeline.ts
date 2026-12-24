@@ -48,15 +48,12 @@ export const emptyScrapeStats = (): ScrapeStats => ({ seen: 0, inserted: 0, filt
 export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}, reporter: Reporter = noopReporter, stats: ScrapeStats = emptyScrapeStats()): Promise<ScrapeStats> {
   const [saved, automation] = await Promise.all([getConfig("search"), getConfig("automation")]);
   const cfg: SearchConfig = { ...saved, ...overrides.search };
-  if (overrides.linkedinOnly) {
-    cfg.remoteBoards = { ...cfg.remoteBoards, enabled: false };
-    cfg.extraSources = { ...cfg.extraSources, kalibrr: false, jobstreet: false, glintsBrowser: false, firecrawl: { ...cfg.extraSources.firecrawl, glints: false, threads: false, webQueries: [] }, agentReach: { ...cfg.extraSources.agentReach, enabled: false }, gigs: false };
-  }
   const { requestDelayMs } = automation;
   const queries = overrides.skipLinkedin ? [] : cfg.queries.filter((q) => q.enabled);
   const xs = cfg.extraSources;
+  const others = !overrides.linkedinOnly;
   const anyExtra = xs.kalibrr || xs.jobstreet || xs.glintsBrowser || xs.firecrawl.glints || xs.firecrawl.threads || xs.firecrawl.webQueries.length > 0 || xs.agentReach.enabled || xs.gigs || (xs.ats.enabled && xs.ats.companies.length > 0) || Object.values(xs.boards).some(Boolean);
-  if (!queries.length && !cfg.remoteBoards.enabled && !anyExtra && !overrides.skipLinkedin) throw new Error("No enabled search queries. Add one in Settings.");
+  if (!queries.length && !(others && (cfg.remoteBoards.enabled || anyExtra)) && !overrides.skipLinkedin) throw new Error("No enabled search queries. Add one in Settings.");
 
   let current = 0;
   const guest = reporter.node("linkedin_guest");
@@ -162,6 +159,7 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
     progress(`LinkedIn rate limit (HTTP 429). Searching the remaining ${queries.length - current} queries with your LinkedIn login…`);
     await scrapeLinkedinSession(queries.slice(current), cfg, stats, progress, reporter);
   }
+  if (!others) return stats;
   if (cfg.remoteBoards.enabled) await scrapeRemoteBoards(cfg, stats, progress, reporter);
   await scrapeExtraSources(cfg, stats, progress, reporter);
   return stats;
