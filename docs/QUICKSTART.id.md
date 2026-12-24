@@ -32,11 +32,7 @@ Tanpa clone:
 curl -fsSL https://raw.githubusercontent.com/aliefauzan/trackjob/main/setup.sh | bash -s -- ~/Downloads/cv.pdf
 ```
 
-Catatan: kedua bentuk di atas baru jalan setelah branch installer di-merge ke `main`.
-Sebelum itu, clone dengan `-b <branch>`, lalu jalankan `./setup.sh` di dalam clone.
-Untuk bentuk `curl`, ganti `main` di URL dengan nama branch dan set `TRACKJOB_BRANCH=<branch>` di depan `bash`.
-
-Script aman dijalankan ulang. Tiap langkah mengecek dulu, dan `.env.local` yang sudah ada tidak ditimpa.
+Script aman dijalankan ulang, juga setelah `git pull`: database lama ikut diperbarui dan datanya tetap ada. Tiap langkah mengecek dulu, dan `.env.local` yang sudah ada tidak ditimpa.
 Variabel opsional: `TRACKJOB_DIR`, `TRACKJOB_LOCAL_DIR`, `TRACKJOB_REPO`, `TRACKJOB_BRANCH`, `TRACKJOB_NO_LAUNCH=1` (pasang saja, app tidak dijalankan), `TRACKJOB_ASSISTANT=claude|codex|antigravity` (lewati pertanyaan asisten).
 
 ## Yang akan ditanyakan
@@ -61,10 +57,20 @@ Hentikan `pnpm launch` dengan Ctrl+C. Database tetap jalan di background.
 
 ## Langkah berikutnya di app
 
-1. Halaman **Today**: ikuti checklist setup sampai habis.
-2. **Settings → Job sources → "Use the free preset"**: menyalakan semua sumber gratis dan menambah 24 career board perusahaan.
-3. **Answers** (Answer Bank): jawab pertanyaan form yang umum satu kali.
-4. Opsional, **Settings → "Accounts for blocked searches"**: login Threads atau LinkedIn untuk scraper. Bisa juga lewat `pnpm signin threads` atau `pnpm signin linkedin`.
+1. Halaman **Hari ini**: ikuti langkah "Mulai dari sini". Setelah CV, posisi, dan situs beres, tombol **Cari loker baru** muncul.
+2. **Pengaturan → Situs loker → "Nyalain semua yang gratis"**: menyalakan semua sumber gratis dan 24 career board perusahaan.
+3. **Profil dan CV → Jawaban form**: jawab pertanyaan form yang umum satu kali.
+4. CV kamu di Google Docs? **Pengaturan → Asisten AI → CV disimpan di → Google Docs**, lalu tempel link-nya. Panduannya: [CV-GOOGLE-DOCS.id.md](CV-GOOGLE-DOCS.id.md).
+5. Opsional, **Pengaturan → Situs loker → "Akun buat situs yang minta login"**: login Threads atau LinkedIn untuk pencarian. Bisa juga lewat `pnpm signin threads` atau `pnpm signin linkedin`.
+
+## Melamar
+
+1. Buka satu loker, klik **Lamar**, pilih asisten, lalu salin perintahnya.
+2. Buka asisten itu di folder TrackJob dan tempel perintahnya. Asisten menyiapkan CV dan mengisi form di Chrome kamu.
+3. Prosesnya kelihatan di **Lamaran → Kirim**. Kalau asisten butuh kamu (login, kode, esai), TrackJob bilang di sana dan di Hari ini.
+4. Kamu cek form-nya dan klik kirim sendiri. Setelah itu klik **Sudah gw kirim**.
+
+Melamar tanpa asisten juga bisa: klik **Sudah gw kirim** di halaman lokernya supaya tercatat.
 
 Risiko: pencarian dengan login LinkedIn bisa membuat akun LinkedIn kamu dibatasi. Login itu hanya dipakai saat pencarian tanpa login kena limit. Matikan dengan `pnpm tj sources session-linkedin=off`.
 
@@ -77,7 +83,13 @@ Jalankan `pnpm check` dulu. Tiap baris yang gagal menampilkan cara memperbaikiny
 | Setup berhenti di "container runtime did not start" | Buka Docker Desktop atau jalankan `colima start`, lalu ulangi `./setup.sh` |
 | App tidak terbuka atau database mati | `pnpm launch`, lalu `pnpm check` |
 | Lowongan ketemu tapi tidak ada skor | `pnpm check`. Kalau asistennya logout: `claude auth login` atau `codex login`, lalu `pnpm hunt` lagi |
+| Halaman login muncul dengan tulisan "Database-nya belum jalan" | Buka Docker, tunggu sebentar, lalu klik "Coba lagi". Kalau tetap mati: `pnpm launch` |
+| CV PDF gagal dibaca | PDF hasil scan tidak punya teks. Tempel isi CV sebagai teks di **Profil dan CV** |
+| Asisten bilang sudah login, tapi TrackJob bilang belum | Login-nya sudah dicabut. Logout dulu, lalu login lagi: `codex logout` dan `codex login`, atau `claude auth logout` dan `claude auth login` |
 | Output berisi `LOGIN_NEEDED threads` atau `LOGIN_NEEDED linkedin` | `pnpm signin <site>`, login sendiri di jendela yang terbuka |
+| Claude Code logout terus | Versi sebelum 2.1.329 punya bug ini di macOS. Jalankan `claude update` (Homebrew: `brew upgrade --cask claude-code`), lalu `claude auth login` |
+| Port 3000 dipakai aplikasi lain | Tidak perlu apa-apa. `pnpm launch` memakai port berikutnya dan membuka alamat yang benar |
+| Google Docs "Access denied" di Chrome | Chrome login ke akun Google lain. Ganti ke akun pemilik dokumennya |
 | Glints dan JobStreet dilewati | Pasang Google Chrome: `brew install --cask google-chrome` |
 
 Referensi perintah lengkap: [CLI.md](CLI.md).

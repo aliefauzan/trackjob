@@ -8,7 +8,8 @@ import { Points, SectionHead } from "@/components/ui";
 import type { TailoringConfig } from "@/lib/config";
 import { cv2Schema, docChanges, isCv2, readCv2Report, renderCv2Html } from "@/lib/cv/cv2";
 import { fileHref } from "@/lib/cv/files";
-import { cvDocLink } from "@/lib/cv/master-docs";
+import { docHome } from "@/lib/cv/doc-home";
+import { getConfig } from "@/lib/settings";
 import { renderCvHtml } from "@/lib/cv/render";
 import * as repo from "@/lib/repo";
 import { safeJson } from "@/lib/settings";
@@ -20,7 +21,7 @@ export async function Documents({ job, cvHome, tailoring }: { job: JobRow; cvHom
   const docs = (
     <section key="docs" className="card card-pad">
       <SectionHead title={cvHome === "docs" ? "CV yang dikirim" : "CV di Google Docs"} sub={job.cv_doc_url ? "Tab sendiri di Google Docs. Tab lama nggak ditimpa." : undefined} />
-      <div className="mt-4"><CvDocForm jobId={job.id} url={job.cv_doc_url} label={job.cv_doc_label} docUrl={cvDocLink("")} /></div>
+      <div className="mt-4"><CvDocForm jobId={job.id} url={job.cv_doc_url} label={job.cv_doc_label} docUrl={docHome((await getConfig("tailoring")).cvDocUrl)?.url ?? ""} /></div>
     </section>
   );
   const made = <MadeCv key="made" jobId={job.id} doc={cvDoc} tailoring={tailoring} second={cvHome === "docs"} />;

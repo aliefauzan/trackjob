@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { runOpenAiCompatible } from "./openai-compatible";
+import { AssistantError } from "./cli";
+import { httpErrorKind, NO_KEY, runOpenAiCompatible } from "./openai-compatible";
 
 export interface OpenAiCompatibleResponsesCall<T extends z.ZodType> {
   apiKey: string;
@@ -12,7 +13,7 @@ export interface OpenAiCompatibleResponsesCall<T extends z.ZodType> {
   timeoutMs?: number;
 }
 
-export class OpenAiCompatibleResponsesError extends Error {}
+export class OpenAiCompatibleResponsesError extends AssistantError {}
 
 type ResponsesEnvelope = {
   output_text?: string;
@@ -30,7 +31,7 @@ type ResponsesEnvelope = {
 export async function runOpenAiCompatibleResponses<T extends z.ZodType>(
   call: OpenAiCompatibleResponsesCall<T>,
 ): Promise<z.infer<T>> {
-  if (!call.apiKey) throw new OpenAiCompatibleResponsesError("API key belum diisi. Buka Settings → AI models.");
+  if (!call.apiKey) throw new OpenAiCompatibleResponsesError(NO_KEY, "login");
 
   const jsonSchema: Record<string, unknown> = z.toJSONSchema(call.schema, { io: "output", target: "draft-7" });
   delete jsonSchema.$schema;
@@ -55,6 +56,7 @@ export async function runOpenAiCompatibleResponses<T extends z.ZodType>(
   const timeoutMs = call.timeoutMs ?? 300_000;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response: Response;
+  let responseText: string;
   try {
     const baseUrl = call.baseUrl.replace(/\/+$/, "");
     response = await fetch(`${baseUrl}/responses`, {
@@ -66,33 +68,34 @@ export async function runOpenAiCompatibleResponses<T extends z.ZodType>(
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+    // Read inside the time limit: a provider can answer with headers and then never send the text.
+    responseText = await response.text();
   } catch (error) {
     if ((error as Error).name === "AbortError") {
-      throw new OpenAiCompatibleResponsesError(`AI API timed out after ${Math.round(timeoutMs / 1000)}s`);
+      throw new OpenAiCompatibleResponsesError(`AI API timed out after ${Math.round(timeoutMs / 1000)}s`, "timeout");
     }
     throw new OpenAiCompatibleResponsesError(`AI API request failed: ${(error as Error).message}`);
   } finally {
     clearTimeout(timer);
   }
 
-  const responseText = await response.text();
   let envelope: ResponsesEnvelope;
   try {
     envelope = JSON.parse(responseText) as ResponsesEnvelope;
   } catch {
-    throw new OpenAiCompatibleResponsesError(`AI API returned non-JSON data (HTTP ${response.status}): ${responseText.slice(0, 300)}`);
+    throw new OpenAiCompatibleResponsesError(`AI API returned non-JSON data (HTTP ${response.status}): ${responseText.slice(0, 300)}`, response.ok ? "answer" : httpErrorKind(response.status));
   }
   if (!response.ok) {
-    throw new OpenAiCompatibleResponsesError(`AI API error ${response.status}: ${(envelope.error?.message ?? responseText).slice(0, 600)}`);
+    throw new OpenAiCompatibleResponsesError(`AI API error ${response.status}: ${(envelope.error?.message ?? responseText).slice(0, 600)}`, httpErrorKind(response.status));
   }
   if (envelope.incomplete_details?.reason) {
-    throw new OpenAiCompatibleResponsesError(`AI response incomplete: ${envelope.incomplete_details.reason}`);
+    throw new OpenAiCompatibleResponsesError(`AI response incomplete: ${envelope.incomplete_details.reason}`, "answer");
   }
 
   const refusal = envelope.output
     ?.flatMap((item) => (Array.isArray(item.content) ? item.content : []))
     .find((part) => part.type === "refusal")?.refusal;
-  if (refusal) throw new OpenAiCompatibleResponsesError(`AI model refused the request: ${refusal.slice(0, 400)}`);
+  if (refusal) throw new OpenAiCompatibleResponsesError(`AI model refused the request: ${refusal.slice(0, 400)}`, "answer");
 
   const content = collectResponseText(envelope);
   const parsed = call.schema.safeParse(extractJson(content));
@@ -111,12 +114,14 @@ export async function runOpenAiCompatibleResponses<T extends z.ZodType>(
       } catch (fallbackError) {
         throw new OpenAiCompatibleResponsesError(
           `AI model returned invalid structured data through /responses and /chat/completions: ${(fallbackError as Error).message.slice(0, 700)}`,
+          "answer",
         );
       }
     }
     const outputTypes = envelope.output?.map((item) => item.type ?? "unknown").join(", ") || "none";
     throw new OpenAiCompatibleResponsesError(
       `AI model returned invalid structured data (${content.length} text chars; output types: ${outputTypes}): ${parsed.error.message.slice(0, 600)}`,
+      "answer",
     );
   }
   return parsed.data;

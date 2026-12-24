@@ -1,29 +1,32 @@
 "use server";
 
+import { docHome, docLink, parseDocHome } from "@/lib/cv/doc-home";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { llmConfigSchema, type ConfigKey } from "@/lib/config";
+import { type ConfigKey } from "@/lib/config";
 import { UPLOAD_DIR } from "@/lib/db";
 import * as repo from "@/lib/repo";
 import {
   getConfig,
   getProfile,
-  hasLlmApiKey,
   setConfig,
-  setLlmApiKey,
   setProfile,
 } from "@/lib/settings";
 import { readJobFields } from "@/lib/job-fields";
+import { FOLLOW_UP_NOTE, sentOnDay, withSalary } from "@/lib/apply-rules";
+import { isOpen, latestApplyRuns } from "@/lib/apply-runs";
+import { webUrl } from "@/lib/chrome-tab";
 import { changeStage } from "@/lib/stage-hooks";
 import { addWorkingDays } from "@/lib/working-days";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
 import { cvSourceKind, docxText, fetchGoogleDocText } from "@/lib/cv/read-source";
+import { fullLink } from "@/lib/cv/safe-href";
 import { applicantFromCv, cvFromMasterData, loadMasterData, normalizeCvDocUrl } from "@/lib/cv/master-docs";
-import { cvSchema, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
+import { ACTIVE_STAGES, cvSchema, STAGE_LABEL, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
 import { refilterJobs } from "@/lib/filters";
 import { saveAnswerSeeds } from "@/lib/answer-seeds";
 import { currentOwnerId } from "@/lib/auth";
@@ -45,30 +48,6 @@ export async function saveConfig(key: ConfigKey, value: unknown) {
     await setConfig(key, value);
     refresh();
     return { ok: true as const };
-  } catch (e) {
-    return { ok: false as const, error: (e as Error).message };
-  }
-}
-
-export async function saveLlmConfig(
-  value: unknown,
-  apiKey: string,
-  removeApiKey: boolean,
-) {
-  try {
-    const parsed = llmConfigSchema.parse(value);
-    const keyWillExist = apiKey.trim().length > 0 || (!removeApiKey && await hasLlmApiKey());
-    if (
-      (parsed.lightweightProvider === "openai_compatible" || parsed.writingProvider === "openai_compatible") &&
-      !keyWillExist
-    ) {
-      return { ok: false as const, error: "API key wajib diisi saat provider API dipilih." };
-    }
-    await setConfig("llm", parsed);
-    if (removeApiKey) await setLlmApiKey("");
-    else if (apiKey.trim()) await setLlmApiKey(apiKey);
-    refresh();
-    return { ok: true as const, apiKeyConfigured: await hasLlmApiKey() };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
   }
@@ -131,7 +110,10 @@ export async function applyAllEasyApply() {
   const left = limit - await repo.countAppliesToday();
   if (left <= 0) return { ok: false as const, error: `Batas harian (${limit}) sudah habis.` };
   const ready = await repo.listJobs({ stages: ["ready"], sort: "score" });
-  const candidates = await Promise.all(ready.map(async (job) => ({ job, tasks: await repo.activeTasksForJob(job.id) })));
+  const runs = await latestApplyRuns(ready.map((j) => j.id));
+  // A job an assistant works on, or filled in already, must not get a second form.
+  const free = ready.filter((j) => !isOpen(runs.get(j.id)?.status ?? "stopped"));
+  const candidates = await Promise.all(free.map(async (job) => ({ job, tasks: await repo.activeTasksForJob(job.id) })));
   const jobs = candidates
     .filter(({ job, tasks }) => job.apply_type === "easy_apply" && !tasks.some((task) => task.type === "apply"))
     .map(({ job }) => job)
@@ -163,30 +145,36 @@ export async function setJobStage(jobId: number, stage: Stage, message?: string)
 export async function markApplied(jobId: number, formData: FormData) {
   const before = await repo.getJob(jobId);
   if (!before) return { ok: false as const, error: "Lokernya nggak ketemu." };
+  // A page left open since before the reply came: "applied" would throw the job back.
+  if (before.stage === "accepted" || (before.stage !== "applied" && ACTIVE_STAGES.includes(before.stage))) {
+    return { ok: false as const, error: `Lamaran ini sudah sampai tahap ${STAGE_LABEL[before.stage]}. Muat ulang halamannya.` };
+  }
   const text = (k: string) => String(formData.get(k) ?? "").trim();
   const patch: Partial<JobRow> = {};
   const date = text("applied_on");
   if (date) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false as const, error: "Tanggalnya belum bener. Contoh: 2026-12-17." };
-    const now = new Date();
-    const at = new Date(`${date}T${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:00`);
-    if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 86_400_000) return { ok: false as const, error: "Tanggal kirim nggak bisa di masa depan." };
+    const at = sentOnDay(date);
+    if (!at) return { ok: false as const, error: "Tanggal kirimnya belum bener. Pilih hari ini atau sebelumnya." };
     patch.applied_at = at.toISOString();
   }
   const cv = text("cv_doc_url");
   if (cv) {
-    const url = normalizeCvDocUrl(cv) ?? (/^https?:\/\//i.test(cv) ? cv : null);
+    const url = normalizeCvDocUrl(cv, docHome((await getConfig("tailoring")).cvDocUrl)) ?? webUrl(cv)?.toString();
     if (!url) return { ok: false as const, error: "CV: tempel link (Google Docs, Drive) atau id tab kayak t.abc123." };
     patch.cv_doc_url = url;
     patch.cv_doc_label = text("cv_doc_label").slice(0, 120) || before.cv_doc_label || "CV";
-  } else if (text("cv_doc_label")) patch.cv_doc_label = text("cv_doc_label").slice(0, 120);
+  } else {
+    if (text("cv_doc_label")) patch.cv_doc_label = text("cv_doc_label").slice(0, 120);
+    // Emptied in the dialog: the linked CV is not the one that went out.
+    if (before.cv_doc_url && formData.has("cv_doc_url")) Object.assign(patch, { cv_doc_url: null, cv_doc_label: text("cv_doc_label").slice(0, 120) || null });
+  }
   const salary = text("salary_asked").slice(0, 80);
-  if (salary) patch.notes = [before.notes, `Salary asked: ${salary}`].filter(Boolean).join("\n");
+  if (salary) patch.notes = withSalary(before.notes, salary);
   const days = Math.max(0, Math.min(60, Math.round(Number(text("follow_up_days") || 0))));
   if (days > 0) {
     patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), days).toISOString();
-    patch.next_action_note = before.next_action_note || "Follow-up kalau belum dibalas";
-  }
+    patch.next_action_note = before.next_action_note || FOLLOW_UP_NOTE;
+  } else patch.next_action_at = null;
   await changeStage(jobId, "applied", "Lo kirim sendiri");
   if (Object.keys(patch).length) await repo.updateJob(jobId, patch);
   refresh();
@@ -217,7 +205,7 @@ export async function setCvDoc(jobId: number, formData: FormData) {
     refresh();
     return { ok: true as const };
   }
-  const url = normalizeCvDocUrl(raw);
+  const url = normalizeCvDocUrl(raw, docHome((await getConfig("tailoring")).cvDocUrl));
   if (!url) return { ok: false as const, error: "Tempel link Google Docs atau id tab, contohnya t.abc123." };
   const before = await repo.getJob(jobId);
   if (!before) return { ok: false as const, error: JOB_GONE };
@@ -250,9 +238,9 @@ export async function addManualJob(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const company = String(formData.get("company") ?? "").trim();
   if (!title || !company) return { ok: false as const, error: "Isi posisi dan perusahaannya dulu." };
-  const url = String(formData.get("url") ?? "").trim();
+  const url = fullLink(String(formData.get("url") ?? ""));
   // Only web links: the URL becomes a clickable "Open posting" link.
-  if (url && !/^https?:\/\//i.test(url)) return { ok: false as const, error: "Link loker harus diawali http:// atau https://" };
+  if (url && !/^https?:\/\//i.test(url)) return { ok: false as const, error: "Link lokernya nggak kebaca. Contoh: https://perusahaan.com/karier/123" };
   const stage = String(formData.get("stage") || "new") as Stage;
   if (!STAGES.includes(stage)) return { ok: false as const, error: "Pilih tahap dari daftar." };
   const description = String(formData.get("description") ?? "").trim();
@@ -306,7 +294,7 @@ export async function uploadCv(formData: FormData) {
   try {
     if (file instanceof File && file.size > 0) {
       const kind = cvSourceKind(file.name);
-      if (file.size > 15_000_000) return { ok: false as const, error: "That file is larger than 15 MB." };
+      if (file.size > 15_000_000) return { ok: false as const, error: "File-nya lebih dari 15 MB." };
       const bytes = Buffer.from(await file.arrayBuffer());
       if (kind === "pdf") {
         fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -315,20 +303,32 @@ export async function uploadCv(formData: FormData) {
         await repo.enqueueTask("parse_cv", { pdfPath: dest });
       } else if (kind === "docx" || kind === "text") {
         const rawText = kind === "docx" ? docxText(bytes) : bytes.toString("utf8").trim();
-        if (!rawText) return { ok: false as const, error: "That file has no text." };
+        if (!rawText) return { ok: false as const, error: "File-nya nggak ada teksnya. Kalau hasil scan, pakai versi yang teksnya bisa disalin." };
         await repo.enqueueTask("parse_cv", { rawText });
-      } else return { ok: false as const, error: "Upload a PDF, a Word .docx or a .txt file." };
+      } else return { ok: false as const, error: "Pakai file PDF, Word .docx, atau .txt." };
     } else if (link) {
       // Only docs.google.com is fetched: fetchGoogleDocText rejects every other address.
       await repo.enqueueTask("parse_cv", { rawText: await fetchGoogleDocText(link) });
+      // The same Doc is where new CVs go when the user keeps CVs in Google Docs.
+      const tailoring = await getConfig("tailoring");
+      if (!docHome(tailoring.cvDocUrl) && parseDocHome(link)) await setConfig("tailoring", { ...tailoring, cvDocUrl: docLink(parseDocHome(link)) });
     } else if (text) {
       await repo.enqueueTask("parse_cv", { rawText: text });
     } else {
-      return { ok: false as const, error: "Choose a file, paste a Google Docs link, or paste your CV text." };
+      return { ok: false as const, error: "Pilih file, tempel link Google Docs, atau tempel isi CV lo dulu." };
     }
   } catch (e) {
     return { ok: false as const, error: (e as Error).message.slice(0, 400) };
   }
+  refresh();
+  return { ok: true as const };
+}
+
+/** Remember which Google Doc holds the CVs. TrackJob only links to it; the assistant opens it. */
+export async function saveCvDocHome(link: string) {
+  const home = parseDocHome(link);
+  if (!home) return { ok: false as const, error: "Itu bukan link Google Docs. Buka dokumennya, lalu salin alamatnya dari browser." };
+  await setConfig("tailoring", { ...(await getConfig("tailoring")), cvHome: "docs", cvDocUrl: docLink(home) });
   refresh();
   return { ok: true as const };
 }

@@ -3,12 +3,13 @@
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
-import { applyFreeSourcePreset, saveConfig, scraperLogins, startScraperSignIn } from "@/app/actions";
+import { applyFreeSourcePreset, scraperLogins, startScraperSignIn } from "@/app/actions";
 import { Modal, Toggle } from "@/components/modal";
 import { Chip, CompanyLogo, fmtDate, num, SettingRow } from "@/components/ui";
 import { ATS_KINDS, BOARD_LABEL, sourceLabel, type RemoteBoard, type SearchConfig } from "@/lib/config";
 import type { SourceStat } from "@/lib/repo";
 import type { SessionSiteName } from "@/lib/session-status";
+import { saveSection } from "./actions";
 import { Advanced, CardSection, ChipList, Disclosure, NumberInput, RemovableChip, Rows, Select, TextRow } from "./fields";
 import { SettingsFrame, useDraft } from "./frame";
 import { extra, firecrawlOn, parseBoard, remoteBoardOn, setRemoteBoard, setWeb, webOn } from "./search-config";
@@ -24,7 +25,7 @@ const logo = (site: string) => (LOGOS.has(site) ? `/sites/${site}.png` : null);
 const REMOTE_ORDER: RemoteBoard[] = ["himalayas", "weworkremotely", "remoteok", "remotive"];
 
 export function SourcesSection({ initial, stats, minScore, logins }: { initial: SearchConfig; stats: SourceStat[]; minScore: number; logins: Logins }) {
-  const { value: cfg, setValue: set, dirty, markSaved, discard } = useDraft("sources", initial);
+  const { value: cfg, setValue: set, dirty, base, markSaved, discard } = useDraft("sources", initial);
   const xs = cfg.extraSources;
   const count = (...sources: string[]) => stats.filter((s) => sources.includes(s.source)).reduce((n, s) => n + s.jobs, 0);
   const found = (sources: string[], fallback: string) => {
@@ -43,8 +44,8 @@ export function SourcesSection({ initial, stats, minScore, logins }: { initial: 
       dirty={dirty}
       onDiscard={discard}
       onSave={async () => {
-        const res = await saveConfig("search", cfg);
-        if (res.ok) markSaved(cfg);
+        const res = await saveSection("search", base, cfg);
+        if (res.ok) markSaved(cfg, res.value);
         return res.ok ? res : { ok: false, error: saveError("search", res.error) };
       }}
       actions={<FreePreset dirty={dirty} />}

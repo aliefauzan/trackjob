@@ -5,14 +5,16 @@ import { updateSession } from "@/lib/supabase/proxy";
 const PUBLIC_PATHS = ["/login", "/auth/callback", "/auth/sign-in", "/auth/dev-sign-in", "/privacy", "/terms"];
 
 export async function proxy(request: NextRequest) {
-  const { response, user } = await updateSession(request);
+  const { response, user, offline } = await updateSession(request);
   const pathname = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
   if (!user && !isPublic) {
     const login = request.nextUrl.clone();
     login.pathname = "/login";
+    login.search = "";
     login.searchParams.set("next", pathname + request.nextUrl.search);
+    if (offline) login.searchParams.set("error", "offline");
     return NextResponse.redirect(login);
   }
 

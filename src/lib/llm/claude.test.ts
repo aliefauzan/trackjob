@@ -10,6 +10,9 @@ vi.mock("../db", () => ({ DATA_DIR: dir }));
 import { ClaudeError, runClaude } from "./claude";
 import { AssistantError } from "./cli";
 
+// These start real programs, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 /** A fake `claude` that records its arguments and answers with `envelope`. */
 function fakeClaude(envelope: unknown, exit = 0) {
   const file = path.join(dir, `claude-${Math.random().toString(36).slice(2)}`);
@@ -59,8 +62,8 @@ describe("runClaude", () => {
     const strict = { ...call, schema: z.object({ ok: z.literal("401 not logged in") }) };
     const mismatch = runClaude(strict, opts(fakeClaude({ structured_output: { ok: "sign in again" } }).bin));
     await expect(mismatch).rejects.toThrow(/401 not logged in/);
-    await expect(mismatch).rejects.toMatchObject({ kind: "other" });
-    await expect(runClaude(call, opts(fakeClaude("401 not logged in").bin))).rejects.toMatchObject({ kind: "other" });
+    await expect(mismatch).rejects.toMatchObject({ kind: "answer" });
+    await expect(runClaude(call, opts(fakeClaude("401 not logged in").bin))).rejects.toMatchObject({ kind: "answer" });
     await expect(runClaude(call, opts(fakeClaude({ is_error: true, result: "overloaded" }).bin))).rejects.toMatchObject({ kind: "other" });
   });
 
@@ -68,5 +71,29 @@ describe("runClaude", () => {
     const cli = fakeClaude({ structured_output: { ok: "yes" } });
     await expect(runClaude(call, opts(cli.bin))).rejects.toThrow(/^Claude /);
     await expect(runClaude(call, opts("/tidak/ada/claude"))).rejects.toThrow(/^Claude CLI not found/);
+  });
+
+  it("handles every kind of bad answer without crashing", async () => {
+    const raw = (out: string, exit = 0) => {
+      const file = path.join(dir, `raw-${Math.random().toString(36).slice(2)}`);
+      fs.writeFileSync(file, `#!/bin/sh\ncat >/dev/null\ncat <<'EOF'\n${out}\nEOF\nexit ${exit}\n`, { mode: 0o755 });
+      return runClaude(call, opts(file));
+    };
+    const answer = '{"structured_output":{"ok":true}}';
+    expect(await raw(`A new version is available {2.1}\n${answer}`)).toEqual({ ok: true });
+    expect(await raw(`{"result":"Here it is: {\\"ok\\":true} Good luck"}`)).toEqual({ ok: true });
+    await expect(raw("")).rejects.toThrow("Claude gave an empty answer");
+    for (const out of ["null", "[]", '{"structured_output":', '{"structured_output":{"ok":"maybe"}}', '{"result":""}', "{}"]) {
+      await expect(raw(out)).rejects.toMatchObject({ kind: "answer", message: expect.stringMatching(/^Claude /) });
+    }
+    await expect(raw('{"is_error":true,"result":null}')).rejects.toMatchObject({ kind: "other" });
+    // Plain text after a failed exit is the CLI talking, not an answer.
+    await expect(raw("Not logged in. Please run /login", 1)).rejects.toMatchObject({ kind: "login", message: expect.stringMatching(/^Claude CLI exited 1: Not logged in/) });
+  });
+
+  it("leaves the model out when the field in Settings is empty", async () => {
+    const cli = fakeClaude({ structured_output: { ok: true } });
+    await runClaude(call, { ...opts(cli.bin), model: " " });
+    expect(cli.seen().args).not.toContain("--model");
   });
 });

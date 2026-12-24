@@ -60,9 +60,9 @@ Lalu di dashboard:
 
 1. **Profile & CV** → upload PDF atau paste CV. Jadikan ini versi *terpanjang* — semua proyek, bullet, dan skill. Tailoring hanya memangkas & menyusun ulang, tidak menambah.
 2. **Profile & CV → Applicant details** → isi nomor HP, kota, ekspektasi gaji, dll (dipakai untuk isi form).
-3. **Settings** → query pencarian, filter, threshold skor, jadwal. **AI models** bisa mengalihkan scoring, pesan pendek, CV, cover letter, dan research ke API key + model pilihanmu. **CV tailoring → Portfolio folder** = repo yang berisi skill `job-apply-cv` (mis. `.../PORTO/Portfolio_V3`).
+3. **Pengaturan** → kata kunci, saringan, batas skor, jadwal. **Asisten AI** bisa mengalihkan scoring, pesan pendek, CV, cover letter, dan research ke API key + model pilihanmu. **Asisten AI → Lanjutan → Folder portfolio** = repo yang berisi skill `job-apply-cv` (mis. `.../PORTO/Portfolio_V3`).
 4. **Answer Bank** → jawab pertanyaan screening umum sekali saja.
-5. Klik **Run pipeline now** di Dashboard, atau nyalakan jadwal otomatis di Settings → Automation.
+5. Klik **Run pipeline now** di Dashboard, atau nyalakan jadwal otomatis di Pengaturan → Otomatis.
 
 ## Fitur
 
@@ -79,16 +79,16 @@ Lalu di dashboard:
 
 ## Hemat tenaga & kuota
 
-- **Filter sebelum scoring** (Settings → Job search): *Skip if posting asks for more than N years* membaca "3+ years of experience" / "minimal 3 tahun pengalaman", dan *Skip these seniority levels* membuang Mid-Senior/Director yang lolos filter LinkedIn. Tombol *Preview* / *Skip N jobs* menerapkannya ke lowongan lama yang masih "New".
+- **Filter sebelum scoring** (Pengaturan → Saringan): *Pengalaman maksimal yang diminta* membaca "3+ years of experience" / "minimal 3 tahun pengalaman", dan *Buang level ini* membuang Mid-Senior/Director yang lolos filter LinkedIn. Tombol *Cek dulu*, lalu *Lewati N loker*, menerapkannya ke lowongan lama yang masih "New".
 - **Performa query**: tiap query di Settings menampilkan jumlah job, rata-rata & skor terbaik, dan berapa yang ≥ threshold shortlist. Query lemah ditandai.
 - **Fakta kandidat** (Profile → Applicant details: kota sekarang, mau relokasi, kota lain, bisa mulai, level English) dikirim ke scoring & tailoring dan mengalahkan isi CV/portfolio (mis. kota lama).
 - **Answer Bank → From your profile**: isi jawaban screening umum dari Applicant details sekali klik.
 - **Approval Queue**: *Apply all Easy Apply* mengantre assistant untuk semua Easy Apply (berurutan, tetap kamu yang Submit); job company-site punya tombol *Open posting*.
-- **Notifikasi Telegram** (Settings → Notifications): setelah pipeline menghasilkan lamaran baru, bot mengirim daftar + link ke Approval Queue.
+- **Notifikasi Telegram** (Pengaturan → Notifikasi): setelah pipeline menghasilkan lamaran baru, bot mengirim daftar + link ke Approval Queue.
 
 ## Pilih asisten
 
-Semua kerjaan AI (nilai loker, baca dan tulis CV, surat, riset interview) dikerjakan satu asisten pilihan kamu, pakai langganan kamu sendiri. Pilih di **Settings → AI models**, atau lewat terminal:
+Semua kerjaan AI (nilai loker, baca dan tulis CV, surat, riset interview) dikerjakan satu asisten pilihan kamu, pakai langganan kamu sendiri. Pilih di **Pengaturan → Asisten AI**, atau lewat terminal:
 
 ```bash
 pnpm tj assistant          # asisten yang dipakai sekarang
@@ -110,7 +110,7 @@ Setelah ganti asisten, klik **Cek koneksi** di Settings atau jalankan `pnpm chec
 
 ## Model AI via API
 
-Buka **Settings → AI models**:
+Buka **Pengaturan → Asisten AI**:
 
 1. Untuk scoring/pesan pendek, pilih **API (OpenAI-compatible)** pada *Lightweight tasks*.
 2. Untuk parsing CV, tailoring/revisi, cover letter, dan interview research, pilih **API (OpenAI-compatible)** pada *Writing & research*.
@@ -122,12 +122,12 @@ Scraping tidak memakai AI. Writing memakai endpoint `/responses` milik provider;
 ## Aturan main yang sengaja dibuat
 
 - **Tidak pernah submit otomatis.** Apply assistant membuka LinkedIn di browser yang terlihat, mengisi form, upload CV, lalu berhenti di tombol *Submit application* (disorot oranye). Kamu yang klik. Ini menjaga akun LinkedIn kamu aman dari deteksi bot dan memastikan tiap lamaran kamu cek.
-- **Scraping tanpa login.** Pencarian lowongan pakai endpoint publik LinkedIn (yang dipakai saat logout), jadi akunmu tidak terlibat. Ada jeda acak antar request (Settings → Automation).
+- **Scraping tanpa login.** Pencarian lowongan pakai endpoint publik LinkedIn (yang dipakai saat logout), jadi akunmu tidak terlibat. Ada jeda acak antar request (Pengaturan → Otomatis).
 - **CV tidak dikarang.** Prompt tailoring melarang menambah skill, angka, jabatan, atau tanggal yang tidak ada di sumber bukti. Setiap CV hasil tailor menampilkan daftar "apa yang diubah" untuk kamu cek.
 
 ## Tailoring CV (skill `job-apply-cv`)
 
-Kalau **Settings → CV tailoring → Portfolio folder** diisi, tailoring memakai skill `job-apply-cv` dari repo itu (aset dibaca langsung, jadi update di sana langsung kepakai):
+Kalau **Pengaturan → Asisten AI → Lanjutan → Folder portfolio** diisi, tailoring memakai skill `job-apply-cv` dari repo itu (aset dibaca langsung, jadi update di sana langsung kepakai):
 
 1. Model writing memecah lowongan jadi requirement atomik (must / nice / responsibility / tiap tool) → keyword persis ejaan lowongan, status `covered` atau `gap`.
 2. CV2 ditulis dari `assets/content-library.json` + contoh `assets/examples/*.json`; fakta tambahan di `src/data/` dilampirkan sebagai evidence terbatas saat memakai Codex atau API, atau dibaca lewat tool lokal saat memakai Claude.
@@ -221,6 +221,6 @@ Menambah sumber lowongan baru (JobStreet, Glints, …): buat scraper di `src/lib
 
 - **Task tetap "queued"** → worker tidak jalan. Pakai `pnpm dev` (bukan `pnpm web`).
 - **"… CLI not found"** → pasang asistennya, lihat [Pilih asisten](#pilih-asisten). **"… not logged in" atau 401** → jalankan perintah login asisten itu di terminal.
-- **API error 401** → ganti API key di Settings → AI models. **404/model not found** → cek base URL dan model ID persis dari provider.
+- **API error 401** → ganti API key di Pengaturan → Asisten AI. **404/model not found** → cek base URL dan model ID persis dari provider.
 - **LinkedIn rate-limit (HTTP 429/999)** → naikkan delay di Settings, kurangi pages per query, coba lagi nanti.
 - **Apply assistant tidak menemukan tombol** → selector LinkedIn kadang berubah; browser dibiarkan terbuka supaya kamu bisa lanjut manual.

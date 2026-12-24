@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { runCodex } from "./codex";
+
+// These start real programs, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 let dir: string;
 const schema = z.object({ ok: z.boolean(), note: z.string().optional() });
@@ -101,7 +104,7 @@ describe("runCodex", () => {
     // Codex dies right after repeating the prompt, without an error line of its own.
     for (const stderr of ["", "Killed: 9"]) await expect(runCodex(ad, { bin: fakeCodex({ stderr }).bin, model: "" })).rejects.toMatchObject({ kind: "other" });
     const strict = { ...call, schema: z.object({ ok: z.literal("401 not logged in") }) };
-    await expect(runCodex(strict, { bin: fakeCodex({ answer: '{"ok":"x"}' }).bin, model: "" })).rejects.toMatchObject({ kind: "other" });
+    await expect(runCodex(strict, { bin: fakeCodex({ answer: '{"ok":"x"}' }).bin, model: "" })).rejects.toMatchObject({ kind: "answer" });
   });
 
   it("reports an answer that is not JSON or does not match", async () => {

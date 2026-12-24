@@ -4,6 +4,7 @@ import * as repo from "./repo";
 import { fetchDetail, politeDelay, RateLimitedError } from "./scraper/linkedin";
 import { enrichFullAds, FULL_AD_LIKE, FULL_AD_SOURCES, type FullAdJob } from "./scraper/full-ads";
 import type { JobRow } from "./types";
+import { changeStage } from "./stage-hooks";
 
 export type Progress = (msg: string) => void;
 
@@ -80,7 +81,9 @@ export async function enrichLinkedin(opts: { all: boolean }, progress: Progress,
       closed++;
       node.sub("linkedin", "closed");
       await repo.updateJob(job.id, { filter_reason: "LinkedIn: no longer accepting applications" });
-      await repo.setStage(job.id, "skipped", "Closed on LinkedIn (no longer accepting applications)");
+      // The job was read minutes ago: one that was sent meanwhile keeps its stage.
+      const now = await repo.getJob(job.id);
+      if (now && ["new", "shortlisted", "ready"].includes(now.stage)) await changeStage(job.id, "skipped", "Closed on LinkedIn (no longer accepting applications)");
     }
     updated++;
     node.sub("linkedin", "updated");

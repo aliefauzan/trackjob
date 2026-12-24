@@ -2,11 +2,11 @@
 
 import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
-import { refilterExisting, saveConfig } from "@/app/actions";
+import { refilterExisting } from "@/app/actions";
 import { Modal, Toggle } from "@/components/modal";
 import { num, SettingRow } from "@/components/ui";
 import type { SearchConfig, SeniorityKey } from "@/lib/config";
-import { skipStale } from "./actions";
+import { saveSection, skipStale } from "./actions";
 import { AddFrom, Advanced, CardSection, ChipList, NumberSelect, Pills, RemovableChip, Rows } from "./fields";
 import { exampleText } from "./filter-reason";
 import { SettingsFrame, useDraft } from "./frame";
@@ -15,7 +15,7 @@ import { saveError } from "./sections";
 const LEVELS: [SeniorityKey, string][] = [["internship", "Magang"], ["entry", "Entry"], ["associate", "Associate"], ["mid_senior", "Mid-senior"], ["director", "Director"], ["executive", "Executive"]];
 
 export function FiltersSection({ initial, staleCount, staleDays }: { initial: SearchConfig; staleCount: number; staleDays: number }) {
-  const { value: cfg, setValue: set, dirty, markSaved, discard } = useDraft("filters", initial);
+  const { value: cfg, setValue: set, dirty, base, markSaved, discard } = useDraft("filters", initial);
   const patch = (p: Partial<SearchConfig>) => set((c) => ({ ...c, ...p }));
   const remote = (p: Partial<SearchConfig["remoteBoards"]>) => set((c) => ({ ...c, remoteBoards: { ...c.remoteBoards, ...p } }));
   const levels = new Map(LEVELS);
@@ -28,8 +28,8 @@ export function FiltersSection({ initial, staleCount, staleDays }: { initial: Se
       dirty={dirty}
       onDiscard={discard}
       onSave={async () => {
-        const res = await saveConfig("search", cfg);
-        if (res.ok) markSaved(cfg);
+        const res = await saveSection("search", base, cfg);
+        if (res.ok) markSaved(cfg, res.value);
         return res.ok ? res : { ok: false, error: saveError("search", res.error) };
       }}
     >

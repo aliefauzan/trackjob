@@ -29,7 +29,7 @@ export function NewJobForm() {
     >
       <div>
         <label className="label" htmlFor="new-url">Link loker</label>
-        <input id="new-url" name="url" type="url" className="input" placeholder="https://" />
+        <input id="new-url" name="url" type="text" inputMode="url" className="input" placeholder="https://" />
       </div>
       <div className="grid gap-5 sm:grid-cols-2 sm:gap-x-3.5">
         <div>

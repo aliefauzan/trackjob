@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import zlib from "node:zlib";
+import { fullLink } from "./safe-href";
 
 /**
  * Read a CV from where people actually keep it: a public Google Docs link,
@@ -26,7 +27,7 @@ export function cvSourceKind(input: string): CvSourceKind | null {
 export function googleDocExportUrl(link: string): string | null {
   let u: URL;
   try {
-    u = new URL(link.trim());
+    u = new URL(fullLink(link));
   } catch {
     return null;
   }
@@ -43,19 +44,19 @@ const MAX_CV_CHARS = 60_000;
 /** Download the text of a Google Doc that is shared as "Anyone with the link". */
 export async function fetchGoogleDocText(link: string): Promise<string> {
   const url = googleDocExportUrl(link);
-  if (!url) throw new Error("That is not a Google Docs link. Open the Doc and copy the address from the browser.");
+  if (!url) throw new Error("Itu bukan link Google Docs. Buka dokumennya, lalu salin alamatnya dari browser.");
   const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(30_000) });
   const host = new URL(res.url).hostname;
   const google = host === "docs.google.com" || host.endsWith(".googleusercontent.com");
   if (!res.ok || !google || !(res.headers.get("content-type") ?? "").startsWith("text/plain")) {
-    throw new Error('Google did not give the text of that Doc. Share it as "Anyone with the link" (Viewer), then try again.');
+    throw new Error("Google Docs-nya nggak bisa dibaca. Bagikan dulu sebagai \"Siapa saja yang memiliki link\", lalu coba lagi. Kalau nggak mau dibuka ke publik, download jadi PDF dan upload filenya.");
   }
   const text = (await res.text()).replace(/^﻿/, "").trim();
-  if (!text) throw new Error("That Google Doc is empty.");
+  if (!text) throw new Error("Google Docs-nya kosong.");
   if (text.length > MAX_CV_CHARS) {
     throw new Error(
-      `That Doc has ${text.length.toLocaleString("en")} characters, too long for one CV. ` +
-        "If it has several tabs, open the tab with your CV and copy the address again (it must contain ?tab=…).",
+      `Dokumennya ${text.length.toLocaleString("id-ID")} karakter, kepanjangan buat satu CV. ` +
+        "Kalau isinya banyak tab, buka tab CV lo, lalu salin alamatnya lagi (harus ada ?tab=…).",
     );
   }
   return text;
@@ -105,7 +106,7 @@ export function docxText(file: Buffer): string {
   } catch {
     xml = null;
   }
-  if (!xml) throw new Error("Could not read that Word file. Save it again as .docx (not .doc), or export it as PDF.");
+  if (!xml) throw new Error("File Word-nya nggak kebaca. Simpan ulang sebagai .docx (bukan .doc), atau jadikan PDF.");
   return xml
     .toString("utf8")
     .replace(/<w:tab\b[^>]*\/>/g, "\t")
@@ -130,13 +131,13 @@ export async function readCvSource(input: string): Promise<{ rawText: string } |
   if (!kind) {
     throw new Error(
       /^https?:\/\//i.test(input.trim())
-        ? "Only Google Docs links are supported. For another site, download the CV as PDF first."
-        : "Unsupported CV file. Use a PDF, a Word .docx, a .txt file, or a public Google Docs link.",
+        ? "Cuma link Google Docs yang bisa. Dari situs lain, download CV-nya jadi PDF dulu."
+        : "File ini nggak bisa dipakai. Pakai PDF, Word .docx, .txt, atau link Google Docs.",
     );
   }
-  if (!fs.existsSync(input)) throw new Error(`CV file not found: ${input}`);
+  if (!fs.existsSync(input)) throw new Error(`File CV nggak ketemu: ${input}`);
   if (kind === "pdf") return { pdfPath: input };
   const rawText = kind === "docx" ? docxText(fs.readFileSync(input)) : fs.readFileSync(input, "utf8").trim();
-  if (!rawText) throw new Error("That CV file has no text.");
+  if (!rawText) throw new Error("File CV-nya nggak ada teksnya. Kalau hasil scan, pakai versi yang teksnya bisa disalin.");
   return { rawText };
 }

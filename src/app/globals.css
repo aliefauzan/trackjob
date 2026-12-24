@@ -408,6 +408,12 @@ input[type="radio"] {
   }
 }
 
+/* On paper only the page itself: a fixed bar would come back on every sheet. */
+@media print {
+  .app-sidebar, .mobile-tabbar, .skip-link { display: none; }
+  .app-inset { margin: 0; border: 0; background: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

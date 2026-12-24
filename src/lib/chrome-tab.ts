@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
  * Brings a tab that is already open in the user's Chrome to the front. The assistant leaves the
  * filled-in form there; a normal link would open a second, empty form.
  *
- * Two fixed scripts: one lists the tabs, one focuses a tab by its id. Which tab it is gets decided
+ * Two fixed scripts: one lists the tabs of one Chrome process, one focuses a tab by its id. Which tab it is gets decided
  * here, in `matchTab`. Nothing from a URL ever becomes part of a script: values go in as arguments.
  */
 
@@ -37,81 +37,103 @@ export function webUrl(value: string): URL | null {
 const JOB_KEY = /^(gh_jid|jk|jid|id|token|job|job_?id|currentjobid|req|req_?id|requisition_?id|posting_?id|vacancy_?id)$/i;
 
 const place = (u: URL) => {
-  // "#/apply/12" is a path in single-page sites; "#section" is not.
-  const route = u.hash.startsWith("#/") ? u.hash.replace(/\/+$/, "") : "";
+  // "#/apply/12" and "#!/apply/12" are paths in single-page sites; "#section" is not.
+  const route = /^#!?\//.test(u.hash) ? u.hash.replace(/\/+$/, "") : "";
   return `${u.host.replace(/^www\./, "").toLowerCase()}${u.pathname.replace(/\/+$/, "")}${route}`;
 };
 
 /**
  * The open tab that shows this form: same host and path. The query may differ, but never in a
- * value that names the job, because that is another application. The tab that shares the most of
- * the query wins, then the first one.
+ * value that names the job, because that is another application or the list of all jobs. The tab
+ * that shares the most of the query wins, then the first one. A site can also move on to a page
+ * below the form's own ("/jobs/12" to "/jobs/12/apply"): that tab counts when the address ends in
+ * something with a number in it, like a job id, and no tab matches exactly.
  */
 export function matchTab<T extends { url: string }>(target: string, tabs: T[]): T | null {
   const want = webUrl(target);
   if (!want) return null;
+  const at = place(want);
+  const deeper = /\/[^/]*\d[^/]*$/.test(at) ? `${at}/` : null;
   let best: { tab: T; shared: number } | null = null;
   for (const tab of tabs) {
     const have = webUrl(tab.url);
-    if (!have || place(have) !== place(want)) continue;
-    let shared = 0;
+    if (!have) continue;
+    const exact = place(have) === at;
+    if (!exact && !(deeper && place(have).startsWith(deeper))) continue;
+    let shared = exact ? 0 : -1000;
     let other = false;
     for (const [k, v] of want.searchParams) {
       const theirs = have.searchParams.get(k);
       if (theirs === v) shared++;
-      else if (theirs !== null && JOB_KEY.test(k)) other = true;
+      else if (JOB_KEY.test(k)) other = true;
     }
     if (!other && (!best || shared > best.shared)) best = { tab, shared };
   }
   return best?.tab ?? null;
 }
 
-// `is running` first, so the check never starts Chrome.
-export const LIST_TABS = `on run
-  if application id "com.google.Chrome" is not running then return ""
-  set out to ""
-  -- "tab" means a browser tab inside the tell block.
-  set sep to character id 9
-  tell application id "com.google.Chrome"
-    repeat with w in windows
-      repeat with t in tabs of w
-        set out to out & (id of t) & sep & (URL of t) & linefeed
-      end repeat
-    end repeat
-  end tell
-  return out
-end run`;
+/**
+ * The user's Chrome windows, by process. By name ("Google Chrome") macOS picks any running copy, and
+ * that can be the one Playwright started to read job sites. Those copies carry a debugging option.
+ */
+export function chromePids(ps: string): string[] {
+  return ps.split("\n").flatMap((line) => {
+    // The helpers live at ".../Google Chrome Helper", Canary and the test build at ".../Google Chrome Canary".
+    const m = /^\s*(\d+)\s+\/.*?\/MacOS\/Google Chrome(?:\s+((?:-|\/|[a-z]+:).*))?$/.exec(line.trimEnd());
+    return m && !/(^|\s)--(headless|remote-debugging-(pipe|port))\b/.test(m[2] ?? "") ? [m[1]] : [];
+  });
+}
 
-export const FOCUS_TAB = `on run argv
-  set wanted to item 1 of argv
-  tell application id "com.google.Chrome"
-    repeat with w in windows
-      set i to 0
-      repeat with t in tabs of w
-        set i to i + 1
-        if ((id of t) as text) is wanted then
-          set active tab index of w to i
-          if minimized of w then set minimized of w to false
-          set index of w to 1
-          activate
-          return "ok"
-        end if
-      end repeat
-    end repeat
-  end tell
-  return "closed"
-end run`;
+/**
+ * ScriptingBridge, because it is the only one that really talks to a process: with two copies open,
+ * AppleScript's `application id` and JavaScript's `Application(pid)` both answer from whichever they
+ * like. It stays silent when macOS refuses, so `Application(pid)` goes first, for the error it throws.
+ * A process id never starts Chrome.
+ */
+const CHROME = `ObjC.import("ScriptingBridge");
+function chromeWindows(pid) {
+  Application(pid).windows.length;
+  const app = $.SBApplication.applicationWithProcessIdentifier(pid);
+  const list = app.valueForKey("windows").get;
+  return { app, windows: Array.from({ length: list.count }, (_, i) => list.objectAtIndex(i)) };
+}
+const texts = (w, name) => ObjC.deepUnwrap(w.valueForKey("tabs").arrayByApplyingSelector(name)).map(String);
+`;
 
-export type RunScript = (script: string, args: string[]) => Promise<string>;
+export const LIST_TABS = `${CHROME}function run(argv) {
+  const out = [];
+  for (const w of chromeWindows(Number(argv[0])).windows) {
+    const ids = texts(w, "id"), urls = texts(w, "URL");
+    ids.forEach((id, i) => out.push(id + "\\t" + urls[i]));
+  }
+  return out.join("\\n");
+}`;
 
-const osascript: RunScript = (script, args) =>
+export const FOCUS_TAB = `${CHROME}function run(argv) {
+  const { app, windows } = chromeWindows(Number(argv[0]));
+  for (const w of windows) {
+    const i = texts(w, "id").indexOf(argv[1]);
+    if (i < 0) continue;
+    w.setValueForKey($(i + 1), "activeTabIndex");
+    if (ObjC.unwrap(w.valueForKey("minimized"))) w.setValueForKey($(false), "minimized");
+    w.setValueForKey($(1), "index");
+    app.activate;
+    return "ok";
+  }
+  return "closed";
+}`;
+
+export type Run = (file: string, args: string[]) => Promise<string>;
+
+const exec: Run = (file, args) =>
   new Promise((resolve, reject) => {
     // The first call waits for the macOS permission question, so the limit is generous.
-    execFile("/usr/bin/osascript", ["-e", script, ...args], { timeout: 30_000, maxBuffer: 4_000_000 }, (error, stdout, stderr) => {
+    execFile(file, args, { timeout: 30_000, maxBuffer: 8_000_000 }, (error, stdout, stderr) => {
       if (error) reject(new Error(stderr || error.message));
       else resolve(stdout);
     });
   });
+const script = (run: Run, source: string, args: string[]) => run("/usr/bin/osascript", ["-l", "JavaScript", "-e", source, ...args]);
 
 export function parseTabs(out: string): ChromeTab[] {
   return out.split("\n").flatMap((line) => {
@@ -120,15 +142,20 @@ export function parseTabs(out: string): ChromeTab[] {
   });
 }
 
-export async function focusChromeTab(url: string, run: RunScript = osascript, platform: string = process.platform): Promise<FocusResult> {
+export async function focusChromeTab(url: string, run: Run = exec, platform: string = process.platform): Promise<FocusResult> {
   if (!webUrl(url)) return fail("invalid");
   if (platform !== "darwin") return fail("unsupported");
+  // -1743: the user said no to "TrackJob wants to control Chrome".
+  const why = (e: unknown) => (/-1743|not authori[sz]ed/i.test((e as Error).message) ? "permission" : "failed");
   try {
-    const tab = matchTab(url, parseTabs(await run(LIST_TABS, [])));
-    if (!tab) return fail("closed");
-    return (await run(FOCUS_TAB, [tab.id])).trim() === "ok" ? { ok: true } : fail("closed");
+    const pids = chromePids(await run("/bin/ps", ["-axwwo", "pid=,command="]));
+    // One copy that does not answer must not hide the tab in another.
+    const answers = await Promise.allSettled(pids.map(async (pid) => parseTabs(await script(run, LIST_TABS, [pid])).map((t) => ({ ...t, pid }))));
+    const tab = matchTab(url, answers.flatMap((a) => (a.status === "fulfilled" ? a.value : [])));
+    if (tab) return (await script(run, FOCUS_TAB, [tab.pid, tab.id])).trim() === "ok" ? { ok: true } : fail("closed");
+    const problems = answers.flatMap((a) => (a.status === "rejected" ? [why(a.reason)] : []));
+    return fail(problems.includes("permission") ? "permission" : problems.length ? "failed" : "closed");
   } catch (e) {
-    // -1743: the user said no to "TrackJob wants to control Chrome".
-    return fail(/-1743|not authori[sz]ed/i.test((e as Error).message) ? "permission" : "failed");
+    return fail(why(e));
   }
 }

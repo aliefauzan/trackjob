@@ -148,7 +148,10 @@ export async function setKeywordsFromCv(location = "Indonesia"): Promise<string[
   const [cfg, profile] = await Promise.all([getConfig("search"), getProfile()]);
   if (!profile.cv || !isDefaultQueries(cfg.queries)) return [];
   const keywords = await suggestKeywords(profile.cv);
-  await setConfig("search", { ...cfg, queries: keywords.map((k) => ({ keywords: k, location, enabled: true, remoteOnly: false })) });
+  // Read again: the AI needs up to a minute, and settings may be saved meanwhile.
+  const now = await getConfig("search");
+  if (!isDefaultQueries(now.queries)) return [];
+  await setConfig("search", { ...now, queries: keywords.map((k) => ({ keywords: k, location, enabled: true, remoteOnly: false })) });
   return keywords;
 }
 
@@ -160,6 +163,8 @@ export interface SetupStep {
   href: string;
   /** Optional steps do not count against "setup finished". */
   optional?: boolean;
+  /** Needed before a job search makes sense. The other steps only help to fill in forms. */
+  forSearch?: boolean;
 }
 
 export async function setupSteps(): Promise<SetupStep[]> {
@@ -171,12 +176,12 @@ export async function setupSteps(): Promise<SetupStep[]> {
   // Only the stored result: this runs on every visit to the Today page, so it must not call the AI.
   const [assistant, apiKey] = await Promise.all([lastAssistantStatus((await getConfig("llm")).assistant), hasLlmApiKey().catch(() => false)]);
   return [
-    { done: assistant?.state === "connected" || apiKey, label: "Connect an AI assistant", href: "/settings?tab=ai" },
-    { done: !!profile.cv, label: "Upload your master CV", href: "/profile" },
+    { done: assistant?.state === "connected" || apiKey, label: "Connect an AI assistant", href: "/settings?tab=ai", forSearch: true },
+    { done: !!profile.cv, label: "Upload your master CV", href: "/profile", forSearch: true },
     { done: !!applicant.email, label: "Fill in your applicant details", href: "/profile/data" },
     { done: !!(applicant.availableFrom || applicant.preferredLocations.length || applicant.willingToRelocate), label: "Say where you can work and when you can start", href: "/profile/data" },
-    { done: search.queries.some((q) => q.enabled) && !isDefaultQueries(search.queries), label: "Set your job search keywords", href: "/settings?tab=keywords" },
-    { done: sources >= 3, label: "Switch on job sources (one click: free preset)", href: "/settings?tab=sources" },
+    { done: search.queries.some((q) => q.enabled) && !isDefaultQueries(search.queries), label: "Set your job search keywords", href: "/settings?tab=keywords", forSearch: true },
+    { done: sources >= 3, label: "Switch on job sources (one click: free preset)", href: "/settings?tab=sources", forSearch: true },
     { done: answered >= 8, label: `Answer the common form questions (${answered} answered)`, href: "/answers" },
     { done: !!status.threads?.signedInAt, label: "Sign in to Threads for the scraper", href: "/settings?tab=sources#accounts", optional: true },
     { done: !!status.linkedin?.signedInAt, label: "Sign in to LinkedIn for the scraper", href: "/settings?tab=sources#accounts", optional: true },

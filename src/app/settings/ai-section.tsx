@@ -1,12 +1,14 @@
 "use client";
 
+import { parseDocHome } from "@/lib/cv/doc-home";
 import { BookOpen, ChartNoAxesColumn, ExternalLink, FileText, type LucideIcon } from "lucide-react";
 import { useState } from "react";
-import { saveConfig, saveLlmConfig, testLightweightAi, testWritingAi } from "@/app/actions";
+import { testLightweightAi, testWritingAi } from "@/app/actions";
 import { Toggle } from "@/components/modal";
 import { SettingRow } from "@/components/ui";
 import type { LlmConfig, TailoringConfig } from "@/lib/config";
 import { failureReason } from "@/lib/task-failure";
+import { saveAi, saveSection } from "./actions";
 import { Advanced, CardSection, CheckButton, Disclosure, NumberSelect, Rows, Segmented, Select, TextRow } from "./fields";
 import { SettingsFrame, useDraft } from "./frame";
 import { saveError } from "./sections";
@@ -26,7 +28,7 @@ const JOBS = (docs: boolean): [LucideIcon, string, string][] => [
 ];
 
 export function AiSection({ initialLlm, initialTailoring, keySaved, skills }: { initialLlm: LlmConfig; initialTailoring: TailoringConfig; keySaved: boolean; skills: SkillOptions }) {
-  const { value, setValue, dirty: edited, markSaved, discard } = useDraft("ai", { llm: initialLlm, tailoring: initialTailoring });
+  const { value, setValue, dirty: edited, base, markSaved, discard } = useDraft("ai", { llm: initialLlm, tailoring: initialTailoring });
   const { llm, tailoring } = value;
   const set = (p: Partial<LlmConfig>) => setValue((v) => ({ ...v, llm: { ...v.llm, ...p } }));
   const setModel = (p: Partial<{ light: string; writing: string }>) => {
@@ -44,17 +46,26 @@ export function AiSection({ initialLlm, initialTailoring, keySaved, skills }: { 
   const dirty = edited || apiKey !== "" || removeKey;
 
   const save = async () => {
-    const a = await saveLlmConfig(llm, apiKey, removeKey);
+    // Fields of a provider that is not used are hidden: a half-typed one must not block Save with an error nobody can see.
+    const sent = {
+      tailoring,
+      llm: {
+        ...llm,
+        ...(lightApi ? {} : { lightweightApiModel: base.llm.lightweightApiModel, lightweightApiBaseUrl: base.llm.lightweightApiBaseUrl }),
+        ...(writingApi ? {} : { writingApiModel: base.llm.writingApiModel, writingApiBaseUrl: base.llm.writingApiBaseUrl }),
+      },
+    };
+    const a = await saveAi(base.llm, sent.llm, apiKey, removeKey);
     if (!a.ok) return { ok: false as const, error: saveError("llm", a.error) };
     setApiKey("");
-    setHasKey(a.apiKeyConfigured);
+    setHasKey(!!a.keySaved);
     setRemoveKey(false);
-    const b = await saveConfig("tailoring", tailoring);
+    const b = await saveSection("tailoring", base.tailoring, tailoring);
     if (!b.ok) {
-      markSaved({ llm, tailoring: initialTailoring });
+      markSaved({ llm, tailoring: base.tailoring }, { llm: a.value, tailoring: base.tailoring });
       return { ok: false as const, error: `Setelan asisten sudah kesimpan, setelan CV belum. ${saveError("tailoring", b.error)}` };
     }
-    markSaved(value);
+    markSaved(value, { llm: a.value, tailoring: b.value });
     return { ok: true as const };
   };
 
@@ -99,6 +110,14 @@ export function AiSection({ initialLlm, initialTailoring, keySaved, skills }: { 
                 </label>
               ))}
             </div>
+            {tailoring.cvHome === "docs" && (
+              <div className="mt-3.5">
+                <label className="label" htmlFor="cv-doc-url">Link Google Docs lo</label>
+                <input id="cv-doc-url" type="text" inputMode="url" className="input" value={tailoring.cvDocUrl} onChange={(e) => setCv({ cvDocUrl: e.target.value })} placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
+                {tailoring.cvDocUrl.trim() && !parseDocHome(tailoring.cvDocUrl) && <p role="alert" className="mt-1.5 text-[14px] leading-5 text-destructive">Itu bukan link Google Docs.</p>}
+                <p className="mt-1.5 text-[14px] leading-5 text-muted-foreground">Buka tab CV lo yang paling lengkap, lalu salin alamatnya dari browser. Kalau kosong, dipakai yang di .env.local.</p>
+              </div>
+            )}
           </fieldset>
           <SettingRow title="Revisi CV otomatis" sub="Sampai semua syarat kebahas">
             <NumberSelect label="Revisi CV otomatis" className="w-[170px]" values={[0, 1, 2, 3, 4, 5]} text={(n) => (n ? `Maksimal ${n} kali` : "Nggak direvisi")} value={tailoring.maxRevisions} onChange={(v) => setCv({ maxRevisions: v })} />

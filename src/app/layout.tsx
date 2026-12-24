@@ -8,6 +8,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { bestMatches } from "@/lib/best-matches";
 import { activeRun } from "@/lib/hunt/store";
 import * as repo from "@/lib/repo";
+import { latestApplyRuns } from "@/lib/apply-runs";
 import { todayTasks } from "@/lib/today";
 import { ACTIVE_STAGES } from "@/lib/types";
 import "./globals.css";
@@ -56,7 +57,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   }
 
   const [open, matches, hunting] = await Promise.all([repo.listJobs({ stages: ["ready", ...ACTIVE_STAGES], limit: 2000 }), bestMatches(), huntRunning()]);
-  const count: Record<string, number> = { "/": todayTasks(open).length, "/jobs": matches.jobs.length, "/lamaran": open.length };
+  const runs = await latestApplyRuns(open.filter((j) => j.stage === "ready").map((j) => j.id));
+  const count: Record<string, number> = { "/": todayTasks(open, runs).length, "/jobs": matches.jobs.length, "/lamaran": open.length };
 
   return (
     <html lang="id" className={`${geist.variable} h-full antialiased`}>
@@ -103,7 +105,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         </nav>
 
         {/* Task cards: over the bottom of the page on a phone, in the empty part of the sidebar on a laptop. */}
-        <div className="pointer-events-none fixed right-4 bottom-24 z-50 w-[min(22rem,calc(100vw-2rem))] lg:right-auto lg:bottom-3 lg:left-3 lg:w-50">
+        <div className="pointer-events-none fixed right-4 bottom-24 print:hidden z-50 w-[min(22rem,calc(100vw-2rem))] lg:right-auto lg:bottom-3 lg:left-3 lg:w-50">
           <div className="pointer-events-auto">
             <TaskWatcher />
           </div>

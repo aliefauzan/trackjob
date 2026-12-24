@@ -14,7 +14,7 @@ TrackJob never submits an application and never types a password. You do both.
 ## Choose an assistant
 
 One assistant does all the AI work: ratings, CVs, letters and interview research. It uses your own subscription.
-Choose it in Settings → AI models, or with `pnpm tj assistant <claude|codex|antigravity>`.
+Choose it in Pengaturan → Asisten AI, or with `pnpm tj assistant <claude|codex|antigravity>`.
 
 | | Claude Code | Codex | Antigravity |
 |---|---|---|---|
@@ -193,7 +193,7 @@ Stages: `new`, `shortlisted`, `ready`, `applied`, `screening`, `assessment`, `in
 |---|---|
 | `--note "text"` | Message on the timeline |
 | `--date 2026-12-14` | When you applied |
-| `--cv <url or tab id>` | The CV that was sent. A Google Docs tab id needs `CV_DOC_URL` in `.env.local` |
+| `--cv <url or tab id>` | The CV that was sent. A Google Docs tab id needs a saved CV Google Doc (`pnpm tj docs link <link>`) |
 | `--cv-label "name"` | Label for that CV (default: the old label, or `CV`) |
 | `--salary "text"` | The salary you asked for. It is added to the notes |
 | `--contact "Name <mail>"` | Recruiter or HR contact |
@@ -369,6 +369,7 @@ Example: `pnpm tj mail add --company Example --summary "Interview invitation" --
 ### docs
 
 `pnpm tj docs` prints where CVs are kept, the address of the CV Google Doc, and what the assistant last saw in it.
+`pnpm tj docs link <link>` saves which Google Doc holds the CVs. Copy the address with the tab of the full CV open.
 `pnpm tj docs set <file.json>` saves what the assistant saw. TrackJob cannot open the document, and it warns when the document is almost full (100 tabs).
 
 The file: `{"tabs": 42, "groups": [{"name": "Backend", "cvs": ["CV - Example"]}], "waiting": []}`.

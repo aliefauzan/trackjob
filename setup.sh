@@ -33,6 +33,8 @@ BRANCH="${TRACKJOB_BRANCH:-}"
 APP_DIR="${TRACKJOB_DIR:-$HOME/trackjob}"
 LOCAL_DIR="${TRACKJOB_LOCAL_DIR:-$HOME/trackjob-local}"
 CV_PATH="${1:-}"
+# The script changes folder later: keep a relative path to the CV working.
+if [ -n "$CV_PATH" ] && [ -f "$CV_PATH" ]; then CV_PATH="$(cd "$(dirname "$CV_PATH")" && pwd)/$(basename "$CV_PATH")"; fi
 LOGIN_EMAIL="me@trackjob.localhost"
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
@@ -136,6 +138,15 @@ admin() { curl -fsS -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE
 user_id() { admin "$API_URL/auth/v1/admin/users?per_page=200" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const u=(JSON.parse(s).users||[]).find(x=>x.email===process.argv[1]);process.stdout.write(u?u.id:"")})' "$LOGIN_EMAIL"; }
 if [ -f .env.local ]; then
   info ".env.local exists: kept as it is."
+  # The database was reset since then: make the account again, with the login that .env.local holds.
+  saved() { sed -n "s/^$1=//p" .env.local | tail -1; }
+  if [ "$(saved SUPABASE_DATABASE_URL)" = "$DB_URL" ] && [ "$(saved TRACKJOB_DEV_LOGIN_EMAIL)" = "$LOGIN_EMAIL" ] && [ -n "$(saved TRACKJOB_DEV_LOGIN_PASSWORD)" ] && [ -z "$(user_id)" ]; then
+    admin -X POST "$API_URL/auth/v1/admin/users" -d "{\"email\":\"$LOGIN_EMAIL\",\"password\":\"$(saved TRACKJOB_DEV_LOGIN_PASSWORD)\",\"email_confirm\":true}" >/dev/null
+    USER_ID="$(user_id)"
+    [ -n "$USER_ID" ] || die "could not create the local account again."
+    sed -i '' "s/^TRACKJOB_OWNER_ID=.*/TRACKJOB_OWNER_ID=$USER_ID/" .env.local
+    info "The database was empty: the local account is back."
+  fi
   grep -q '^TRACKJOB_LOCAL_DIR=' .env.local || printf '\n# Where the local Supabase stack lives (used by pnpm launch).\nTRACKJOB_LOCAL_DIR=%s\n' "$LOCAL_DIR" >> .env.local
 else
   PASSWORD="$(openssl rand -hex 16)"
@@ -184,9 +195,9 @@ ASSISTANT="${TRACKJOB_ASSISTANT:-}"
 if [ -z "$ASSISTANT" ]; then
   ANSWER="$(ask "Pakai asisten apa? 1) Claude Code 2) Codex 3) Antigravity (Enter = $CURRENT):")"
   case "$ANSWER" in
-    1) ASSISTANT="claude" ;;
-    2) ASSISTANT="codex" ;;
-    3) ASSISTANT="antigravity" ;;
+    1|[Cc]laude*) ASSISTANT="claude" ;;
+    2|[Cc]odex*) ASSISTANT="codex" ;;
+    3|[Aa]ntigravity*) ASSISTANT="antigravity" ;;
     *) ASSISTANT="$CURRENT" ;;
   esac
 fi
@@ -216,6 +227,10 @@ else
     info "Log in to $AI_NAME in the browser window that opens ($AI_PLAN)."
     ai_login </dev/tty || true
   fi
+  # Claude Code before 2.1.329 signs itself out again and again on some Macs.
+  if [ "$ASSISTANT" = "claude" ] && have claude && [ "$(printf '%s\n' 2.1.329 "$(claude --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)" | sort -V | head -1)" != "2.1.329" ]; then
+    info "Your Claude Code is old and can lose its login. Update it: claude update   (with Homebrew: brew upgrade --cask claude-code)"
+  fi
   if ai_ok; then info "$AI_NAME is logged in."
   else info "$AI_NAME is not logged in. Jobs will be found but not rated. Later: $AI_LOGIN"; fi
 fi
@@ -225,8 +240,8 @@ step "6/7 Your CV, keywords and job sources"
 if [ -z "$CV_PATH" ]; then
   CV_PATH="$(ask "Your CV: drag a PDF or Word file here, or paste a public Google Docs link. Press Enter to add it later in the app:")"
   CV_PATH="${CV_PATH%\"}"; CV_PATH="${CV_PATH#\"}"; CV_PATH="${CV_PATH%\'}"; CV_PATH="${CV_PATH#\'}"
-  # Finder drag-and-drop escapes spaces with a backslash.
-  CV_PATH="${CV_PATH//\\ / }"; CV_PATH="${CV_PATH% }"
+  # Finder drag-and-drop puts a backslash before spaces, brackets and other signs.
+  CV_PATH="${CV_PATH//\\/}"; CV_PATH="${CV_PATH% }"
 fi
 if [ -n "$CV_PATH" ]; then pnpm -s firstrun --cv "$CV_PATH" || info "First-run setup had a problem. Open the app and finish the checklist on the Hari ini page."
 else pnpm -s firstrun || info "First-run setup had a problem. Open the app and finish the checklist on the Hari ini page."; fi

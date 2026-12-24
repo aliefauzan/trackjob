@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { Modal } from "@/components/modal";
 import { Banner, PageHead, Tabs } from "@/components/ui";
+import { mergeEdits } from "@/lib/config";
 import { settingsTabs, type SectionKey } from "./sections";
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
@@ -17,7 +18,11 @@ export type SaveResult = { ok: true } | { ok: false; error: string };
  */
 const drafts = new Map<string, { base: string; value: unknown }>();
 
-/** A section's form value, whether it differs from what is saved, and a way to mark it saved. */
+/**
+ * A section's form value, whether it differs from what is saved, and a way to mark it saved.
+ * `base` is what the form started from. `markSaved(sent, stored)` takes what the server stored, which can
+ * hold edits from another tab, and keeps what was typed while the save was on its way.
+ */
 export function useDraft<T>(tab: SectionKey, initial: T) {
   const [first] = useState(() => {
     const base = JSON.stringify(initial);
@@ -31,7 +36,11 @@ export function useDraft<T>(tab: SectionKey, initial: T) {
     if (dirty) drafts.set(tab, { base: saved, value });
     else drafts.delete(tab);
   }, [tab, dirty, saved, value]);
-  return { value, setValue, dirty, markSaved: (v: T) => setSaved(JSON.stringify(v)), discard: () => drafts.delete(tab) };
+  const markSaved = (sent: T, stored: T = sent) => {
+    setSaved(JSON.stringify(stored));
+    setValue((now) => mergeEdits(sent, now, stored));
+  };
+  return { value, setValue, dirty, base: JSON.parse(saved) as T, markSaved, discard: () => drafts.delete(tab) };
 }
 
 /** Asks before a click leaves the page with unsaved edits. Closing the tab gets the browser's own question. */
@@ -83,7 +92,7 @@ export function SettingsFrame({ tab, title, sub, actions, dirty, onSave, onDisca
       try {
         res = await onSave();
       } catch {
-        res = { ok: false, error: "TrackJob nggak jawab. Cek apakah masih jalan, lalu coba lagi." };
+        res = { ok: false, error: "TrackJob nggak jawab. Cek apakah masih jalan dan lo masih masuk, lalu coba lagi. Isian lo masih ada di sini." };
       }
       setResult(res);
       clear();

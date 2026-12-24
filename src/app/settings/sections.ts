@@ -35,12 +35,20 @@ export function settingsTabs(active: SectionKey | "activity") {
 
 const FIELD: Partial<Record<ConfigKey, string>> = { search: "pencarian", automation: "jadwal", llm: "asisten", tailoring: "CV", notify: "Telegram" };
 
+/** Fields that are typed by hand, under the name they have on the page. */
+const NAME: Record<string, string> = {
+  lightweightApiModel: "Model buat nilai loker",
+  lightweightApiBaseUrl: "Alamat API buat nilai loker (diawali https://)",
+  writingApiModel: "Model buat nulis",
+  writingApiBaseUrl: "Alamat API buat nulis (diawali https://)",
+};
+
 /** The server answers a bad value with zod's JSON: name the field instead of printing that. */
 export function saveError(key: ConfigKey, error: string): string {
   try {
     const issues = JSON.parse(error) as { path?: (string | number)[] }[];
     const paths = [...new Set(issues.map((i) => (i.path ?? []).join(".")).filter(Boolean))];
-    if (paths.length) return `Ada isian ${FIELD[key] ?? ""} yang belum pas: ${paths.join(", ")}`.replace("  ", " ");
+    if (paths.length) return `Ada isian ${FIELD[key] ?? ""} yang belum pas: ${paths.map((p) => NAME[p] ?? p).join(", ")}`.replace("  ", " ");
   } catch {
     // Not zod: a plain message.
   }

@@ -1,15 +1,13 @@
 import { currentOwnerId } from "./auth";
 import { getDb } from "./db";
 import { decryptSecret, encryptSecret } from "./secret";
-import { configSchemas, type ConfigKey, type ConfigOf } from "./config";
+import { configSchemas, readConfig, type ConfigKey, type ConfigOf } from "./config";
 import { cvSchema, type Cv } from "./types";
 
 export async function getConfig<K extends ConfigKey>(key: K): Promise<ConfigOf<K>> {
   const ownerId = await currentOwnerId();
   const [row] = await getDb()<{ value: string }[]>`select value from settings where owner_id = ${ownerId} and key = ${key}`;
-  const raw = row ? safeJson(row.value) : {};
-  const parsed = configSchemas[key].safeParse(raw ?? {});
-  return (parsed.success ? parsed.data : configSchemas[key].parse({})) as ConfigOf<K>;
+  return readConfig(key, safeJson(row?.value));
 }
 
 export async function setConfig<K extends ConfigKey>(key: K, value: unknown): Promise<ConfigOf<K>> {
@@ -26,17 +24,33 @@ const LLM_API_KEY_SETTING = "llm_api_key";
 
 /** API key stays server-side. TRACKJOB_AI_API_KEY overrides the saved value. */
 export async function getLlmApiKey(): Promise<string> {
+  const stored = await storedLlmApiKey();
+  try {
+    return decryptSecret(stored);
+  } catch {
+    // The crypto error says "unable to authenticate data", which reads like a login problem.
+    throw new Error("API key yang tersimpan nggak bisa dibuka lagi, karena TRACKJOB_SECRET_KEY di .env.local berubah. Isi ulang key-nya di Pengaturan, Asisten AI.");
+  }
+}
+
+async function storedLlmApiKey(): Promise<string> {
   const fromEnv = process.env.TRACKJOB_AI_API_KEY?.trim();
   if (fromEnv) return fromEnv;
   const ownerId = await currentOwnerId();
   const [row] = await getDb()<{ value: string }[]>`
     select value from settings where owner_id = ${ownerId} and key = ${LLM_API_KEY_SETTING}
   `;
-  return row ? decryptSecret(row.value.trim()) : "";
+  return row?.value.trim() ?? "";
 }
 
+/** False for a key that can no longer be opened: the settings page then asks for a new one instead of failing. */
 export async function hasLlmApiKey(): Promise<boolean> {
-  return (await getLlmApiKey()).length > 0;
+  const stored = await storedLlmApiKey();
+  try {
+    return decryptSecret(stored).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 export async function setLlmApiKey(apiKey: string): Promise<void> {
