@@ -52,4 +52,17 @@ describe("runAssistant", () => {
     m.llm = { ...m.llm, assistant: "codex", codexCliPath: "/tidak/ada/codex" };
     await expect(runAssistant("light", call)).rejects.toThrow(/^Codex /);
   });
+
+  it("keeps Antigravity off for background work unless it is allowed on purpose", async () => {
+    const bin = path.join(m.dir, "agy");
+    fs.writeFileSync(bin, `#!/bin/sh\ntouch "$0.ran"\necho '{"status":"SUCCESS","structured_output":{"ok":true}}'\n`, { mode: 0o755 });
+    m.llm = { assistant: "antigravity", antigravityCliPath: bin };
+    vi.stubEnv("TRACKJOB_ALLOW_ANTIGRAVITY", "");
+    await expect(runAssistant("light", call)).rejects.toThrow(
+      "Antigravity error: not enabled for background work until its file access can be limited. Use an API key in Settings, or pick Claude Code or Codex.",
+    );
+    expect(fs.existsSync(`${bin}.ran`)).toBe(false);
+    vi.stubEnv("TRACKJOB_ALLOW_ANTIGRAVITY", "1");
+    expect(await runAssistant("light", call)).toEqual({ ok: true });
+  });
 });

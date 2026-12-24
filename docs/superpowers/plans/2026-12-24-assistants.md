@@ -191,8 +191,10 @@ Kalau prompt lebih dari 100.000 karakter, tulis ke `prompt.md` di folder kerja d
 
 **Belum pasti aman.** Menurut dokumennya, `agy -p` jalan di mode `auto`, dan sejak v1.5.14 mode itu boleh membaca file di luar folder kerja tanpa izin. `--mode` tidak punya nilai yang mematikannya. Step 1 harus menemukan caranya dulu: aturan `permissions.deny` khusus folder kerja, atau `--agent` tanpa alat baca file. Kalau tidak ada, Antigravity hanya dipakai lewat skill di sesi user sendiri, dan nilai loker otomatis di server memakai API key.
 
+**Keputusan 24 Desember:** adapter dan tesnya dibuat dari dokumen, tapi `runAssistant` menolak Antigravity kecuali env `TRACKJOB_ALLOW_ANTIGRAVITY=1`. Env itu hanya untuk menjalankan Step 1 dan 6. Gerbangnya baru dibuka setelah Step 1 lolos.
+
 - [ ] **Step 1: Pasang dan cek CLI asli.** Minta izin user untuk memasang `agy`, lalu user login. Jalankan contoh `--json-schema` dari `https://antigravity.google/docs/cli/headless/`, dan simpan bentuk jawabannya sebagai fixture. Kalau bentuknya beda dari rencana ini, ikuti yang asli dan catat bedanya. Lalu jalankan tes perintah titipan dari Tugas 2 Step 6. **Kalau tidak ada cara yang lolos, berhenti di sini dan lapor ke user.**
-- [ ] **Step 2: Tulis tes yang gagal dengan CLI palsu**
+- [x] **Step 2: Tulis tes yang gagal dengan CLI palsu**
 
 ```ts
 expect(args).toContain("--sandbox");
@@ -202,11 +204,11 @@ await expect(runAntigravity(callError("authentication required"), o)).rejects.to
 expect(isiPromptMd.length).toBeGreaterThan(180_000);                              // prompt panjang lewat file
 ```
 
-- [ ] **Step 3: Jalankan `pnpm vitest run src/lib/llm/antigravity.test.ts`.** Harus gagal: modul belum ada.
-- [ ] **Step 4: Implementasi, lalu sambungkan ke `runAssistant`.**
-- [ ] **Step 5: Jalankan lagi.** Harus lulus.
+- [x] **Step 3: Jalankan `pnpm vitest run src/lib/llm/antigravity.test.ts`.** Harus gagal: modul belum ada.
+- [x] **Step 4: Implementasi, lalu sambungkan ke `runAssistant`.**
+- [x] **Step 5: Jalankan lagi.** Harus lulus.
 - [ ] **Step 6: Tes nyata.** Sama dengan Tugas 2 Step 5. Tambah satu bahan interview untuk memastikan riset web jalan tanpa izin berbahaya. Kalau riset web ditolak, tulis aturan `permissions.allow` yang paling sempit di `docs/CLI.md`.
-- [ ] **Step 7: Commit** `feat(llm): support Antigravity as the assistant`
+- [x] **Step 7: Commit** `feat(llm): support Antigravity as the assistant`
 
 ---
 
