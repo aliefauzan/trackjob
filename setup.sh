@@ -216,6 +216,10 @@ else
     info "Log in to $AI_NAME in the browser window that opens ($AI_PLAN)."
     ai_login </dev/tty || true
   fi
+  # Claude Code before 2.1.329 signs itself out again and again on some Macs.
+  if [ "$ASSISTANT" = "claude" ] && have claude && [ "$(printf '%s\n' 2.1.329 "$(claude --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)" | sort -V | head -1)" != "2.1.329" ]; then
+    info "Your Claude Code is old and can lose its login. Update it: claude update   (with Homebrew: brew upgrade --cask claude-code)"
+  fi
   if ai_ok; then info "$AI_NAME is logged in."
   else info "$AI_NAME is not logged in. Jobs will be found but not rated. Later: $AI_LOGIN"; fi
 fi

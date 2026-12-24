@@ -65,7 +65,7 @@ describe("docxText", () => {
     expect(docxText(zipOf("word/document.xml", xml))).toBe("Sari Wijaya\nR&D\t2024 – 2026");
   });
   it("gives a clear error for a file that is not a .docx", () => {
-    expect(() => docxText(Buffer.from("not a zip"))).toThrow(/Word file/);
-    expect(() => docxText(zipOf("other.xml", "<a/>"))).toThrow(/Word file/);
+    expect(() => docxText(Buffer.from("not a zip"))).toThrow(/File Word/);
+    expect(() => docxText(zipOf("other.xml", "<a/>"))).toThrow(/File Word/);
   });
 });

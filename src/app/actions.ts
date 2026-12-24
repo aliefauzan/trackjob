@@ -301,7 +301,7 @@ export async function uploadCv(formData: FormData) {
   try {
     if (file instanceof File && file.size > 0) {
       const kind = cvSourceKind(file.name);
-      if (file.size > 15_000_000) return { ok: false as const, error: "That file is larger than 15 MB." };
+      if (file.size > 15_000_000) return { ok: false as const, error: "File-nya lebih dari 15 MB." };
       const bytes = Buffer.from(await file.arrayBuffer());
       if (kind === "pdf") {
         fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -310,9 +310,9 @@ export async function uploadCv(formData: FormData) {
         await repo.enqueueTask("parse_cv", { pdfPath: dest });
       } else if (kind === "docx" || kind === "text") {
         const rawText = kind === "docx" ? docxText(bytes) : bytes.toString("utf8").trim();
-        if (!rawText) return { ok: false as const, error: "That file has no text." };
+        if (!rawText) return { ok: false as const, error: "File-nya nggak ada teksnya. Kalau hasil scan, pakai versi yang teksnya bisa disalin." };
         await repo.enqueueTask("parse_cv", { rawText });
-      } else return { ok: false as const, error: "Upload a PDF, a Word .docx or a .txt file." };
+      } else return { ok: false as const, error: "Pakai file PDF, Word .docx, atau .txt." };
     } else if (link) {
       // Only docs.google.com is fetched: fetchGoogleDocText rejects every other address.
       await repo.enqueueTask("parse_cv", { rawText: await fetchGoogleDocText(link) });
@@ -322,7 +322,7 @@ export async function uploadCv(formData: FormData) {
     } else if (text) {
       await repo.enqueueTask("parse_cv", { rawText: text });
     } else {
-      return { ok: false as const, error: "Choose a file, paste a Google Docs link, or paste your CV text." };
+      return { ok: false as const, error: "Pilih file, tempel link Google Docs, atau tempel isi CV lo dulu." };
     }
   } catch (e) {
     return { ok: false as const, error: (e as Error).message.slice(0, 400) };

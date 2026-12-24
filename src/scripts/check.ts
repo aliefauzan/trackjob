@@ -9,6 +9,7 @@ import { runAsOwner } from "../lib/auth";
 import { llmConfigSchema } from "../lib/config";
 import { closeDb, getDb } from "../lib/db";
 import { ASSISTANTS } from "../lib/llm/assistant-info";
+import { claudeLosesLogin } from "../lib/llm/cli-version";
 import { checkAssistant, probeAssistant, type AssistantStatus } from "../lib/llm/assistants";
 import { appUp, dbUp, dockerUp, has, localAppUrl, localDir, pendingMigrations } from "../lib/local-stack";
 import { readSessionStatus } from "../lib/session-status";
@@ -68,6 +69,8 @@ async function main() {
     const { state, detail } = ai ?? (await probeAssistant(llm.assistant, llm));
     const fix = { connected: "", login: `Run: ${loginCommand}`, missing: `Install it: ${installHint}   (or pick another assistant or an API key in Pengaturan → Asisten AI)`, error: detail }[state];
     line(state === "connected", `AI assistant answers: ${label}`, fix);
+    const old = llm.assistant === "claude" ? claudeLosesLogin(llm.cliPath) : null;
+    if (old) line("warn", `Claude Code ${old} can lose its login on macOS`, "Update it, then log in once more: claude update   (with Homebrew: brew upgrade --cask claude-code)");
   }
   line(fs.existsSync("/Applications/Google Chrome.app") ? true : "warn", "Google Chrome (Glints and JobStreet scraping)", "brew install --cask google-chrome");
 
