@@ -398,6 +398,23 @@ export function mergeEdits<T>(base: T, value: T, current: T): T {
     const names = new Set([...Object.keys(current), ...Object.keys(value), ...Object.keys(base)]);
     return Object.fromEntries([...names].map((n) => [n, mergeEdits(base[n], value[n], current[n])])) as T;
   }
-  return JSON.stringify(base) === JSON.stringify(value) ? current : value;
+  if (JSON.stringify(base) === JSON.stringify(value)) return current;
+  return Array.isArray(base) && Array.isArray(value) && Array.isArray(current) ? (mergeLists(base, value, current) as T) : value;
+}
+
+/** What an entry of a list is called: its text, or the texts of a keyword or a company. Its switches can change. */
+const entryKey = (x: unknown) => JSON.stringify(isPlain(x) ? Object.values(x).filter((v) => typeof v === "string") : x);
+
+/** A company added here and one added in another tab are both in the list; one that was removed there stays away. */
+function mergeLists(base: unknown[], value: unknown[], current: unknown[]): unknown[] {
+  const byKey = (list: unknown[]) => new Map(list.map((x) => [entryKey(x), x]));
+  const [was, now, mine] = [base, current, value].map(byKey);
+  return [
+    ...value.flatMap((x) => {
+      const key = entryKey(x);
+      return !was.has(key) ? [x] : now.has(key) ? [mergeEdits(was.get(key), x, now.get(key))] : [];
+    }),
+    ...current.filter((x) => !was.has(entryKey(x)) && !mine.has(entryKey(x))),
+  ];
 }
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

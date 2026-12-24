@@ -78,6 +78,14 @@ describe("mergeEdits", () => {
     expect(merged).toMatchObject({ excludeCompanies: ["A", "B"], postedWithin: "day", extraSources: { kalibrr: true, gigs: true } });
     expect(merged.postedWithinHours).toBeUndefined();
   });
+
+  it("keeps what two tabs added to one list, and what either of them removed or switched off", () => {
+    const query = (keywords: string, enabled = true) => ({ keywords, location: "Indonesia", enabled, remoteOnly: false });
+    const start = { names: ["A", "B", "C"], queries: [query("Satu"), query("Dua"), query("Tiga")] };
+    const other = { names: ["A", "B", "Lain"], queries: [query("Satu", false), query("Dua"), query("Empat")] };
+    const mine = { names: ["B", "C", "Gw"], queries: [query("Satu"), query("Dua", false), query("Tiga"), query("Lima")] };
+    expect(mergeEdits(start, mine, other)).toEqual({ names: ["B", "Gw", "Lain"], queries: [query("Satu", false), query("Dua", false), query("Lima"), query("Empat")] });
+  });
 });
 
 describe("matchSchema (LLM scoring output)", () => {
