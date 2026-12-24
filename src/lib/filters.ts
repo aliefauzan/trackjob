@@ -51,8 +51,27 @@ export function requiredYears(text: string): { years: number; snippet: string } 
 export const ADDED_BY_HAND = "Added by hand";
 export const addedByHand = (job: { source?: string; search_query?: string | null }) => job.source === "manual" || !!job.search_query?.startsWith(ADDED_BY_HAND);
 
-/** In Indonesia "Staff IT" or "Fullstack Developer Staff" is a plain employee, not the level above senior ("Staff Engineer"). */
-const PLAIN_STAFF = /\bstaff\s+(?:it|web|programmer)\b|\b(?:it|web|programmer|developer|engineer)\s+staff\b(?!\s+(?:\w+\s+)?(?:engineer|developer)\b)/i;
+/** In Indonesia "Staff IT", "IT Support Staff" or "Fullstack Developer Staff" is a plain employee, not the level above senior ("Staff Engineer"). */
+const PLAIN_STAFF = /\bstaff\s+(?:it|web|programmer)\b|\b(?:it|web|programmer|developer|engineer)\s+staff\b(?!\s+(?:\w+\s+)?(?:engineer|developer)\b)|\bit\b.*\bstaff\s*$|\bmember of technical staff\b/i;
+/** "Staff Backend Developer" at a "PT …" or "CV …" is the same plain employee. */
+const LOCAL_COMPANY = /^(?:pt|cv)\b/i;
+const JUNIOR_TITLE = /\b(?:junior|jr|intern(?:ship)?|magang|fresh ?grad(?:uate)?s?|entry[- ]level)\b/i;
+
+/** The title without level words that do not raise the bar: "Staff IT", "Software Architect Intern", "Junior & Senior Web Developer". */
+export function plainTitle(title: string, company = ""): string {
+  let t = title;
+  if (PLAIN_STAFF.test(t) || (LOCAL_COMPANY.test(company.trim()) && /^staff\b.*\b(?:developer|programmer)\b/i.test(t.trim()))) t = t.replace(/\bstaff\b/gi, " ");
+  if (JUNIOR_TITLE.test(t)) t = t.replace(/\b(?:senior|sr|lead|principal|architect|expert)\b/gi, " ");
+  return t;
+}
+
+/** The ad itself is open to beginners. LinkedIn puts "Mid-Senior level" on many of these: it is the default of its form. */
+export function openToJuniors(job: { title: string; description_text?: string | null }): boolean {
+  if (JUNIOR_TITLE.test(job.title)) return true;
+  const desc = job.description_text ?? "";
+  const asked = requiredYears(desc);
+  return asked ? asked.years <= 2 : /\bfresh ?grad(?:uate)?s?\b[^.\n]{0,40}\b(?:welcome|dipersilakan|silakan|bisa|boleh)\b|\b(?:open to|welcome|terbuka (?:untuk|bagi))\b[^.\n]{0,20}\bfresh ?grad/i.test(desc);
+}
 
 /** What the stored ad says about itself: the last day to apply passed since it was found, or it is a page of many jobs or a course. */
 export function notOpenReason(job: { title: string; description_text?: string | null }): string | null {
@@ -65,13 +84,14 @@ export function filterReason(
   job: { title: string; company: string; description_text?: string | null; seniority?: string | null },
   cfg: SearchConfig,
 ): string | null {
-  const t = cfg.excludeTitleKeywords.find((k) => containsWord(job.title, k) && !(k.trim().toLowerCase() === "staff" && PLAIN_STAFF.test(job.title)));
+  const title = plainTitle(job.title, job.company);
+  const t = cfg.excludeTitleKeywords.find((k) => containsWord(title, k));
   if (t) return `title contains "${t}"`;
   const c = cfg.excludeCompanies.find((k) => job.company.toLowerCase().includes(k.trim().toLowerCase()) && k.trim());
   if (c) return `excluded company "${c}"`;
   const s = job.seniority?.trim().toLowerCase();
   const senior = s ? cfg.excludeSeniority.find((k) => SENIORITY_LABEL[k].toLowerCase() === s) : undefined;
-  if (senior) return `seniority "${SENIORITY_LABEL[senior]}"`;
+  if (senior && !(senior === "mid_senior" && openToJuniors(job))) return `seniority "${SENIORITY_LABEL[senior]}"`;
   const desc = job.description_text ?? "";
   const d = cfg.excludeDescriptionKeywords.find((k) => containsWord(desc, k));
   if (d) return `description contains "${d}"`;

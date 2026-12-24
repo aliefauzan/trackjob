@@ -86,9 +86,31 @@ describe("filterReason", () => {
 
   it("excludes by LinkedIn seniority label", () => {
     const c = cfg({ excludeSeniority: ["mid_senior"] });
-    expect(filterReason({ ...job, seniority: "Mid-Senior level" }, c)).toBe('seniority "Mid-Senior level"');
-    expect(filterReason({ ...job, seniority: "mid-senior LEVEL" }, c)).toBe('seniority "Mid-Senior level"');
-    expect(filterReason(job, c)).toBeNull();
+    const plain = { ...job, description_text: "Swift and SwiftUI." };
+    expect(filterReason({ ...plain, seniority: "Mid-Senior level" }, c)).toBe('seniority "Mid-Senior level"');
+    expect(filterReason({ ...plain, seniority: "mid-senior LEVEL" }, c)).toBe('seniority "Mid-Senior level"');
+    expect(filterReason({ ...plain, seniority: "Mid-Senior level", description_text: "At least 3 years of experience." }, c)).toBe('seniority "Mid-Senior level"');
+    expect(filterReason(plain, c)).toBeNull();
+  });
+
+  it("believes the ad over LinkedIn's level when the ad is open to beginners", () => {
+    const c = cfg({ excludeSeniority: ["mid_senior", "director"] });
+    const ad = (over: object) => filterReason({ ...job, description_text: "Docker and CI/CD.", seniority: "Mid-Senior level", ...over }, c);
+    expect(ad({ title: "Jr. DevOps Engineer" })).toBeNull();
+    expect(ad({ title: "DevOps Engineer (Junior - Middle)" })).toBeNull();
+    expect(ad({ description_text: "Minimum of 1–2 years of experience in AI/ML Engineering." })).toBeNull();
+    expect(ad({ description_text: "Welcome for fresh graduates with internship experience." })).toBeNull();
+    expect(ad({ title: "Junior Engineer", seniority: "Director" })).toBe('seniority "Director"');
+  });
+
+  it("keeps a title that names a beginner level next to a higher one", () => {
+    const c = cfg({ excludeTitleKeywords: ["Senior", "Architect", "Lead", "Manager"] });
+    const why = (title: string) => filterReason({ ...job, title }, c);
+    expect(why("Software Architect Intern")).toBeNull();
+    expect(why("Junior & Senior Full Stack Web Developer")).toBeNull();
+    expect(why("Test Automation Engineer (junior- senior level)")).toBeNull();
+    expect(why("Middle to Senior Data Engineer")).toBe('title contains "Senior"');
+    expect(why("IT Supervisor / Junior Manager")).toBe('title contains "Manager"');
   });
 
   it("excludes by description keyword", () => {
