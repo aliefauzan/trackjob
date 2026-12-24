@@ -13,6 +13,7 @@ import {
   type ThreadMessage,
 } from "../outreach";
 import { runLightweight } from "./lightweight";
+import { plainText } from "./plain-text";
 import { runWriting } from "./writing";
 
 const MAX_JD_CHARS = 12_000;
@@ -71,14 +72,14 @@ async function languageRule(match: Match | null): Promise<string> {
 // ---------------------------------------------------------------------------
 
 export async function parseCv(rawText: string): Promise<Cv> {
-  return runWriting({
+  return plainText(await runWriting({
     schema: cvSchema,
     system:
       "You convert résumé text into structured JSON. Copy facts verbatim; do not embellish, summarize away detail, or invent anything. " +
       "Keep every bullet point. Preserve dates as written. Use empty strings/arrays for missing fields.",
     prompt: `Convert this CV into the JSON schema.\n\n<cv>\n${rawText.slice(0, 40_000)}\n</cv>`,
     timeoutMs: 240_000,
-  });
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -110,7 +111,7 @@ const facts = (block: string) => (block ? `\n\n${block}` : "");
 
 export async function scoreJob(job: JobRow, evidence: string): Promise<Match> {
   const candidateFacts = await candidateFactsBlock();
-  return runLightweight({
+  return plainText(await runLightweight({
     schema: matchSchema,
     system:
       "You are a pragmatic technical recruiter. Judge how well a candidate fits a job based ONLY on the candidate evidence given (a CV, or a content library of approved CV bullets plus skill lists). " +
@@ -127,7 +128,7 @@ export async function scoreJob(job: JobRow, evidence: string): Promise<Match> {
       "an onsite role in the candidate's current city, in a place they're happy to work, or anywhere when they're willing to relocate is NOT a location gap; remote roles never are.",
     prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<candidate_evidence>\n${evidence}\n</candidate_evidence>${facts(candidateFacts)}`,
     timeoutMs: 120_000,
-  });
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -138,7 +139,7 @@ export async function tailorForJob(job: JobRow, cv: Cv, match: Match | null) {
   const [applicant, language, extra, candidateFacts, declared] = await Promise.all([
     getConfig("applicant"), languageRule(match), extraInstructions(), candidateFactsBlock(), declaredSkills(),
   ]);
-  return runWriting({
+  return plainText(await runWriting({
     schema: tailorSchema,
     system: `You are an expert CV writer who tailors a candidate's CV to a specific job WITHOUT ever misrepresenting them.
 
@@ -167,7 +168,7 @@ ${language}${extra}`,
       location: applicant.city || cv.contact.location,
     })}\n</candidate_contact>${facts(declared)}${facts(candidateFacts)}`,
     timeoutMs: 360_000,
-  });
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +225,7 @@ const CV2_FORMAT = `CV JSON (CV2), same shape as the reference examples:
 export async function tailorCv2(job: JobRow, assets: PortfolioAssets, match: Match | null) {
   const examples = BASE_EXAMPLES.map((n) => `<example name="${n}">\n${assets.examples[n]}\n</example>`).join("\n");
   const [language, extra, candidateFacts] = await Promise.all([cv2Language(match), extraInstructions(), candidateFactsBlock()]);
-  return runWriting({
+  const answer = await runWriting({
     schema: cv2TailorSchema,
     tools: ["Read", "Grep", "Glob"],
     addDirs: [assets.dataDir],
@@ -268,6 +269,8 @@ ${language}${extra}`,
     }<content_library>\n${assets.library}\n</content_library>\n\n${declaredSkillsBlock(assets)}${facts(candidateFacts)}\n\n<reference_examples>\n${examples}\n</reference_examples>\n\nToday: ${new Date().toISOString().slice(0, 10)}. Portfolio data dir: ${assets.dataDir}`,
     timeoutMs: 900_000,
   });
+  // The CV itself keeps its marks: the CV2 layout prints them in bold.
+  return { ...answer, coverLetter: plainText(answer.coverLetter), email: plainText(answer.email) };
 }
 
 /** One fix-up round after the coverage checker failed. */
@@ -301,7 +304,7 @@ ${CV2_FORMAT}`,
 
 export async function buildPrepPack(job: JobRow, cv: Cv, stage: string, match: Match | null) {
   const [language, extra] = await Promise.all([languageRule(match), extraInstructions()]);
-  return runWriting({
+  return plainText(await runWriting({
     schema: prepSchema,
     tools: ["WebSearch", "WebFetch"],
     system: `You are an interview coach preparing a candidate for the "${stage}" stage at a specific company.
@@ -321,7 +324,7 @@ ${language}${extra}`,
       match ? `\n\n<fit_analysis>\n${JSON.stringify(match)}\n</fit_analysis>` : ""
     }`,
     timeoutMs: 900_000,
-  });
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -340,14 +343,14 @@ export const messageSchema = z.object({ subject: z.string(), body: z.string() })
 
 export async function writeMessage(job: JobRow, cv: Cv, kind: MessageKind, context: string, match: Match | null) {
   const [language, extra] = await Promise.all([languageRule(match), extraInstructions()]);
-  return runLightweight({
+  return plainText(await runLightweight({
     schema: messageSchema,
     system: `Write ${MESSAGE_KINDS[kind]}. Be concise, warm, specific, and human — no clichés, no placeholders. Use only true facts from the candidate's CV. Subject may be empty for LinkedIn notes. ${language}${extra}`,
     prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<candidate>\n${cv.name} — ${cv.headline}\n${cv.summary}\n</candidate>\n\n<context_from_candidate>\n${context || "(none)"}\n</context_from_candidate>${
       job.contact_name ? `\n\nRecipient: ${job.contact_name}` : ""
     }`,
     timeoutMs: 180_000,
-  });
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -387,7 +390,7 @@ export async function writeOutreach(input: {
   const transcript = thread.length
     ? thread.map((m) => `${m.from === "me" ? cv.name : contact.name}: ${m.text}`).join("\n\n")
     : "(no messages yet)";
-  return runLightweight({
+  return plainText(await runLightweight({
     schema: outreachDraftSchema,
     system: [
       `You help a job seeker network on LinkedIn with people at a company that has an open role. Write ${OUTREACH_STEPS[step]} options to ${contact.name}.`,
@@ -402,5 +405,5 @@ export async function writeOutreach(input: {
       contact.title ? `\nTitle: ${contact.title}` : ""
     }\nProfile (pasted by the candidate):\n${(contact.profileText ?? "").slice(0, MAX_PROFILE_CHARS) || "(not provided)"}\n</recipient>\n\n<conversation>\n${transcript}\n</conversation>\n\n<context_from_candidate>\n${input.context || "(none)"}\n</context_from_candidate>`,
     timeoutMs: 180_000,
-  });
+  }));
 }
