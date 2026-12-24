@@ -429,7 +429,8 @@ export async function updateContactDetails(contactId: number, formData: FormData
   const error = contactProblem(fields, formData);
   if (error) return { ok: false as const, error };
   const before = await repo.getContact(contactId);
-  await repo.updateContact(contactId, fields);
+  // The drafts greet the old name, one click away from being copied.
+  await repo.updateContact(contactId, { ...fields, ...(before && before.name !== fields.name ? { suggestions_json: null } : {}) });
   // The name that addContact put on the job goes along, or Info and Hari ini keep the old one, also after "Hapus orang ini".
   const job = before && before.name !== fields.name && (await repo.getJob(before.job_id));
   if (job && job.contact_name === before.name) await repo.updateJob(job.id, { contact_name: fields.name });

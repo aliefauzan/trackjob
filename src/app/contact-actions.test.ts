@@ -1,9 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ others: [] as { name: string }[], job: {} as Record<string, unknown>, updateJob: vi.fn(async () => {}), addContact: vi.fn(async () => 3) }));
+const m = vi.hoisted(() => ({ others: [] as { name: string }[], job: {} as Record<string, unknown>, updateJob: vi.fn(async () => {}), updateContact: vi.fn(async () => {}), addContact: vi.fn(async () => 3) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/db", () => ({ getDb: vi.fn(), UPLOAD_DIR: "/tmp", CV_DIR: "/tmp", DATA_DIR: "/tmp", BROWSER_PROFILE_DIR: "/tmp" }));
-vi.mock("@/lib/repo", () => ({ getJob: async () => m.job, updateJob: m.updateJob, addContact: m.addContact, getContact: async () => ({ id: 3, job_id: 7, name: "Rina" }), deleteContact: async () => {}, updateContact: async () => {}, listContacts: async () => m.others }));
+vi.mock("@/lib/repo", () => ({ getJob: async () => m.job, updateJob: m.updateJob, addContact: m.addContact, getContact: async () => ({ id: 3, job_id: 7, name: "Rina" }), deleteContact: async () => {}, updateContact: m.updateContact, listContacts: async () => m.others }));
 
 const { addContact, removeContact, updateContactDetails } = await import("./actions");
 const rina = () => {
@@ -41,6 +41,15 @@ it("a corrected name also changes in Info, unless Info names someone else", asyn
   m.job.contact_name = "Rina";
   await updateContactDetails(3, f);
   expect(m.updateJob).toHaveBeenCalledWith(7, { contact_name: "Rina Contoh" });
+});
+
+it("drafts for the old name go with it, and stay after any other change", async () => {
+  await updateContactDetails(3, rina());
+  expect(m.updateContact).toHaveBeenLastCalledWith(3, expect.not.objectContaining({ suggestions_json: null }));
+  const f = rina();
+  f.set("name", "Rini");
+  await updateContactDetails(3, f);
+  expect(m.updateContact).toHaveBeenLastCalledWith(3, expect.objectContaining({ name: "Rini", suggestions_json: null }));
 });
 
 it("with someone else still in Kontak, the follow-up goes to them", async () => {
