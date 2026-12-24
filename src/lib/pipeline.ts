@@ -94,7 +94,7 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
           guest.count("known");
           continue;
         }
-        if (await repo.findDuplicate(card.company, card.title)) {
+        if (await repo.findDuplicate(card.company, card.title, card.postedAt)) {
           stats.duplicates++;
           guest.count("duplicates");
           continue;
@@ -232,7 +232,7 @@ async function scrapeLinkedinSession(queries: SearchConfig["queries"], cfg: Sear
           node.count("known");
           continue;
         }
-        if (await repo.findDuplicate(card.company, card.title)) {
+        if (await repo.findDuplicate(card.company, card.title, card.postedAt)) {
           stats.duplicates++;
           node.count("duplicates");
           continue;
@@ -333,7 +333,7 @@ async function scrapeRemoteBoards(cfg: SearchConfig, stats: ScrapeStats, progres
       node.count("known");
       continue;
     }
-    if (await repo.findDuplicate(j.company, j.title)) {
+    if (await repo.findDuplicate(j.company, j.title, j.posted_at)) {
       stats.duplicates++;
       node.count("duplicates");
       continue;

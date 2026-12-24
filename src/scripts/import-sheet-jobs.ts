@@ -108,7 +108,7 @@ async function main() {
         const id = identify(r.url);
         const [byId] = await db<{ id: number; stage: string }[]>`select id, stage from jobs where owner_id = ${owner.id} and source = ${id.source} and external_id = ${id.external_id}`;
         const byUrl = byId ?? (await findByUrl(owner.id, id.url));
-        const byName = byUrl ?? (r.company ? await repo.findDuplicate(r.company, r.title) : undefined);
+        const byName = byUrl ?? (r.company ? await repo.findDuplicate(r.company, r.title, postedToIso(r.posted)) : undefined);
         if (byName) { stats.dup++; out("dup", byName.id, `already in TrackJob (${byName.stage})`); continue; }
         const where = [r.location, r.remote_or_abroad].filter(Boolean).join(" · ");
         const desc = r.description?.trim() || "";

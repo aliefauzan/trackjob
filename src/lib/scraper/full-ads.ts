@@ -292,7 +292,7 @@ export async function enrichFullAds(jobs: FullAdJob[], progress: (m: string) => 
               ...pageFacts(job, { posted: d.posted }),
               ...(!job.employment_type && d.employmentType ? { employment_type: d.employmentType } : {}),
               ...(!job.job_function && d.category ? { job_function: d.category } : {}),
-              ...(d.pay ? { salary: formatPay(d.pay) } : {}),
+              ...(!job.salary && d.pay ? { salary: formatPay(d.pay) } : {}),
             };
           }
         }

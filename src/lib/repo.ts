@@ -95,14 +95,20 @@ export async function jobExists(source: string, externalId: string): Promise<boo
   return !!row;
 }
 
+/** The old ad closed or got too old by itself, and this one was posted after that one was found: the role is open again. */
+export function openedAgain(old: Pick<JobRow, "stage" | "filter_reason" | "scraped_at">, postedAt?: string | null): boolean {
+  if (!postedAt || old.stage !== "skipped" || !/^(posted (more than|over) |(LinkedIn: )?no longer accepting|posting removed)/.test(old.filter_reason ?? "")) return false;
+  return new Date(postedAt).getTime() > new Date(old.scraped_at).getTime();
+}
+
 /** The same role at the same company from any source: boards write "PT Acme", "PT. Acme Tbk" and "Acme". */
-export async function findDuplicate(company: string, title: string): Promise<JobRow | undefined> {
+export async function findDuplicate(company: string, title: string, postedAt?: string | null): Promise<JobRow | undefined> {
   const ownerId = await currentOwnerId();
-  const rows = await getDb()<Pick<JobRow, "id" | "company" | "title">[]>`
-    select id, company, title from jobs where owner_id = ${ownerId} and lower(title) = lower(${title}) order by id
+  const rows = await getDb()<Pick<JobRow, "id" | "company" | "title" | "stage" | "filter_reason" | "scraped_at">[]>`
+    select id, company, title, stage, filter_reason, scraped_at from jobs where owner_id = ${ownerId} and lower(title) = lower(${title}) order by id
   `;
   const key = roleKey({ company, title });
-  const same = rows.find((r) => roleKey(r) === key);
+  const same = rows.find((r) => roleKey(r) === key && !openedAgain(r, postedAt));
   return same && getJob(same.id);
 }
 

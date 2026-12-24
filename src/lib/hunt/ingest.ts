@@ -76,7 +76,7 @@ export async function ingestSourceJobs(node: NodeId, jobs: SourceJob[], ctx: Ing
       tally(j, "known");
       continue;
     }
-    if (j.company && (await repo.findDuplicate(j.company, j.title))) {
+    if (j.company && (await repo.findDuplicate(j.company, j.title, j.posted_at))) {
       stats.duplicates++;
       tally(j, "duplicates");
       continue;
