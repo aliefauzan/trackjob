@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ closeApplyRun: vi.fn(async () => {}), setStage: vi.fn(async () => undefined), enqueueTask: vi.fn(async () => 1) }));
+const m = vi.hoisted(() => ({ closeApplyRun: vi.fn(async () => {}), setStage: vi.fn(async (): Promise<object | undefined> => ({ id: 1 })), enqueueTask: vi.fn(async () => 1) }));
 vi.mock("./auth", () => ({ currentOwnerId: async () => "o" }));
 vi.mock("./db", () => ({ getDb: () => vi.fn() }));
 vi.mock("./settings", () => ({ getConfig: async () => ({ autoPrepOnInterview: true }) }));
@@ -21,4 +21,10 @@ it("still queues interview prep, not for a test", async () => {
   await changeStage(1, "interview_hr");
   await changeStage(1, "assessment");
   expect(m.enqueueTask.mock.calls).toEqual([["prep", { jobId: 1, stage: "interview_hr" }]]);
+});
+
+it("queues nothing for a job that was deleted meanwhile", async () => {
+  m.setStage.mockResolvedValueOnce(undefined);
+  await changeStage(1, "interview_hr");
+  expect(m.enqueueTask).not.toHaveBeenCalled();
 });

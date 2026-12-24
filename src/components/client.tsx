@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { cancelTask, runTask, setJobStage } from "@/app/actions";
 import { STAGE_LABEL, STAGES, type Stage, type TaskRow, type TaskType } from "@/lib/types";
+import { reach, reachError } from "./offline";
 import { ageLabel, toDate } from "./ui";
 import { finishClock, formatDuration, STUCK_QUEUE_MS, taskProgress, TOAST_MAX, toastCards } from "@/lib/task-progress";
 
@@ -233,7 +234,7 @@ export function TaskButton({
           if (confirm && !window.confirm(confirm)) return;
           setError(null);
           start(async () => {
-            const res = await runTask(type, payload);
+            const res = await reach(runTask(type, payload));
             if (!res.ok) setError(res.error);
             else {
               setStarted(true);
@@ -337,7 +338,8 @@ export function ActionButton({
       onClick={() => {
         if (confirm && !window.confirm(confirm)) return;
         start(async () => {
-          await action();
+          const failed = reachError(await reach(action()));
+          if (failed) window.alert(failed);
         });
       }}
     >

@@ -36,6 +36,7 @@ import { runLightweight } from "@/lib/llm/lightweight";
 import { runWriting } from "@/lib/llm/writing";
 
 const refresh = () => revalidatePath("/", "layout");
+const JOB_GONE = "Loker ini sudah dihapus. Muat ulang halamannya.";
 
 // --- Config ----------------------------------------------------------------
 
@@ -117,6 +118,8 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
   if (["tailor", "score", "prep", "message", "outreach", "pipeline"].includes(type) && !(await getProfile()).cv) {
     return { ok: false as const, error: "Isi CV utama lo dulu di Profil." };
   }
+  const jobId = typeof payload.jobId === "number" ? payload.jobId : Array.isArray(payload.jobIds) && payload.jobIds.length === 1 ? Number(payload.jobIds[0]) : null;
+  if (jobId != null && !(await repo.getJob(jobId))) return { ok: false as const, error: JOB_GONE };
   const id = await repo.enqueueTask(type, payload);
   refresh();
   return { ok: true as const, taskId: id };
@@ -144,6 +147,7 @@ export async function cancelTask(id: number) {
 }
 
 // --- Jobs ------------------------------------------------------------------
+
 
 export async function setJobStage(jobId: number, stage: Stage, message?: string) {
   if (!STAGES.includes(stage)) throw new Error("Invalid stage");
@@ -195,8 +199,9 @@ export async function updateJobDetails(jobId: number, formData: FormData) {
   if (!read.ok) return read;
   const { patch } = read;
   const before = await repo.getJob(jobId);
+  if (!before) return { ok: false as const, error: JOB_GONE };
   await repo.updateJob(jobId, patch);
-  if (patch.interview_at && patch.interview_at !== before?.interview_at) {
+  if (patch.interview_at && patch.interview_at !== before.interview_at) {
     await repo.addEvent(jobId, "interview", `Interview scheduled for ${new Date(patch.interview_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`);
   }
   refresh();
@@ -215,14 +220,16 @@ export async function setCvDoc(jobId: number, formData: FormData) {
   const url = normalizeCvDocUrl(raw);
   if (!url) return { ok: false as const, error: "Tempel link Google Docs atau id tab, contohnya t.abc123." };
   const before = await repo.getJob(jobId);
+  if (!before) return { ok: false as const, error: JOB_GONE };
   await repo.updateJob(jobId, { cv_doc_url: url, cv_doc_label: label });
-  if (before?.cv_doc_url !== url) await repo.addEvent(jobId, "system", `CV linked: ${label ?? url}`);
+  if (before.cv_doc_url !== url) await repo.addEvent(jobId, "system", `CV linked: ${label ?? url}`);
   refresh();
   return { ok: true as const };
 }
 
 export async function addNote(jobId: number, formData: FormData) {
   const text = String(formData.get("note") ?? "").trim();
+  if (!(await repo.getJob(jobId))) return { ok: false as const, error: JOB_GONE };
   if (text) await repo.addEvent(jobId, "note", text);
   refresh();
 }

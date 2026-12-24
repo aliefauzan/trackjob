@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { addManualJob } from "@/app/actions";
 import { Toggle } from "@/components/modal";
+import { reach } from "@/components/offline";
 import { STAGE_LABEL, STAGES } from "@/lib/types";
 
 export function NewJobForm() {
@@ -21,7 +22,7 @@ export function NewJobForm() {
         if (rate) fd.set("score", "on");
         setError("");
         start(async () => {
-          const res = await addManualJob(fd);
+          const res = await reach(addManualJob(fd));
           if (res && !res.ok) setError(res.error);
         });
       }}

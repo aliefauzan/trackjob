@@ -7,6 +7,8 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 export function Modal({ open, onClose, title, sub, children, footer, width = 540 }: { open: boolean; onClose: () => void; title: string; sub?: ReactNode; children: ReactNode; footer?: ReactNode; width?: number }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
+  /** Where the press began: selecting text and letting go outside must not close the dialog and lose what was typed. */
+  const pressed = useRef<EventTarget | null>(null);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -18,8 +20,11 @@ export function Modal({ open, onClose, title, sub, children, footer, width = 540
       ref={ref}
       aria-labelledby={id}
       onClose={onClose}
+      onPointerDown={(e) => {
+        pressed.current = e.target;
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        if (e.target === ref.current && pressed.current === ref.current) onClose();
       }}
       style={{ maxWidth: `min(${width}px, calc(100vw - 2rem))` }}
       className="m-auto max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-[20px] bg-card p-0 text-foreground shadow-[0_18px_50px_rgb(26_26_26/0.22)] backdrop:bg-foreground/40"

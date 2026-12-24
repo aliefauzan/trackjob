@@ -2,7 +2,8 @@
 
 import { Check, Copy, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
-import type { Cv } from "@/lib/types";
+import { cvSchema, type Cv } from "@/lib/types";
+import { reach, reachError } from "./offline";
 import { useUnsaved } from "./use-unsaved";
 
 /**
@@ -30,10 +31,10 @@ export function CvEditor({
   const save = () =>
     start(async () => {
       const json = raw ?? JSON.stringify(cv);
-      const res = await onSave(json);
+      const res = await reach(onSave(json));
       setMsg(res.ok ? { ok: true, text: "Tersimpan." } : { ok: false, text: res.error ?? "Gagal disimpan" });
       if (res.ok && raw) {
-        const next = JSON.parse(raw) as Cv;
+        const next = cvSchema.parse(JSON.parse(raw));
         setCv(next);
         setRaw(null);
         markSaved(JSON.stringify(next));
@@ -49,8 +50,10 @@ export function CvEditor({
             onClick={() => {
               if (raw === null) return;
               try {
-                setCv(JSON.parse(raw));
+                // The form reads every list, so JSON of another shape must not get in.
+                setCv(cvSchema.parse(JSON.parse(raw)));
                 setRaw(null);
+                setMsg(null);
               } catch {
                 setMsg({ ok: false, text: "Benerin JSON-nya dulu" });
               }
@@ -82,7 +85,7 @@ export function CvEditor({
             <Field label="Email" type="email" autoComplete="email" value={cv.contact.email} onChange={(v) => set("contact", { ...cv.contact, email: v })} />
             <Field label="Nomor HP" type="tel" autoComplete="tel" value={cv.contact.phone} onChange={(v) => set("contact", { ...cv.contact, phone: v })} />
             <Field label="Lokasi" value={cv.contact.location} onChange={(v) => set("contact", { ...cv.contact, location: v })} />
-            <Field
+            <LinesField
               label="Link (nama | alamat, satu per baris)"
               textarea
               rows={2}
@@ -237,7 +240,7 @@ export function TextDocEditor({ initial, onSave, label = "Isi surat" }: { initia
           disabled={pending || text === initial}
           onClick={() =>
             start(async () => {
-              const r = await onSave(text);
+              const r = await reach(onSave(text));
               setMsg(r.ok ? "Tersimpan. PDF-nya dibikin ulang." : (r.error ?? "Gagal disimpan"));
             })
           }
@@ -250,19 +253,20 @@ export function TextDocEditor({ initial, onSave, label = "Isi surat" }: { initia
 }
 
 export function CopyButton({ text, label = "Salin", className = "btn" }: { text: string; label?: string; className?: string }) {
-  const [done, setDone] = useState(false);
+  const [state, setState] = useState<"idle" | "done" | "failed">("idle");
   return (
     <button
       type="button"
       className={className}
       onClick={async () => {
-        await navigator.clipboard.writeText(text);
-        setDone(true);
-        setTimeout(() => setDone(false), 1500);
+        // A page opened over plain http from a phone has no clipboard.
+        const ok = await Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => true, () => false);
+        setState(ok ? "done" : "failed");
+        setTimeout(() => setState("idle"), 2000);
       }}
     >
-      {done ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
-      <span aria-live="polite">{done ? "Tersalin" : label}</span>
+      {state === "done" ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
+      <span aria-live="polite">{state === "done" ? "Tersalin" : state === "failed" ? "Salin manual ya" : label}</span>
     </button>
   );
 }
@@ -284,7 +288,10 @@ export function Checklist({ items, done, onChange }: { items: string[]; done: nu
                 if (next.has(i)) next.delete(i);
                 else next.add(i);
                 setState(next);
-                start(() => onChange([...next]));
+                start(async () => {
+                  const failed = reachError(await reach(onChange([...next])));
+                  if (failed) window.alert(failed);
+                });
               }}
             />
             <span className={state.has(i) ? "text-muted-foreground line-through" : ""}>{item}</span>

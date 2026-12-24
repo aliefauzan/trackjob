@@ -5,6 +5,7 @@ import { Fragment, useState, useTransition, type ReactNode } from "react";
 import { addNote, deleteJob, setJobStage, toggleStar, updateJobDetails } from "@/app/actions";
 import { ActionButton } from "@/components/client";
 import { Modal } from "@/components/modal";
+import { reach, reachError } from "@/components/offline";
 import { Popover, POPOVER_ITEM } from "@/components/popover";
 import { TODO_MAX } from "@/lib/job-fields";
 import { STAGE_LABEL, type JobRow, type Stage } from "@/lib/types";
@@ -30,6 +31,7 @@ const DIALOG_LABEL: Partial<Record<Stage, string>> = { new: "Baru ketemu", withd
 function StageDialog({ job, open, onClose }: { job: DialogJob; open: boolean; onClose: () => void }) {
   const [pending, start] = useTransition();
   const [picked, setPicked] = useState<Stage | null>(null);
+  const [error, setError] = useState<string | null>(null);
   return (
     <Modal open={open} onClose={onClose} title={`${job.company} sudah sampai mana?`} sub="Pilih tahap yang sekarang" width={460}>
       {STAGE_GROUPS.map((g) => (
@@ -47,8 +49,9 @@ function StageDialog({ job, open, onClose }: { job: DialogJob; open: boolean; on
                   if (on) return onClose();
                   setPicked(s);
                   start(async () => {
-                    await setJobStage(job.id, s);
-                    onClose();
+                    const failed = reachError(await reach(setJobStage(job.id, s)));
+                    setError(failed);
+                    if (!failed) onClose();
                   });
                 }}
                 className={`flex min-h-10 w-full items-center justify-between gap-3 rounded-[10px] px-3.5 text-left text-[15px] leading-[21px] disabled:cursor-wait ${on ? "bg-recessed font-semibold" : "font-medium hover:bg-hover"} ${g.ends ? "text-destructive" : ""}`}
@@ -60,6 +63,7 @@ function StageDialog({ job, open, onClose }: { job: DialogJob; open: boolean; on
           })}
         </div>
       ))}
+      {error && <p role="alert" className="pt-2 text-[14px] text-destructive">{error}</p>}
     </Modal>
   );
 }
@@ -128,6 +132,14 @@ function EditDialog({ job, open, onClose }: { job: DialogJob; open: boolean; onC
         onSubmit={(e) => {
           e.preventDefault();
           const fd = new FormData(e.currentTarget);
+          // Only what was changed here goes out: the CLI, an assistant or another tab may have saved the rest since.
+          // React keeps `defaultValue` at the newest saved value, so an untouched field always equals it.
+          for (const f of e.currentTarget.elements) {
+            if (!(f instanceof HTMLInputElement || f instanceof HTMLTextAreaElement)) continue;
+            const untouched = f.type === "radio" ? (f as HTMLInputElement).checked && (f as HTMLInputElement).defaultChecked : f.value === f.defaultValue;
+            if (untouched) fd.delete(f.name);
+          }
+          if (![...fd.keys()].length) return close();
           // The inputs hold this browser's local time; the server only gets UTC.
           for (const f of ["interview_at", "next_action_at"]) {
             const v = String(fd.get(f) ?? "");
@@ -135,7 +147,7 @@ function EditDialog({ job, open, onClose }: { job: DialogJob; open: boolean; onC
           }
           setError("");
           start(async () => {
-            const res = await updateJobDetails(job.id, fd);
+            const res = await reach(updateJobDetails(job.id, fd));
             if (res.ok) close();
             else setError(res.error);
           });
@@ -157,7 +169,7 @@ function EditDialog({ job, open, onClose }: { job: DialogJob; open: boolean; onC
           </div>
           <p className="mt-1.5 text-[13px] leading-[18px] text-muted-foreground">Kalau “Gw”, lamaran ini muncul di Hari ini. Otomatis = TrackJob yang nentuin dari tahap dan tanggalnya.</p>
         </fieldset>
-        {field("todo", `Tugas singkat, maksimal ${TODO_MAX} huruf`, { maxLength: TODO_MAX, placeholder: "Misalnya: Ikut interview AI" })}
+        {field("todo", `Tugas singkat, maksimal ${TODO_MAX} huruf`, { placeholder: "Misalnya: Ikut interview AI" })}
         <div>
           <label className="label" htmlFor={`${form}-note`}>Langkah berikutnya</label>
           <textarea id={`${form}-note`} name="next_action_note" rows={2} defaultValue={job.next_action_note ?? ""} placeholder="Misalnya: tanya hasil interview" className="input" />
@@ -224,6 +236,7 @@ export function JobMenu({ job, className = "btn btn-lg w-10 px-0" }: { job: Dial
 export function NoteButton({ jobId }: { jobId: number }) {
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   return (
     <>
       <button type="button" className="quiet-link" onClick={() => setOpen(true)} aria-label="Tambah catatan ke riwayat">Tambah</button>
@@ -233,13 +246,15 @@ export function NoteButton({ jobId }: { jobId: number }) {
             e.preventDefault();
             const fd = new FormData(e.currentTarget);
             start(async () => {
-              await addNote(jobId, fd);
-              setOpen(false);
+              const failed = reachError(await reach(addNote(jobId, fd)));
+              setError(failed);
+              if (!failed) setOpen(false);
             });
           }}
         >
           <label className="label" htmlFor="job-note">Catatan</label>
           <textarea id="job-note" name="note" required rows={3} className="input" placeholder="Misalnya: HR nelpon, minta portfolio" />
+          {error && <p role="alert" className="mt-2 text-[14px] text-destructive">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" className="btn btn-lg" onClick={() => setOpen(false)}>Batal</button>
             <button className="btn btn-primary btn-lg" disabled={pending}>{pending && <Loader2 aria-hidden className="size-3.5 animate-spin" />} Simpan</button>
