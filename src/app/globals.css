@@ -225,7 +225,7 @@ input[type="radio"] {
     @apply flex flex-wrap items-center justify-between gap-2 px-5 pt-5;
   }
   .h-section {
-    @apply text-[18px] leading-6 font-semibold tracking-[-0.012em] text-foreground;
+    @apply text-[18px] leading-6 font-semibold tracking-[-0.012em] text-foreground [overflow-wrap:break-word];
   }
   .muted {
     @apply text-sm text-muted-foreground;

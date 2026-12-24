@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { setChecklist } from "@/app/actions";
 import { Checklist, CopyButton } from "@/components/cv-editor";
 import { Points, SectionHead } from "@/components/ui";
+import { readChecklistDone, readPrepPack } from "@/lib/stored-json";
 import type { PrepPack, PrepRow } from "@/lib/types";
 
 const CATEGORY: Record<PrepPack["likelyQuestions"][number]["category"], string> = {
@@ -23,17 +24,23 @@ const host = (url: string) => {
   }
 };
 
+/** A section without any text is left out. */
+const has = (part: object) => Object.values(part).some((v) => v.length > 0);
+
 /** The interview pack of one application, most useful first. */
 export function PrepView({ row }: { row: PrepRow }) {
-  const p = JSON.parse(row.content) as PrepPack;
-  const done = JSON.parse(row.checklist_done) as number[];
+  const p = readPrepPack(row.content);
+  if (!p) return <p className="card card-pad text-[14px] leading-5 text-destructive">Bahan interview ini nggak kebaca. Klik Bikin ulang.</p>;
+  const done = readChecklistDone(row.checklist_done, p.checklist.length);
   const { company, role } = p;
   return (
     <div className="space-y-3.5">
-      <section className="card card-pad">
-        <SectionHead title="Perkenalan 60 detik" action={<CopyButton text={p.pitch} label="Salin" />} />
-        <p className="mt-2 text-[15px] leading-6 whitespace-pre-line">{p.pitch}</p>
-      </section>
+      {p.pitch && (
+        <section className="card card-pad">
+          <SectionHead title="Perkenalan 60 detik" action={<CopyButton text={p.pitch} label="Salin" />} />
+          <p className="mt-2 text-[15px] leading-6 whitespace-pre-line [overflow-wrap:anywhere]">{p.pitch}</p>
+        </section>
+      )}
 
       {p.likelyQuestions.length > 0 && (
         <section className="card px-5 pt-5 pb-2">
@@ -47,7 +54,7 @@ export function PrepView({ row }: { row: PrepRow }) {
                 </summary>
                 <div className="-mt-1.5 space-y-2 pb-4 text-[14px] leading-[22px]">
                   <p className="whitespace-pre-line">{q.suggestedAnswer}</p>
-                  <p className="text-muted-foreground">{CATEGORY[q.category]}. Kenapa ditanya: {q.whyTheyAsk}</p>
+                  <p className="text-muted-foreground">{CATEGORY[q.category]}.{q.whyTheyAsk && ` Kenapa ditanya: ${q.whyTheyAsk}`}</p>
                 </div>
               </details>
             ))}
@@ -72,7 +79,7 @@ export function PrepView({ row }: { row: PrepRow }) {
         )}
       </div>
 
-      <section className="card card-pad">
+      {has(company) && <section className="card card-pad">
         <SectionHead title="Tentang perusahaannya" />
         <p className="mt-2 text-[14px] leading-[22px]">{company.overview}</p>
         <dl className="mt-4 space-y-3.5">
@@ -107,9 +114,9 @@ export function PrepView({ row }: { row: PrepRow }) {
             </ul>
           </details>
         )}
-      </section>
+      </section>}
 
-      <section className="card card-pad">
+      {has(role) && <section className="card card-pad">
         <SectionHead title="Posisinya" />
         <p className="mt-2 text-[14px] leading-[22px]">{role.whatTheyNeed}</p>
         <dl className="mt-4 space-y-3.5">
@@ -128,7 +135,7 @@ export function PrepView({ row }: { row: PrepRow }) {
             )}
           </Row>
         </dl>
-      </section>
+      </section>}
 
       {p.salaryNotes && (
         <section className="card card-pad">

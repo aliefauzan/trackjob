@@ -32,6 +32,14 @@ describe("sanitizeJobHtml", () => {
     expect(sanitizeJobHtml(`<!-- glints:full --><script>x</script>`)).toBe("<!-- glints:full -->");
   });
 
+  it("survives tags nested thousands deep and still drops scripts", () => {
+    for (const tag of ["div", "span"]) {
+      const out = sanitizeJobHtml(`${`<${tag}>`.repeat(6_000)}deep &lt;x&gt;<script>bad()</script>`);
+      expect(out).toContain("deep &lt;x&gt;");
+      expect(out).not.toContain("bad()");
+    }
+  });
+
   it("handles empty input", () => {
     expect(sanitizeJobHtml(null)).toBe("");
     expect(sanitizeJobHtml("")).toBe("");

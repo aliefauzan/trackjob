@@ -37,7 +37,22 @@ function safeHref(href: string | undefined): string | null {
   }
 }
 
-function render(nodes: Node[]): string {
+/** Tags nested deeper than this are unwrapped by code that does not call itself: broken HTML can nest 30,000 deep. */
+const MAX_DEPTH = 100;
+
+/** Only the text of a branch, without recursion. */
+function plain(nodes: Node[]): string {
+  let out = "";
+  const stack = [...nodes].reverse();
+  for (let n = stack.pop(); n; n = stack.pop()) {
+    if (n.type === "text") out += esc(n.data ?? "");
+    else if (n.type === "tag" && !DROP.has((n.name ?? "").toLowerCase())) for (const c of [...(n.children ?? [])].reverse()) stack.push(c);
+  }
+  return out;
+}
+
+function render(nodes: Node[], depth = 0): string {
+  if (depth > MAX_DEPTH) return plain(nodes);
   let out = "";
   for (const n of nodes) {
     if (n.type === "text") {
@@ -48,7 +63,7 @@ function render(nodes: Node[]): string {
     const name = (n.name ?? "").toLowerCase();
     if (DROP.has(name)) continue;
     const children = n.children ?? [];
-    const inner = render(children);
+    const inner = render(children, depth + 1);
     const tag = TAGS[name];
     if (tag === "br") out += "<br>";
     else if (tag === "a") {

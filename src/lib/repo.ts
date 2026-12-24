@@ -1,8 +1,9 @@
 import { currentOwnerId } from "./auth";
 import { extractSalary } from "./salary";
 import { getDb } from "./db";
+import { isDbId } from "./db-id";
 import { sanitizeJobHtml } from "./sanitize-html";
-import { safeJson } from "./settings";
+import { readMatch } from "./stored-json";
 import {
   ACTIVE_STAGES,
   STAGES,
@@ -83,6 +84,7 @@ export async function findDuplicate(company: string, title: string): Promise<Job
 }
 
 export async function getJob(id: number): Promise<JobRow | undefined> {
+  if (!isDbId(id)) return undefined;
   const ownerId = await currentOwnerId();
   const [row] = await getDb()<JobRow[]>`select * from jobs where owner_id = ${ownerId} and id = ${id}`;
   return row;
@@ -169,7 +171,7 @@ export async function saveMatch(id: number, match: Match): Promise<void> {
 }
 
 export function getMatch(job: Pick<JobRow, "match_json">): Match | null {
-  return (safeJson(job.match_json) as Match | null) ?? null;
+  return readMatch(job.match_json);
 }
 
 export async function deleteJob(id: number): Promise<void> {
@@ -517,8 +519,7 @@ export async function skillGaps(minScore = 40, limit = 15): Promise<{ skill: str
   `;
   const counts = new Map<string, { skill: string; count: number }>();
   for (const row of rows) {
-    const match = safeJson(row.match_json) as Match | null;
-    for (const skill of match?.missingSkills ?? []) {
+    for (const skill of readMatch(row.match_json)?.missingSkills ?? []) {
       const key = skill.trim().toLowerCase();
       if (!key) continue;
       const current = counts.get(key) ?? { skill: skill.trim(), count: 0 };

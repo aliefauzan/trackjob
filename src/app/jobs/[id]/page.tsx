@@ -64,8 +64,8 @@ export default async function JobPage({ params, searchParams }: PageProps<"/jobs
           <CompanyLogo src={job.company_logo} name={job.company} size={60} />
           <div className="min-w-0">
             <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.02em] text-balance [overflow-wrap:anywhere] lg:text-[28px] lg:leading-[34px]">{job.title}</h1>
-            <p className="mt-0.5 text-[15px] leading-[21px] text-muted-foreground">
-              {job.company_url ? <a href={job.company_url} target="_blank" rel="noreferrer" className="hover:text-foreground hover:underline">{job.company}</a> : job.company}
+            <p className="mt-0.5 text-[15px] leading-[21px] text-muted-foreground [overflow-wrap:anywhere]">
+              {isWeb(job.company_url) ? <a href={job.company_url!} target="_blank" rel="noreferrer" className="hover:text-foreground hover:underline">{job.company}</a> : job.company}
             </p>
           </div>
         </div>
@@ -133,7 +133,7 @@ function HeaderActions({ job, dialogJob, formUrl }: { job: JobRow; dialogJob: Di
   const apply = { id: job.id, title: job.title, company: job.company, score: job.score };
   const grow = "max-md:flex-1";
   return (
-    <div className="flex items-center gap-2 max-md:w-full">
+    <div className="flex items-center gap-2 max-md:w-full max-md:flex-wrap">
       <JobMenu job={dialogJob} />
       {UNDECIDED.includes(job.stage) && (
         <>
@@ -202,7 +202,7 @@ function NextStepCard({ step, job, formUrl, canFill, fillBusy }: { step: NextSte
   return (
     <section className="card mb-6 flex flex-wrap items-center justify-between gap-x-5 gap-y-3 px-5 py-4">
       <div className="min-w-[min(100%,14rem)] flex-1">
-        <h2 className="text-[16px] leading-[22px] font-semibold">{step.title}</h2>
+        <h2 className="text-[16px] leading-[22px] font-semibold [overflow-wrap:anywhere]">{step.title}</h2>
         {step.detail && <p className="mt-0.5 text-[14px] leading-5 text-[#45413f] [overflow-wrap:anywhere]">{step.detail}</p>}
       </div>
       {when && <Chip tone={when.tone === "overdue" ? "red" : when.tone === "soon" ? "amber" : "gray"}>{when.text}</Chip>}
@@ -217,11 +217,13 @@ function NextStepCard({ step, job, formUrl, canFill, fillBusy }: { step: NextSte
 
 async function Overview({ job, rating, children }: { job: JobRow; rating: boolean; children: ReactNode }) {
   const match = repo.getMatch(job);
-  const estimate = match ? null : (await fitFor())(job);
+  const estimate = match || job.score != null ? null : (await fitFor())(job);
   return (
     <>
       {children}
-      {match ? <Rating job={job} match={match} rating={rating} /> : <Estimate job={job} fit={estimate!} rating={rating} />}
+      {match ? <Rating job={job} match={match} rating={rating} />
+        : estimate ? <Estimate job={job} fit={estimate} rating={rating} />
+        : <ScoreCard job={job} text="Alasan nilainya nggak kesimpan. Nilai ulang buat lihat yang cocok dan yang kurang." button={<Rate job={job} rating={rating} />} />}
       <section className="card card-pad max-lg:order-5">
         <SectionHead title="Isi loker" action={job.url && <a href={job.url} target="_blank" rel="noreferrer" className="quiet-link">Buka aslinya <ExternalLink aria-hidden className="size-3.5" /></a>} />
         <div className="mt-3">
@@ -285,7 +287,7 @@ function Rating({ job, match, rating }: { job: JobRow; match: Match; rating: boo
   const both = match.matchedSkills.length > 0 && match.missingSkills.length > 0;
   return (
     <>
-      <ScoreCard job={job} text={match.summary} button={<Rate job={job} rating={rating} />} />
+      <ScoreCard job={job} text={match.summary || "Penjelasannya nggak kesimpan. Nilai ulang buat lihat alasannya."} button={<Rate job={job} rating={rating} />} />
       <div className={`grid gap-3.5 max-lg:order-3 ${both ? "md:grid-cols-2" : ""}`}>
         <Points tone="green" title="Yang cocok" items={shorten(match.matchedSkills)} />
         <Points tone="red" title="Yang kurang" items={shorten(match.missingSkills)} />
@@ -416,6 +418,9 @@ async function Prep({ job, busy }: { job: JobRow; busy: boolean }) {
     </div>
   );
 }
+
+/** Company links come from the job sites, so only web addresses become links. */
+const isWeb = (url: string | null) => !!url && /^https?:\/\//i.test(url);
 
 function hostOf(url: string): string {
   try {

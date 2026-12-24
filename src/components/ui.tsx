@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, ChevronsUpDown, TriangleAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { STAGE_LABEL, type Stage } from "@/lib/types";
+import { LogoImage } from "./logo-image";
 
 export function Card({ title, action, children, className = "", flush = false }: { title?: ReactNode; action?: ReactNode; children: ReactNode; className?: string; flush?: boolean }) {
   return (
@@ -67,7 +68,7 @@ export function PageHead({ title, sub, actions, back }: { title: ReactNode; sub?
       )}
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
         <div className="min-w-[min(100%,16rem)] flex-1">
-          <h1 className="text-[24px] leading-[30px] font-semibold tracking-[-0.02em] text-balance lg:text-[28px] lg:leading-[34px]">{title}</h1>
+          <h1 className="text-[24px] leading-[30px] font-semibold tracking-[-0.02em] text-balance [overflow-wrap:anywhere] lg:text-[28px] lg:leading-[34px]">{title}</h1>
           {sub && <p className="mt-0.5 text-[15px] leading-[21px] text-muted-foreground">{sub}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -117,8 +118,8 @@ export function Banner({ tone = "amber", title, children, action, icon }: { tone
     <div className={`flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[14px] px-5 py-3.5 ${TONE[tone]}`}>
       {icon}
       <div className="min-w-[min(100%,14rem)] flex-1">
-        <p className="text-[15px] leading-[21px] font-semibold">{title}</p>
-        {children && <p className="text-[14px] leading-5">{children}</p>}
+        <p className="text-[15px] leading-[21px] font-semibold [overflow-wrap:anywhere]">{title}</p>
+        {children && <p className="text-[14px] leading-5 [overflow-wrap:anywhere]">{children}</p>}
       </div>
       {action}
     </div>
@@ -318,16 +319,15 @@ export function Empty({ children, title }: { children: ReactNode; title?: ReactN
 
 export function CompanyLogo({ src, name, size = 36 }: { src: string | null; name: string; size?: number }) {
   const radius = size * 0.26;
-  if (src) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={src} alt="" width={size} height={size} className="shrink-0 border border-black/[0.06] bg-white object-contain" style={{ width: size, height: size, borderRadius: radius }} />;
-  }
-  const initials = name.replace(/[^A-Za-z0-9 ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || name.slice(0, 2).toUpperCase();
-  return (
+  const letters = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]).join("").toUpperCase();
+  const initials = letters(name.replace(/[^A-Za-z0-9 ]/g, "")) || letters(name);
+  const box = (
     <div aria-hidden className="flex shrink-0 items-center justify-center bg-recessed font-semibold text-[#45413f]" style={{ width: size, height: size, borderRadius: radius, fontSize: Math.max(9, size * 0.34) }}>
       {initials}
     </div>
   );
+  // Some boards save their own placeholder as "images/default-company-logo.webp", which is no address here.
+  return src && /^https?:\/\//i.test(src) ? <LogoImage src={src} size={size} radius={radius}>{box}</LogoImage> : box;
 }
 
 /** A tappable row inside a grouped list. */

@@ -5,8 +5,8 @@ import { MenuBack } from "@/components/menu-back";
 import { Bar, CompanyLogo, EmptyState, num, PageHead, StageBadge } from "@/components/ui";
 import { byInterview, prepStatus, type PrepStatus } from "@/lib/prep-status";
 import * as repo from "@/lib/repo";
-import { safeJson } from "@/lib/settings";
-import { INTERVIEW_STAGES, type JobRow, type PrepPack, type PrepRow } from "@/lib/types";
+import { readChecklistDone, readPrepPack } from "@/lib/stored-json";
+import { INTERVIEW_STAGES, type JobRow, type PrepRow } from "@/lib/types";
 
 export const metadata = { title: "Persiapan interview" };
 
@@ -44,8 +44,8 @@ export default async function PrepIndex() {
 }
 
 function PrepCard({ job, prep, busy, status }: { job: JobRow; prep?: PrepRow; busy: boolean; status: PrepStatus }) {
-  const total = ((safeJson(prep?.content) as PrepPack | null)?.checklist ?? []).length;
-  const done = ((safeJson(prep?.checklist_done) as number[] | null) ?? []).length;
+  const total = readPrepPack(prep?.content)?.checklist.length ?? 0;
+  const done = readChecklistDone(prep?.checklist_done, total).length;
   const href = `/jobs/${job.id}?tab=prep`;
   return (
     <li className="card card-pad flex min-w-0 flex-col">
@@ -57,7 +57,7 @@ function PrepCard({ job, prep, busy, status }: { job: JobRow; prep?: PrepRow; bu
         </div>
         <StageBadge stage={job.stage} />
       </div>
-      <p className={`mt-3 text-[14px] leading-5 ${TONE[status.tone]}`}>{status.text}</p>
+      <p className={`mt-3 text-[14px] leading-5 [overflow-wrap:anywhere] ${TONE[status.tone]}`}>{status.text}</p>
       {prep && total > 0 && (
         <div className="mt-2 flex items-center gap-3 text-[13px] leading-[18px] text-muted-foreground">
           <Bar className="h-1.5" tone="ink" value={done / total} />

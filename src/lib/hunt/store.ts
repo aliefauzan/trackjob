@@ -1,5 +1,6 @@
 import { currentOwnerId } from "../auth";
 import { getDb } from "../db";
+import { isDbId } from "../db-id";
 import { isRunDead } from "./state";
 import type { HuntEvent, HuntRun, RunKind, RunOrigin, RunStatus, StopReason } from "./types";
 
@@ -70,6 +71,7 @@ export async function listEvents(runId: number, afterId: number, limit = 1000): 
 }
 
 export async function getRun(id: number): Promise<HuntRun | null> {
+  if (!isDbId(id)) return null;
   const ownerId = await currentOwnerId();
   const [run] = await getDb()<HuntRun[]>`
     select ${getDb().unsafe(RUN_COLUMNS)} from hunt_runs where owner_id = ${ownerId} and id = ${id}

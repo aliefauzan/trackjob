@@ -82,7 +82,7 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
       <div className="flex flex-wrap items-center gap-3">
         <CompanyLogo src={null} name={contact.name} size={42} />
         <div className="min-w-[min(100%,10rem)] flex-1">
-          <h2 id={id} className="text-[16px] leading-[22px] font-semibold">{contact.name}</h2>
+          <h2 id={id} className="text-[16px] leading-[22px] font-semibold [overflow-wrap:anywhere]">{contact.name}</h2>
           <p className="text-[14px] leading-5 text-muted-foreground">{contact.title || RELATION[asRelation(contact.relation)].short} di {job.company}</p>
         </div>
         {contact.linkedin_url && <a href={contact.linkedin_url} target="_blank" rel="noreferrer" className="btn"><ExternalLink aria-hidden className="size-3.5" /> Buka LinkedIn</a>}

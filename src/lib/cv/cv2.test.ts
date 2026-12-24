@@ -154,3 +154,13 @@ describe("renderCv2Html", () => {
     expect(html).toContain('<html lang="en">');
   });
 });
+
+describe("a stored report that is old or cut off", () => {
+  it("gets empty parts instead of breaking the page", () => {
+    expect(readCv2Report('{"v":2,"base":"x"}')).toEqual({ v: 2, base: "x", changes: [], spec: { role: "", company: "", constraints: {}, requirements: [] }, check: null, revisions: 0 });
+  });
+  it("shows only text as a change", () => {
+    expect(docChanges('["a",{"b":1},null]')).toEqual(["a"]);
+    expect(docChanges("{broken")).toEqual([]);
+  });
+});

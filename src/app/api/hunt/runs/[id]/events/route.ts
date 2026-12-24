@@ -1,4 +1,5 @@
 import { getCurrentUser } from "@/lib/auth";
+import { isDbId } from "@/lib/db-id";
 import { isRunDead } from "@/lib/hunt/state";
 import { getRun, listEvents } from "@/lib/hunt/store";
 
@@ -9,6 +10,6 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   const run = await getRun(id);
   if (!run) return Response.json({ error: "Run not found" }, { status: 404 });
   const after = Number(new URL(request.url).searchParams.get("after"));
-  const events = await listEvents(id, Number.isInteger(after) && after > 0 ? after : 0, 1000);
+  const events = await listEvents(id, isDbId(after) ? after : 0, 1000);
   return Response.json({ run, events, dead: run.status === "running" && isRunDead(run.last_event_at, new Date()) });
 }
