@@ -113,7 +113,7 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
     }
   }
   if (["tailor", "score", "prep", "message", "outreach", "pipeline"].includes(type) && !(await getProfile()).cv) {
-    return { ok: false as const, error: "Add your master CV on the Profile page first." };
+    return { ok: false as const, error: "Tambahin CV utama lo di Profil dulu." };
   }
   const id = await repo.enqueueTask(type, payload);
   refresh();
@@ -377,7 +377,7 @@ export async function refilterExisting(dryRun: boolean) {
 
 export async function testTelegram() {
   try {
-    await sendTelegram("TrackJob: notifications work ✅");
+    await sendTelegram("Notifikasi TrackJob sudah jalan ✅");
     return { ok: true as const };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
@@ -387,7 +387,7 @@ export async function testTelegram() {
 export async function lookupTelegramChatId(token: string) {
   try {
     const id = await findTelegramChatId(token.trim());
-    return id ? { ok: true as const, chatId: id } : { ok: false as const, error: "No messages yet. Send /start to your bot, then try again." };
+    return id ? { ok: true as const, chatId: id } : { ok: false as const, error: "Belum ada pesan. Kirim /start ke bot lo, lalu cari lagi." };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
   }
@@ -503,8 +503,8 @@ export async function scraperLogins() {
  */
 export async function startScraperSignIn(site: SessionSiteName) {
   await currentOwnerId();
-  if (site !== "threads" && site !== "linkedin") return { ok: false as const, error: "Unknown site." };
-  if (!runsLocally()) return { ok: false as const, error: "Sign-in windows only open when TrackJob runs on your own computer." };
+  if (site !== "threads" && site !== "linkedin") return { ok: false as const, error: "Situsnya nggak dikenal." };
+  if (!runsLocally()) return { ok: false as const, error: "Jendela login cuma bisa kebuka kalau TrackJob jalan di laptop lo sendiri." };
   try {
     const child = spawn("pnpm", ["-s", "signin", site], { cwd: process.cwd(), detached: true, stdio: "ignore", env: process.env });
     child.on("error", () => {});
