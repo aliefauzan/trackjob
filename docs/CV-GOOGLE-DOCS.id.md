@@ -32,16 +32,12 @@ CV_<NamaKamu>
 
 ### Sambungkan ke TrackJob
 
-Di `~/trackjob/.env.local`:
+Di app: **Pengaturan → Asisten AI → CV disimpan di → Google Docs**, lalu tempel alamat tab CV General kamu (yang ada `?tab=t.…`). Simpan.
+Lewat terminal: `pnpm tj docs link "<alamat itu>"`. Dokumennya tidak perlu dibuat publik; asisten membukanya lewat akun Google kamu di Chrome.
 
-```dotenv
-CV_DOC_URL=https://docs.google.com/document/d/<ID>/edit
-CV_DOC_MASTER_TAB=t.<tab id CV - General>
-```
+Setelah itu tiap halaman lowongan di TrackJob punya bagian **CV yang dikirim** untuk menyimpan link tab CV-nya (boleh tempel URL penuh atau cukup tab id `t.xxxx`).
 
-Restart `pnpm dev`. Setelah itu tiap halaman lowongan di TrackJob punya kartu **CV in Google Docs** untuk menyimpan link tab CV-nya (boleh tempel URL penuh atau cukup tab id `t.xxxx`).
-
-Supaya skor kecocokan di TrackJob memakai CV yang sama: **File → Download → PDF** dari tab `CV - General`, lalu upload di TrackJob **Profile & CV**.
+Supaya skor kecocokan di TrackJob memakai CV yang sama: **File → Download → PDF** dari tab `CV - General`, lalu upload di TrackJob **Profil dan CV**.
 
 ---
 
@@ -94,7 +90,7 @@ Di tab baru, **hanya hapus, urutkan, dan pendekkan**:
 ### 3.5 Simpan dan kirim
 
 1. Buka tab CV-nya, lalu **File → Download → PDF**. Buka PDF-nya dan pastikan isinya hanya CV ini (bukan semua tab). Nama file: `CV_<Nama>_<Perusahaan>_<Role>.pdf`.
-2. Di TrackJob, buka lowongan → kartu **CV in Google Docs** → tempel link tab (atau `t.xxxx`) → simpan.
+2. Di TrackJob, buka lowongan → bagian **CV yang dikirim** → tempel link tab (atau `t.xxxx`) → simpan.
 3. Lamar sendiri. TrackJob dan Claude **tidak pernah submit** lamaran.
 
 ---

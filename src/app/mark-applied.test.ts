@@ -4,6 +4,7 @@ const m = vi.hoisted(() => ({ job: {} as Record<string, unknown> | undefined, ch
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/db", () => ({ getDb: vi.fn(), UPLOAD_DIR: "/tmp", CV_DIR: "/tmp", DATA_DIR: "/tmp", BROWSER_PROFILE_DIR: "/tmp" }));
 vi.mock("@/lib/repo", () => ({ getJob: async () => m.job, updateJob: m.updateJob }));
+vi.mock("@/lib/settings", () => ({ getConfig: async () => ({}) }));
 vi.mock("@/lib/stage-hooks", () => ({ changeStage: m.changeStage }));
 
 const { markApplied } = await import("./actions");

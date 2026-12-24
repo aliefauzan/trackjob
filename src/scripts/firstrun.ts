@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
+import { fullLink } from "../lib/cv/safe-href";
 import { readCvSource } from "../lib/cv/read-source";
 import { closeDb, getDb } from "../lib/db";
 import { applySourcePreset, setKeywordsFromCv } from "../lib/onboarding";
@@ -50,7 +51,7 @@ async function main() {
     if (profile.cv) {
       // Applicant details from the CV, only where they are still empty.
       const a = await getConfig("applicant");
-      const link = (re: RegExp) => profile.cv!.contact.links.find((l) => re.test(l.url) || re.test(l.label))?.url ?? "";
+      const link = (re: RegExp) => fullLink(profile.cv!.contact.links.find((l) => re.test(l.url) || re.test(l.label))?.url ?? "");
       const filled = {
         ...a,
         fullName: a.fullName || profile.cv.name,

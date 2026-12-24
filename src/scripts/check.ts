@@ -58,7 +58,7 @@ async function main() {
         llm = await getConfig("llm");
         if (usesAssistant()) ai = await checkAssistant(llm.assistant);
         const { setupSteps } = await import("../lib/onboarding");
-        for (const s of await setupSteps()) line(s.done ? true : s.optional ? "warn" : false, `Setup: ${s.label}`, `Open the app → ${s.href}`);
+        for (const s of await setupSteps()) line(s.done ? true : s.forSearch ? false : "warn", `Setup: ${s.label}`, `Open the app → ${s.href}`);
       });
     }
   }

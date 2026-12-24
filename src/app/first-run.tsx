@@ -5,12 +5,21 @@ import type { SetupStep } from "@/lib/onboarding";
 import { setupCopy } from "@/lib/setup-copy";
 
 /** Hari ini before TrackJob can do anything: the required setup steps, one at a time. */
-export function FirstRun({ steps }: { steps: SetupStep[] }) {
+export function FirstRun({ steps, hunting }: { steps: SetupStep[]; hunting: boolean }) {
   const left = steps.filter((s) => !s.done).length;
   const current = steps.findIndex((s) => !s.done);
+  const beforeSearch = steps.filter((s) => s.forSearch && !s.done).length;
   return (
     <>
-      <PageHead title="Mulai dari sini" sub={`${left} langkah lagi, lalu TrackJob bisa cari loker buat lo`} />
+      <PageHead
+        title="Mulai dari sini"
+        sub={
+          hunting ? "TrackJob lagi nyari loker. Sambil nunggu, lengkapin ini"
+          : beforeSearch ? `${beforeSearch} langkah lagi, lalu TrackJob bisa cari loker buat lo`
+          : `Lo udah bisa cari loker. ${left} langkah sisanya bikin form keisi sendiri`
+        }
+        actions={beforeSearch ? undefined : <Link href="/hunt" className="btn btn-glow">{hunting ? "Lihat pencarian" : "Cari loker baru"}</Link>}
+      />
       <ol className="card px-5 lg:px-6">
         {steps.map((step, i) => {
           const copy = setupCopy(step);

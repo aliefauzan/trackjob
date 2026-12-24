@@ -28,7 +28,7 @@
  *                                       show the assistant's run on a job, or report progress on it
  *   pnpm tj tailor <id>                 make TrackJob's own CV and cover letter for a job (PDF)
  *   pnpm tj mail list | add --company <c> --summary <s> --url <u> --kind reply|draft [--job id] [--needs-reply] [--date d]
- *   pnpm tj docs | docs set <file.json>  where CVs are kept, and what is in the CV Google Doc
+ *   pnpm tj docs | docs link <link> | docs set <file.json>  where CVs are kept, and what is in the CV Google Doc
  *
  * Add --json to any read command for machine-readable output.
  */
@@ -39,6 +39,7 @@ import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
 import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } from "../lib/config";
 import { closeDb, getDb } from "../lib/db";
+import { docHome } from "../lib/cv/doc-home";
 import { filterReason } from "../lib/filters";
 import { TODO_MAX } from "../lib/job-fields";
 import { localAppUrl } from "../lib/local-stack";
@@ -52,7 +53,6 @@ import { apply, docs, mail, tailor } from "./tj-apply";
 nextEnv.loadEnvConfig(process.cwd());
 
 const APP = localAppUrl();
-const CV_DOC = (process.env.CV_DOC_URL || "").replace(/\/edit.*$/, "").replace(/\/$/, "");
 
 // --- Arguments ---------------------------------------------------------------
 
@@ -95,11 +95,16 @@ export function sentIso(value: string, now: Date = new Date()): string {
   return at.toISOString();
 }
 
+/** The CV Google Doc without "/edit", or "" when none is saved. */
+async function cvDocBase(): Promise<string> {
+  return docHome((await getConfig("tailoring")).cvDocUrl)?.url.replace(/\/edit$/, "") ?? "";
+}
+
 /** A Google Docs tab id ("t.abc123") becomes a link into the CV doc; a URL stays as it is. */
-export function cvUrl(value: string, docBase = CV_DOC): string {
+export function cvUrl(value: string, docBase: string): string {
   if (/^https?:\/\//.test(value)) return value;
   if (!/^(t\.)?[\w-]+$/.test(value)) throw new Error(`Not a CV link: "${value}". Pass a Google Docs link or a tab id like t.abc123.`);
-  if (!docBase) throw new Error("--cv got a tab id but CV_DOC_URL is not set in .env.local. Pass the full URL.");
+  if (!docBase) throw new Error("--cv got a tab id but the CV Google Doc is not known. Pass the full URL, or save the Doc first: pnpm tj docs link <link>");
   return `${docBase}/edit?tab=${value.startsWith("t.") ? value : `t.${value}`}`;
 }
 
@@ -182,7 +187,7 @@ export async function stage({ pos, opt }: Ctx) {
   const unknown = Object.keys(opt).find((o) => !STAGE_OPTIONS.includes(o));
   if (unknown) throw new Error(`Unknown option --${unknown}. Options: ${STAGE_OPTIONS.map((o) => `--${o}`).join(", ")}`);
   const appliedAt = opt.date ? sentIso(opt.date) : undefined;
-  const cv = opt.cv ? cvUrl(opt.cv) : undefined;
+  const cv = opt.cv ? cvUrl(opt.cv, await cvDocBase()) : undefined;
   const interviewAt = opt.interview ? localIso(opt.interview) : undefined;
   if (opt.next !== undefined && !/^\d{1,3}$/.test(opt.next)) throw new Error("--next must be a number of working days, 0 for none");
   const { followUpAfterDays } = await getConfig("automation");
@@ -236,7 +241,7 @@ async function set({ pos }: Ctx) {
     if (value === "") patch[key] = null;
     else if (DATE_FIELDS.has(key)) patch[key] = localIso(value);
     else if (key === "starred") patch[key] = /^(1|true|yes|on)$/i.test(value) ? 1 : 0;
-    else if (key === "cv_doc_url") patch[key] = cvUrl(value);
+    else if (key === "cv_doc_url") patch[key] = cvUrl(value, await cvDocBase());
     else if (key === "waiting_on" && value !== "me" && value !== "them") throw new Error("waiting_on is me, them, or empty (TrackJob decides)");
     else if (key === "todo" && [...value].length > TODO_MAX) throw new Error(`todo is at most ${TODO_MAX} characters, this is ${[...value].length}`);
     else patch[key] = value;

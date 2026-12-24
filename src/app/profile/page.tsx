@@ -6,12 +6,13 @@ import { MenuBack } from "@/components/menu-back";
 import { ProfileTabs } from "@/components/profile-tabs";
 import { Banner, Chip, CompanyLogo, num, PageHead, SectionHead, timeAgo } from "@/components/ui";
 import { DOCS_TAB_LIMIT, DOCS_TAB_WARN, type CvDocsConfig } from "@/lib/config";
-import { CV_DOC_URL, CV_MASTER_DATA_PATH, cvDocLink } from "@/lib/cv/master-docs";
+import { docHome, docLink, type DocHome } from "@/lib/cv/doc-home";
+import { CV_MASTER_DATA_PATH } from "@/lib/cv/master-docs";
 import { renderCvHtml } from "@/lib/cv/render";
 import * as repo from "@/lib/repo";
 import { getConfig, getProfile } from "@/lib/settings";
 import type { Cv } from "@/lib/types";
-import { CvUpload, SyncFromDocs } from "./forms";
+import { CvDocLinkForm, CvUpload, SyncFromDocs } from "./forms";
 
 export const metadata = { title: "CV" };
 
@@ -20,6 +21,7 @@ export default async function ProfilePage() {
   const parsing = tasks.some((task) => task.type === "parse_cv" && ["queued", "running"].includes(task.status));
   const inDocs = tailoring.cvHome === "docs";
   const { cv } = profile;
+  const home = docHome(tailoring.cvDocUrl);
 
   return (
     <>
@@ -27,11 +29,11 @@ export default async function ProfilePage() {
       <PageHead
         title={inDocs ? "CV lo di Google Docs" : cv ? "CV lo siap dipakai" : "Masukin CV lo dulu"}
         sub={inDocs ? "Satu dokumen, satu tab buat tiap lamaran" : "Semua CV buat lamaran diambil dari sini. Yang nggak ada di sini nggak bakal ditulis"}
-        actions={inDocs && CV_DOC_URL && <a href={CV_DOC_URL} target="_blank" rel="noreferrer" className="btn btn-primary"><ExternalLink aria-hidden className="size-3.5" /> Buka Google Docs</a>}
+        actions={inDocs && home && <a href={home.url} target="_blank" rel="noreferrer" className="btn btn-primary"><ExternalLink aria-hidden className="size-3.5" /> Buka Google Docs</a>}
       />
       <ProfileTabs active="cv" answers={answers.filter((a) => a.answer.trim()).length} />
       <div className="space-y-6">
-        {inDocs && <DocsHome docs={docs} cv={cv} />}
+        {inDocs && <DocsHome docs={docs} cv={cv} home={home} />}
 
         <section aria-labelledby="cv-data" className="space-y-3.5">
           {inDocs && (
@@ -109,20 +111,23 @@ function Fold({ title, sub, open, children }: { title: string; sub: string; open
 }
 
 /** The CV Google Doc as the assistant last reported it. TrackJob cannot open the Doc itself. */
-function DocsHome({ docs, cv }: { docs: CvDocsConfig; cv: Cv | null }) {
+function DocsHome({ docs, cv, home }: { docs: CvDocsConfig; cv: Cv | null; home: DocHome | null }) {
   const checked = docs.reportedAt != null;
   const full = docs.tabs >= DOCS_TAB_LIMIT;
-  const master = cvDocLink();
+  const master = docLink(home);
   return (
     <>
-      {!CV_DOC_URL && (
-        <Banner tone="amber" title="Alamat Google Docs-nya belum diisi">Tulis CV_DOC_URL di file .env.local, lalu jalankan ulang TrackJob.</Banner>
+      {!home && (
+        <section className="card card-pad">
+          <SectionHead title="Sambungin Google Docs lo" sub="Buka tab CV lo yang paling lengkap, salin alamatnya dari browser, lalu tempel di sini. Dokumennya nggak perlu dibikin publik" />
+          <CvDocLinkForm />
+        </section>
       )}
       {checked && docs.tabs >= DOCS_TAB_WARN && (
         <Banner
           tone="amber"
           title={full ? `Dokumennya penuh, ${docs.tabs} dari ${DOCS_TAB_LIMIT} tab` : `Dokumennya hampir penuh, ${docs.tabs} dari ${DOCS_TAB_LIMIT} tab`}
-          action={CV_DOC_URL && <a href={CV_DOC_URL} target="_blank" rel="noreferrer" className="btn btn-primary">Pilih tab yang dihapus</a>}
+          action={home && <a href={home.url} target="_blank" rel="noreferrer" className="btn btn-primary">Pilih tab yang dihapus</a>}
         >
           {full ? "Hapus tab lama dulu biar CV baru bisa dibuat." : "Hapus tab lama sebelum tempatnya habis."} Nggak ada yang dihapus tanpa izin lo.
         </Banner>

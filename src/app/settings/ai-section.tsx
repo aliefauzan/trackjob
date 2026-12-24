@@ -1,5 +1,6 @@
 "use client";
 
+import { parseDocHome } from "@/lib/cv/doc-home";
 import { BookOpen, ChartNoAxesColumn, ExternalLink, FileText, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { saveConfig, saveLlmConfig, testLightweightAi, testWritingAi } from "@/app/actions";
@@ -99,6 +100,14 @@ export function AiSection({ initialLlm, initialTailoring, keySaved, skills }: { 
                 </label>
               ))}
             </div>
+            {tailoring.cvHome === "docs" && (
+              <div className="mt-3.5">
+                <label className="label" htmlFor="cv-doc-url">Link Google Docs lo</label>
+                <input id="cv-doc-url" type="text" inputMode="url" className="input" value={tailoring.cvDocUrl} onChange={(e) => setCv({ cvDocUrl: e.target.value })} placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
+                {tailoring.cvDocUrl.trim() && !parseDocHome(tailoring.cvDocUrl) && <p role="alert" className="mt-1.5 text-[14px] leading-5 text-destructive">Itu bukan link Google Docs.</p>}
+                <p className="mt-1.5 text-[14px] leading-5 text-muted-foreground">Buka tab CV lo yang paling lengkap, lalu salin alamatnya dari browser. Kalau kosong, dipakai yang di .env.local.</p>
+              </div>
+            )}
           </fieldset>
           <SettingRow title="Revisi CV otomatis" sub="Sampai semua syarat kebahas">
             <NumberSelect label="Revisi CV otomatis" className="w-[170px]" values={[0, 1, 2, 3, 4, 5]} text={(n) => (n ? `Maksimal ${n} kali` : "Nggak direvisi")} value={tailoring.maxRevisions} onChange={(v) => setCv({ maxRevisions: v })} />

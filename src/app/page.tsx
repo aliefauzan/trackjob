@@ -2,6 +2,7 @@ import { Check, ChevronDown, ChevronRight, KeyRound, ListChecks, Search } from "
 import Link from "next/link";
 import { Fragment } from "react";
 import { Banner, Chip, CompanyLogo, due, EmptyState, num, PageHead, Score, SectionHead, StatCard, type Tone } from "@/components/ui";
+import { activeRun } from "@/lib/hunt/store";
 import { bestMatches } from "@/lib/best-matches";
 import { place } from "@/lib/job-text";
 import { setupSteps } from "@/lib/onboarding";
@@ -27,7 +28,7 @@ export default async function Today() {
   const required = setup.filter((s) => !s.optional);
   const next = required.find((s) => !s.done);
   // Someone who already has applications or matches keeps their day; the open step becomes a notice.
-  if (next && jobs.length === 0 && matches.jobs.length === 0) return <FirstRun steps={required} />;
+  if (next && jobs.length === 0 && matches.jobs.length === 0) return <FirstRun steps={required} hunting={(await activeRun()) != null} />;
 
   const tasks = todayTasks(jobs);
   const logins = loginsNeeded();

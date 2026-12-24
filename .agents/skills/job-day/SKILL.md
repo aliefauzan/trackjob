@@ -123,7 +123,7 @@ pnpm -s tj stage <id> applied --cv "<CV URL>" --cv-label "<CV name>" --salary "<
 - The command sets the follow-up date to 7 working days later. Change it with `--next <days>`. Use `--next 0` for no follow-up.
 - `--date 2026-01-31` sets a different application date. The default is now.
 - `--contact "Name <mail>"` records the recruiter.
-- `--cv` accepts a full URL. It accepts a Google Docs tab id only if `CV_DOC_URL` is set in `.env.local`.
+- `--cv` accepts a full URL. It accepts a Google Docs tab id only if the CV Google Doc is saved (`pnpm -s tj docs` shows it).
 
 Record other details with `tj set`:
 

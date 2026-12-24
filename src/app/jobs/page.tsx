@@ -10,6 +10,7 @@ import { appliedRoleKeys, bestMatches, fitFor, roleKey } from "@/lib/best-matche
 import { FIRST_DIR, readSort, SORT_KEYS, sortJobs, type SortKey } from "@/lib/job-sort";
 import { pay, place, skipReason } from "@/lib/job-text";
 import type { QuickFit } from "@/lib/quick-fit";
+import { activeRun } from "@/lib/hunt/store";
 import * as repo from "@/lib/repo";
 import { failureReason, taskFailed } from "@/lib/task-failure";
 import type { JobRow, Stage } from "@/lib/types";
@@ -123,11 +124,12 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   );
 
   if (total === 0) {
+    const hunting = (await activeRun()) != null;
     return (
       <>
         <PageHead title="Loker" sub="Belum ada loker" actions={add} />
-        <EmptyState icon={<Search />} title="Belum ada loker" action={<Link href="/hunt" className="btn btn-glow btn-lg">Cari loker baru</Link>}>
-          Klik cari, nanti TrackJob ngecek semua situs yang lo pilih. Biasanya sekitar 25 menit.
+        <EmptyState icon={<Search />} title={hunting ? "Lagi nyari loker" : "Belum ada loker"} action={<Link href="/hunt" className="btn btn-glow btn-lg">{hunting ? "Lihat pencarian" : "Cari loker baru"}</Link>}>
+          {hunting ? "Yang ketemu langsung muncul di sini. Lo boleh tutup halaman ini." : "Klik cari, nanti TrackJob ngecek semua situs yang lo pilih. Biasanya sekitar 25 menit."}
         </EmptyState>
         <AddOnPhone />
       </>

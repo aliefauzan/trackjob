@@ -1,5 +1,6 @@
 "use client";
 
+import { fullLink } from "@/lib/cv/safe-href";
 import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { saveConfig } from "@/app/actions";
@@ -18,6 +19,8 @@ interface FieldDef {
   type?: string;
   autoComplete?: string;
   wide?: boolean;
+  /** A web address. Typed text, not type="url": the browser would refuse "github.com/x", which is how CVs write it. */
+  link?: boolean;
 }
 
 const CONTACT: FieldDef[] = [
@@ -25,9 +28,9 @@ const CONTACT: FieldDef[] = [
   { key: "email", label: "Email", type: "email", autoComplete: "email" },
   { key: "phone", label: "Nomor HP", placeholder: "misal +62 812 0000 0000", type: "tel", autoComplete: "tel" },
   { key: "city", label: "Kota sekarang", placeholder: "misal Jakarta", autoComplete: "address-level2" },
-  { key: "linkedinUrl", label: "LinkedIn", type: "url" },
-  { key: "githubUrl", label: "GitHub", type: "url" },
-  { key: "portfolioUrl", label: "Portfolio", type: "url", wide: true },
+  { key: "linkedinUrl", label: "LinkedIn", link: true },
+  { key: "githubUrl", label: "GitHub", link: true },
+  { key: "portfolioUrl", label: "Portfolio", link: true, wide: true },
 ];
 
 const WORK: FieldDef[] = [
@@ -51,16 +54,20 @@ export function ApplicantForm({ initial, answers }: { initial: ApplicantConfig; 
 
   const save = () =>
     start(async () => {
-      const text = Object.fromEntries([...CONTACT, ...WORK].map((f) => [f.key, value[f.key].trim()]));
+      const text = Object.fromEntries([...CONTACT, ...WORK].map((f) => [f.key, f.link ? fullLink(value[f.key]) : value[f.key].trim()]));
       const res = await saveConfig("applicant", { ...value, ...text, preferredLocations: places.split(",").map((s) => s.trim()).filter(Boolean) }).catch(() => ({ ok: false as const, error: "TrackJob nggak bisa dihubungi" }));
       setMsg(res.ok ? { ok: true, text: "Tersimpan" } : { ok: false, text: `Gagal disimpan: ${res.error.slice(0, 200)}` });
-      if (res.ok) markSaved(current);
+      if (res.ok) {
+        const saved = { ...value, ...text };
+        setValue(saved);
+        markSaved(JSON.stringify([saved, places]));
+      }
     });
 
   const field = (f: FieldDef, className = "") => (
     <div key={f.key} className={className}>
       <label className="label" htmlFor={`applicant-${f.key}`}>{f.label}</label>
-      <input id={`applicant-${f.key}`} type={f.type} autoComplete={f.autoComplete} value={value[f.key]} placeholder={f.placeholder} onChange={(e) => set({ [f.key]: e.target.value })} className="input" />
+      <input id={`applicant-${f.key}`} type={f.type} inputMode={f.link ? "url" : undefined} autoComplete={f.autoComplete} value={value[f.key]} placeholder={f.placeholder} onChange={(e) => set({ [f.key]: e.target.value })} className="input" />
     </div>
   );
 

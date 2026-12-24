@@ -36,7 +36,7 @@ describe("tj helpers", () => {
     expect(cvUrl("t.abc", "https://docs.google.com/document/d/X")).toBe("https://docs.google.com/document/d/X/edit?tab=t.abc");
     expect(cvUrl("abc", "https://docs.google.com/document/d/X")).toBe("https://docs.google.com/document/d/X/edit?tab=t.abc");
     expect(cvUrl("https://a/b", "")).toBe("https://a/b");
-    expect(() => cvUrl("t.abc", "")).toThrow("CV_DOC_URL");
+    expect(() => cvUrl("t.abc", "")).toThrow("tj docs link");
     expect(() => cvUrl("CV Backend", "https://docs.google.com/document/d/X")).toThrow("Not a CV link");
   });
   it("reads local dates", () => {
