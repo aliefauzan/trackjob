@@ -85,6 +85,7 @@ pnpm -s tj docs                  # where CVs are kept, and the CV Google Doc
 
 1. If `tj docs` prints no document, ask the user for the link to their CV Google Doc, with the tab of the full CV open. Save it: `pnpm -s tj docs link "<link>"`.
    Open the document that `tj docs` prints. If you cannot open it, use the PDF way below and tell the user.
+   If the user's Chrome shows "You need access" or "Access denied", Chrome is signed in to another Google account than the owner of the document. Report `needs_you` with the text "Google Docs-nya kebuka pakai akun Google lain. Ganti akun di Chrome, atau kasih akses ke akun itu". **Never request access and never change the sharing yourself.**
 2. Look at the tab list. Google Docs allows 100 tabs in one document. If it is full, report `needs_you` with the text "Google Docs penuh. Pilih tab lama yang boleh dihapus". **Never delete a tab yourself.**
 3. Read the master tab. It is the only source of facts for the CV.
 4. Add a new tab under the parent tab that fits the role. Name it `CV - <Company> <Short role>`. If that name exists, add `v2`. **Never overwrite an existing tab.**
