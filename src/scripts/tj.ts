@@ -16,7 +16,7 @@
  *                                       cv_doc_url, cv_doc_label, interview_at, applied_at, salary_offer, starred
  *   pnpm tj add --url <u> --title <t> --company <c> [--location l] [--salary s] [--stage s] [--note n] [--desc-file f]
  *   pnpm tj due                         what is your turn: interviews, follow-ups, forms to send
- *   pnpm tj top [n] [--stage shortlisted,ready]   best matches you have not applied to
+ *   pnpm tj top [n] [--stage new,shortlisted]     best matches you have not applied to, as in Cari loker
  *   pnpm tj stats                       counts per stage, funnel, backlog, gaps in the records
  *   pnpm tj skip-stale [--days 14] [--apply]      skip unreviewed jobs older than N days (dry run unless --apply)
  *   pnpm tj answers list | import <file.json>     Answer Bank ([{question, answer, tags?}])
@@ -40,6 +40,7 @@ import fs from "node:fs";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
 import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } from "../lib/config";
+import { bestMatches } from "../lib/best-matches";
 import { errorText } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { docHome } from "../lib/cv/doc-home";
@@ -52,7 +53,7 @@ import { getConfig, setConfig } from "../lib/settings";
 import { changeStage, markSent, skipVacancy } from "../lib/stage-hooks";
 import { countStaleJobs, skipStaleJobs } from "../lib/stale-jobs";
 import { yourTurn } from "../lib/today";
-import { waitingOn } from "../lib/turn";
+import { interviewAhead, waitingOn } from "../lib/turn";
 import { ACTIVE_STAGES, STAGES, STAGE_LABEL, type JobRow, type Stage } from "../lib/types";
 import { findByUrl, identify } from "./import-sheet-jobs";
 import { apply, docs, mail, tailor } from "./tj-apply";
@@ -151,14 +152,14 @@ export function parseContact(value: string): { name: string; email: string | nul
 const day = (v: string | null) => (v ? new Date(v).toLocaleDateString("sv-SE") : "–");
 const cut = (s: string | null, n: number) => ((s ?? "").length > n ? `${(s ?? "").slice(0, n - 1)}…` : s ?? "");
 
-function line(j: JobRow) {
-  const score = j.score === null ? "  –" : String(j.score).padStart(3);
+function line(j: JobRow, estimate?: number) {
+  const score = (j.score !== null ? String(j.score) : estimate !== undefined ? `±${estimate}` : "–").padStart(3);
   const when = j.applied_at ? ` · applied ${day(j.applied_at)}` : "";
   return `#${String(j.id).padEnd(5)} ${score}  ${j.stage.padEnd(12)} ${cut(j.title, 52)} — ${cut(j.company, 30)} · ${cut(j.location, 28)} [${j.source}]${when}`;
 }
 
-function print(rows: JobRow[], json: boolean) {
-  if (json) console.log(JSON.stringify(rows.map((j) => ({ id: j.id, stage: j.stage, score: j.score, title: j.title, company: j.company, location: j.location, source: j.source, url: j.url, applied_at: j.applied_at, next_action_at: j.next_action_at, cv_doc_label: j.cv_doc_label, app: `${APP}/jobs/${j.id}` }))));
+function print(rows: (JobRow & { rank?: number })[], json: boolean) {
+  if (json) console.log(JSON.stringify(rows.map((j) => ({ id: j.id, stage: j.stage, score: j.score, ...(j.score === null && j.rank !== undefined ? { estimate: j.rank } : {}), title: j.title, company: j.company, location: j.location, source: j.source, url: j.url, applied_at: j.applied_at, next_action_at: j.next_action_at, cv_doc_label: j.cv_doc_label, app: `${APP}/jobs/${j.id}` }))));
   else for (const j of rows) console.log(line(j));
 }
 
@@ -352,11 +353,12 @@ async function add({ ownerId, opt, json }: Ctx) {
   else console.log(`Added #${newId} (${target})${warn ? ` · note: your filters would skip it (${warn})` : ""}  ${APP}/jobs/${newId}`);
 }
 
-async function due({ json }: Ctx) {
+export async function due({ json }: Ctx) {
   const automation = await getConfig("automation");
-  const [open, runs, interviews, past] = await Promise.all([
+  const [open, runs, dated, past] = await Promise.all([
     repo.listJobs({ stages: ["ready", ...ACTIVE_STAGES], limit: 2000 }), latestApplyRuns(), repo.upcomingInterviews(), repo.followUpsDue(automation.followUpAfterDays),
   ]);
+  const interviews = dated.filter((j) => interviewAhead(j, new Date()));
   const { followUps, ready, stuck } = yourTurn(open, runs);
   // Hari ini leaves these out: nothing to do without anyone to write to, or it is their turn.
   const waiting = past.filter((j) => waitingOn(j) === "them");
@@ -378,10 +380,20 @@ async function due({ json }: Ctx) {
   if (waiting.length) console.log(`\nNo reply yet, and nothing to do: ${waiting.length}. To follow one up, set who to write to: pnpm tj set <id> contact_email=<mail>`);
 }
 
-async function top({ ownerId, pos, opt, json }: Ctx) {
+export async function top({ ownerId, pos, opt, json }: Ctx) {
   const n = Number(pos[0] ?? 15);
   if (!Number.isInteger(n) || n < 1) throw new Error(`Usage: tj top [n]. n is a whole number, 1 or more, not "${pos[0]}"`);
-  const stages = (opt.stage ?? "shortlisted,ready").split(",").map((s) => s.trim()) as Stage[];
+  // The list of Cari loker, so the chat and the app name the same jobs: without a role the user already
+  // applied to, and without the second copy of one vacancy.
+  if (opt.stage === undefined) {
+    const jobs = (await bestMatches()).jobs.slice(0, n);
+    if (json) return print(jobs, json);
+    for (const j of jobs) console.log(line(j, j.score === null ? j.rank : undefined));
+    if (jobs.some((j) => j.score === null)) console.log("± is a guess from keywords: the AI has not rated that job yet.");
+    if (!jobs.length) console.log("No best matches now. Run pnpm hunt, or look at every job that waits: pnpm tj top --stage new,shortlisted");
+    return;
+  }
+  const stages = opt.stage.split(",").map((s) => s.trim()) as Stage[];
   const bad = stages.find((s) => !STAGES.includes(s));
   if (bad !== undefined) throw new Error(`Unknown stage "${bad}". Stages: ${STAGES.join(", ")}`);
   const sql = getDb();
