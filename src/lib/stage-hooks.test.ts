@@ -77,7 +77,12 @@ it("an application marked as sent outside the dialog gets a follow-up too, but k
   // This one said when to send it: as a follow-up it was late the moment you sent.
   m.job = { id: 1, stage: "ready", applied_at: null, next_action_at: "2026-12-01T02:00:00Z" };
   await markSent(1, "x");
-  expect(m.updateJob.mock.calls).toHaveLength(1);
+  expect(m.updateJob).toHaveBeenLastCalledWith(1, { next_action_at: expect.not.stringContaining("2026-12-01"), next_action_note: "Follow-up kalau belum dibalas" });
+  // Back from a test by mistake: the date of the test went with it, so the follow-up is counted again.
+  m.updateJob.mockClear();
+  m.job = { id: 1, stage: "assessment", applied_at: "2026-12-14T04:00:00Z", todo: "Ikut tes", next_action_at: "2026-12-20T02:00:00Z" };
+  await markSent(1);
+  expect(m.updateJob).toHaveBeenLastCalledWith(1, { next_action_at: expect.any(String), next_action_note: "Follow-up kalau belum dibalas" });
   // Skipped by mistake after it was sent: the follow-up it has is the right one.
   m.updateJob.mockClear();
   m.job = { id: 1, stage: "skipped", applied_at: "2026-12-14T04:00:00Z", next_action_at: "2027-01-04T02:00:00Z" };

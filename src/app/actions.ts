@@ -51,7 +51,7 @@ export async function saveApplicant(base: ApplicantConfig, value: ApplicantConfi
     const saved = await setConfig("applicant", mergeEdits(base, value, before));
     await followApplicant(before, saved);
     refresh();
-    return { ok: true as const };
+    return { ok: true as const, value: saved };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
   }

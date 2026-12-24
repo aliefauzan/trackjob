@@ -258,7 +258,7 @@ export async function stage({ pos, opt }: Ctx) {
     if (interviewAt) patch.interview_at = interviewAt;
     if (opt.salary?.trim()) patch.notes = withSalary(moved.notes, opt.salary);
     // A date from before it was sent was about sending it, not about following up.
-    const next = opt.next !== undefined ? Number(opt.next) : target === "applied" && (["new", "shortlisted", "ready", "skipped"].includes(before.stage) || !before.next_action_at) ? followUpAfterDays : 0;
+    const next = opt.next !== undefined ? Number(opt.next) : target === "applied" && (["new", "shortlisted", "ready", "skipped"].includes(before.stage) || !moved.next_action_at) ? followUpAfterDays : 0;
     if (next > 0) {
       patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), next).toISOString();
       if (!moved.next_action_note) patch.next_action_note = FOLLOW_UP_NOTE;

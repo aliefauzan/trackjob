@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("./auth", () => ({ currentOwnerId: async () => "o" }));
 vi.mock("./db", () => ({ getDb: () => vi.fn() }));
-import { applyRefusal, isApplyLost, isOpen, jobNumber, nextRun, runStatusForStage, salaryAnswer, sentOnDay, stagePatch, withSalary } from "./apply-runs";
+import { applyRefusal, cvLabelFor, FOLLOW_UP_NOTE, isApplyLost, isOpen, jobNumber, movedFollowUp, nextRun, runStatusForStage, salaryAnswer, sentOnDay, stagePatch, withSalary } from "./apply-runs";
 import { addWorkingDays } from "./working-days";
 import type { ApplyRun, ApplyStatus, Stage } from "./types";
 
@@ -81,6 +81,22 @@ describe("marking as sent, and undoing it", () => {
     expect(stagePatch({ ...ready, notes: null }, "interview_hr")).toEqual({ next_action_note: null, notes: "Klik Kirim di LinkedIn" });
     expect(stagePatch({ ...ready, next_action_note: job.next_action_note }, "applied")).toEqual({});
   });
+  it("the day the ad closes does not stay as a date to ask for news", () => {
+    expect(stagePatch({ ...job, stage: "ready", next_action_at: "2026-12-27T02:00:00Z" }, "screening")).toEqual({ next_action_at: null });
+  });
+  it("a corrected sent date moves the follow-up counted from it, not one that the user chose", () => {
+    const day = (d: number, h = 9) => new Date(2026, 11, d, h).toISOString();
+    // Thursday 17 December + 3 working days = Tuesday 22; from Thursday 10 it is Tuesday 15.
+    const sent = { stage: "applied" as Stage, applied_at: day(17, 14), next_action_at: day(22), next_action_note: FOLLOW_UP_NOTE, todo: null };
+    expect(movedFollowUp(sent, day(10, 14), 3)).toEqual({ next_action_at: day(15) });
+    for (const own of [{ next_action_at: day(23) }, { next_action_note: "Tanya Rina" }, { todo: "Ikut tes" }, { stage: "assessment" as Stage }, { applied_at: null }]) expect(movedFollowUp({ ...sent, ...own }, day(10, 14), 3)).toEqual({});
+  });
+  it("another CV does not keep the name of the one before", () => {
+    const before = { cv_doc_url: "https://docs.google.com/a", cv_doc_label: "CV - Acme" };
+    expect(cvLabelFor(before, "https://docs.google.com/a")).toBe("CV - Acme");
+    expect(cvLabelFor(before, "https://docs.google.com/b")).toBeNull();
+    expect(cvLabelFor({ ...before, cv_doc_url: null }, "https://docs.google.com/b")).toBe("CV - Acme");
+  });
   it("a reply ends the follow-up and their turn", () => {
     expect(stagePatch({ ...job, waiting_on: "them" }, "interview_hr")).toEqual({ next_action_at: null, next_action_note: null, waiting_on: null });
     expect(stagePatch({ ...job, next_action_note: "Follow up if there is no reply" }, "assessment")).toEqual({ next_action_at: null, next_action_note: null });
@@ -89,6 +105,9 @@ describe("marking as sent, and undoing it", () => {
   it("the task of a test does not go along to the interview", () => {
     const test = { ...job, stage: "assessment" as Stage, next_action_note: null, waiting_on: "me" as const, todo: "Ikut tes" };
     expect(stagePatch(test, "interview_hr")).toEqual({ waiting_on: null, todo: null });
+    // The last day of the test is not a late question about the interview.
+    expect(stagePatch({ ...test, next_action_at: "2026-12-27T02:00:00Z" }, "interview_hr")).toEqual({ waiting_on: null, todo: null, next_action_at: null });
+    expect(stagePatch({ ...test, todo: null, waiting_on: null, next_action_at: "2026-12-27T02:00:00Z" }, "interview_hr")).toEqual({});
     // A rejection by mistake is undone with the task still there.
     expect(stagePatch(test, "rejected")).toEqual({});
     expect(stagePatch({ ...test, stage: "rejected" }, "assessment")).toEqual({});

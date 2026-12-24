@@ -187,6 +187,11 @@ describe("tj output an assistant acts on", () => {
     await expect(out(set, "7", "contact_email=Rina")).rejects.toThrow("Not a mail address");
     expect(job.updateJob).toHaveBeenCalledTimes(1);
   });
+  it("set: another CV loses the old name, and a corrected sent date moves the follow-up", async () => {
+    job.row = { id: 7, stage: "applied", cv_doc_url: "https://docs.google.com/a", cv_doc_label: "CV - Lama", applied_at: new Date(2026, 11, 17, 12).toISOString(), next_action_at: new Date(2026, 11, 22, 9).toISOString(), next_action_note: "Follow-up kalau belum dibalas", todo: null };
+    await out(set, "7", "cv_doc_url=https://docs.google.com/b", "applied_at=2026-12-10");
+    expect(job.updateJob).toHaveBeenLastCalledWith(7, expect.objectContaining({ cv_doc_label: null, next_action_at: new Date(2026, 11, 15, 9).toISOString() }));
+  });
   it("refuses a career board that no hunt can read", async () => {
     await expect(out(ats, "add", "lever", "two words")).rejects.toThrow("Not a career board");
     await expect(out(ats, "remove", "nope")).rejects.toThrow("No career board");

@@ -65,14 +65,14 @@ export const FOLLOW_UP_NOTE = "Follow-up kalau belum dibalas";
 /** The default note, also the English one that older versions wrote. */
 export const isFollowUpNote = (note: string | null) => !!note && [FOLLOW_UP_NOTE, "Follow up if there is no reply"].includes(note.trim());
 
-type SentFields = Pick<JobRow, "stage" | "applied_at" | "next_action_note" | "waiting_on" | "todo"> & Partial<Pick<JobRow, "notes">>;
+type SentFields = Pick<JobRow, "stage" | "applied_at" | "next_action_note" | "waiting_on" | "todo"> & Partial<Pick<JobRow, "notes" | "next_action_at">>;
 
 /**
  * What else changes on a job when it is sent, or when that turns out to be a mistake. Going back
  * takes the sent date and the follow-up off, or the job keeps counting as an application. The
  * task for sending it ("Rekam video dulu") is done once it is sent, and the note about sending it
  * ("klik Kirim di LinkedIn") goes to the notes: it is no longer the next step. A reply ends the follow-up and
- * "their turn", and the task of a test does not go along to the interview.
+ * "their turn", and the task of a test does not go along to the interview, nor does the last day for it.
  */
 export function stagePatch(before: SentFields, to: Stage): Partial<JobRow> {
   if (PRE_APPLY.includes(to) && !PRE_APPLY.includes(before.stage) && (before.stage !== "skipped" || before.applied_at)) {
@@ -82,6 +82,8 @@ export function stagePatch(before: SentFields, to: Stage): Partial<JobRow> {
   if (PRE_APPLY.includes(before.stage)) {
     const note = isFollowUpNote(before.next_action_note) ? null : before.next_action_note;
     return {
+      // "Closes on Friday": nothing to do on Friday any more.
+      ...(before.next_action_at ? { next_action_at: null } : {}),
       ...(before.waiting_on || before.todo ? { waiting_on: null, todo: null } : {}),
       ...(note ? { next_action_note: null, notes: [before.notes, note].filter(Boolean).join("\n") } : {}),
     };
@@ -90,12 +92,10 @@ export function stagePatch(before: SentFields, to: Stage): Partial<JobRow> {
   return {
     // With a task of its own the date belongs to that task.
     ...(before.stage === "applied" && !before.todo ? { next_action_at: null, ...(isFollowUpNote(before.next_action_note) ? { next_action_note: null } : {}) } : {}),
-    ...(INTERVIEW_STAGES.includes(before.stage) && before.todo ? { waiting_on: null, todo: null } : before.waiting_on === "them" ? { waiting_on: null } : {}),
+    ...(INTERVIEW_STAGES.includes(before.stage) && before.todo ? { waiting_on: null, todo: null, ...(before.next_action_at ? { next_action_at: null } : {}) } : before.waiting_on === "them" ? { waiting_on: null } : {}),
   };
 }
 
-/** The notes with the salary the user asked for. A second time replaces the first. */
-export function withSalary(notes: string | null, salary: string): string {
 /** The label for a CV link when none is given. Another CV does not keep the name of the one before. */
 export const cvLabelFor = (before: Pick<JobRow, "cv_doc_url" | "cv_doc_label">, url: string | null): string | null =>
   !before.cv_doc_url || before.cv_doc_url === url ? before.cv_doc_label : null;
@@ -107,6 +107,8 @@ export function movedFollowUp(before: Pick<JobRow, "stage" | "applied_at" | "nex
   return { next_action_at: addWorkingDays(new Date(appliedAt), days).toISOString() };
 }
 
+/** The notes with the salary the user asked for. A second time replaces the first. */
+export function withSalary(notes: string | null, salary: string): string {
   const kept = (notes ?? "").split("\n").filter((l) => !l.startsWith("Salary asked: ")).join("\n").trim();
   return [kept, `Salary asked: ${salary.replace(/\s+/g, " ").trim()}`].filter(Boolean).join("\n");
 }

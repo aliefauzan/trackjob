@@ -54,7 +54,8 @@ export async function markSent(jobId: number, message?: string) {
   await changeStage(jobId, "applied", message);
   // A sent application that was skipped by mistake still has its follow-up.
   const wasSent = before && (before.stage === "skipped" ? !!before.applied_at : !["new", "shortlisted", "ready"].includes(before.stage));
-  if (!before || (before.next_action_at && wasSent)) return;
+  const moved = before && { ...before, ...stagePatch(before, "applied") };
+  if (!moved || (moved.next_action_at && wasSent)) return;
   const { followUpAfterDays } = await getConfig("automation");
-  await updateJob(jobId, { next_action_at: addWorkingDays(new Date(), followUpAfterDays).toISOString(), next_action_note: { ...before, ...stagePatch(before, "applied") }.next_action_note || FOLLOW_UP_NOTE });
+  await updateJob(jobId, { next_action_at: addWorkingDays(new Date(), followUpAfterDays).toISOString(), next_action_note: moved.next_action_note || FOLLOW_UP_NOTE });
 }
