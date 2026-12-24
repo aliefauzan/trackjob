@@ -246,7 +246,7 @@ export async function stage({ pos, opt }: Ctx) {
       if (!moved.next_action_note) patch.next_action_note = FOLLOW_UP_NOTE;
     } else if (opt.next !== undefined) patch.next_action_at = null;
     // Closed applications need no follow-up.
-    if (["rejected", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
+    if (["rejected", "withdrawn", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
     if (Object.keys(patch).length) await repo.updateJob(id, patch);
     const after = (await repo.getJob(id))!;
     console.log(`#${id} ${before.stage} → ${after.stage}  ${cut(after.title, 50)} — ${cut(after.company, 30)}${after.applied_at ? ` · applied ${day(after.applied_at)}` : ""}${after.next_action_at ? ` · follow up ${day(after.next_action_at)}` : ""}`);

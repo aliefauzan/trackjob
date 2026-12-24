@@ -64,9 +64,11 @@ describe("marking as sent, and undoing it", () => {
     expect(stagePatch(job, "ready")).toMatchObject({ applied_at: null, interview_at: null, next_action_at: null, next_action_note: null });
     expect(stagePatch({ ...job, next_action_note: "Tanya Rina" }, "ready")).toMatchObject({ next_action_note: "Tanya Rina" });
   });
-  it("keeps the date when a sent job is skipped, restored or moves on", () => {
+  it("keeps the date when a sent job is skipped, put back or moves on, but not as a job to apply to", () => {
     expect(stagePatch(job, "skipped")).toEqual({});
-    expect(stagePatch({ ...job, stage: "skipped" }, "new")).toEqual({});
+    expect(stagePatch({ ...job, stage: "skipped" }, "applied")).toEqual({});
+    expect(stagePatch({ ...job, stage: "skipped" }, "ready")).toMatchObject({ applied_at: null, next_action_at: null });
+    expect(stagePatch({ ...job, stage: "skipped", applied_at: null }, "new")).toEqual({});
     expect(stagePatch(job, "interview_hr")).not.toHaveProperty("applied_at");
   });
   it("the task for sending it is done once it is sent", () => {

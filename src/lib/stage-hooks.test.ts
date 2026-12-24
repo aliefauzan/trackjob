@@ -34,6 +34,12 @@ it("undoes a wrong \"sent\": no date, no follow-up, and the filled-in form is ba
   expect(m.reopenSentRun).toHaveBeenCalledWith(1);
 });
 
+it("keeps what the undo takes off on the timeline, also next to a note", async () => {
+  m.job = { id: 1, stage: "interview_hr", applied_at: "2026-12-14T04:00:00Z", interview_at: "2026-12-29T04:00:00Z", todo: "Baca materi", next_action_note: null };
+  await changeStage(1, "ready", "Salah geser");
+  expect(m.setStage).toHaveBeenCalledWith(1, "ready", expect.stringMatching(/^Salah geser\. Batal terkirim.*14 Des 2026, interview 29 Des 2026.*Baca materi$/));
+});
+
 it("does nothing for a deleted job, and no second prep when the stage stays the same", async () => {
   m.job = undefined;
   await changeStage(1, "interview_hr");
@@ -65,11 +71,17 @@ it("an application marked as sent outside the dialog gets a follow-up too, but k
   m.job = { id: 1, stage: "ready", applied_at: null, next_action_at: "2026-12-01T02:00:00Z" };
   await markSent(1, "x");
   expect(m.updateJob.mock.calls).toHaveLength(1);
+  // Skipped by mistake after it was sent: the follow-up it has is the right one.
+  m.updateJob.mockClear();
+  m.job = { id: 1, stage: "skipped", applied_at: "2026-12-14T04:00:00Z", next_action_at: "2027-01-04T02:00:00Z" };
+  await markSent(1);
+  expect(m.updateJob).not.toHaveBeenCalled();
 });
 
 it("drops waiting AI work when the application is over, and only then", async () => {
   await changeStage(1, "rejected");
-  expect(m.cancelQueuedForJob).toHaveBeenCalledWith(1);
+  await changeStage(1, "accepted");
+  expect(m.cancelQueuedForJob).toHaveBeenCalledTimes(2);
   m.cancelQueuedForJob.mockClear();
   await changeStage(1, "interview_hr");
   expect(m.cancelQueuedForJob).not.toHaveBeenCalled();

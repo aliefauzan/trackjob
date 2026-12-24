@@ -150,8 +150,9 @@ function HeaderActions({ job, dialogJob, formUrl }: { job: JobRow; dialogJob: Di
           <MarkSentButton job={apply} className={`btn btn-primary btn-lg ${grow}`} />
         </>
       )}
-      {job.stage === "skipped" && <ActionButton action={setJobStage.bind(null, job.id, "new", "Restored", job.stage)} className={`btn btn-primary btn-lg ${grow}`}>Balikin ke Loker</ActionButton>}
-      {!UNDECIDED.includes(job.stage) && !["ready", "skipped"].includes(job.stage) && <StageButton job={dialogJob} className={`btn btn-lg ${grow}`} />}
+      {job.stage === "skipped" && !job.applied_at && <ActionButton action={setJobStage.bind(null, job.id, "new", "Restored", job.stage)} className={`btn btn-primary btn-lg ${grow}`}>Balikin ke Loker</ActionButton>}
+      {/* A sent application goes back to where it was, not to the jobs to apply to. */}
+      {!UNDECIDED.includes(job.stage) && job.stage !== "ready" && (job.stage !== "skipped" || job.applied_at) && <StageButton job={dialogJob} className={`btn btn-lg ${grow}`} />}
     </div>
   );
 }

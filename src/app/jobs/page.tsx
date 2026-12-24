@@ -347,12 +347,12 @@ function RowButtons({ job: j, at, open }: { job: Row; at: string; open: boolean 
       {(open || j.stage === "ready") && (
         <ActionButton action={setJobStage.bind(null, j.id, "skipped", "Skipped manually", j.stage)} className={`btn ${size}`} label={`Lewati ${at}`}>Lewati</ActionButton>
       )}
-      {j.stage === "skipped" && <ActionButton action={setJobStage.bind(null, j.id, "new", "Restored", j.stage)} className={`btn ${size}`} label={`Balikin ${at}`}>Balikin</ActionButton>}
+      {j.stage === "skipped" && !j.applied_at && <ActionButton action={setJobStage.bind(null, j.id, "new", "Restored", j.stage)} className={`btn ${size}`} label={`Balikin ${at}`}>Balikin</ActionButton>}
       {open && (j.score != null
         ? <ApplyButton job={{ id: j.id, title: j.title, company: j.company, score: j.score }} className={`btn btn-primary ${size}`} />
         : <TaskButton type="score" payload={{ jobIds: [j.id] }} className={`btn btn-primary ${size}`} label={`Nilai ${at}`}>Nilai</TaskButton>)}
       {j.stage === "ready" && <Link href="/lamaran/kirim" className={`btn btn-primary ${size}`} aria-label={`Kirim lamaran ${at}`}>Kirim</Link>}
-      {!open && !["ready", "skipped"].includes(j.stage) && <Link href={`/jobs/${j.id}`} className={`btn ${size}`} aria-label={`Buka ${at}`}>Buka</Link>}
+      {!open && j.stage !== "ready" && (j.stage !== "skipped" || j.applied_at) && <Link href={`/jobs/${j.id}`} className={`btn ${size}`} aria-label={`Buka ${at}`}>Buka</Link>}
     </div>
   );
 }
