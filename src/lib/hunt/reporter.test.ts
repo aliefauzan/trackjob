@@ -63,6 +63,14 @@ describe("dbReporter", () => {
     expect(err.reason).toBe("user");
   });
 
+  it("a stop reaches every worker that asks at the same moment", async () => {
+    stopReason.mockResolvedValue("user");
+    const r = dbReporter(7);
+    const asked = await Promise.allSettled([r.checkStop(), r.checkStop(), r.checkStop()]);
+    expect(asked.map((a) => a.status)).toEqual(["rejected", "rejected", "rejected"]);
+    expect(stopReason).toHaveBeenCalledTimes(1);
+  });
+
   it("checkStop tells a takeover from a user stop", async () => {
     stopReason.mockResolvedValue("taken_over");
     const err = await dbReporter(7).checkStop().catch((e) => e);

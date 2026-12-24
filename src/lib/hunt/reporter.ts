@@ -48,6 +48,7 @@ export function dbReporter(runId: number): Reporter {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let writing: Promise<void> = Promise.resolve();
   let lastStopCheck = 0;
+  let stopCheck: Promise<void> = Promise.resolve();
   let lastKeepAlive = 0;
 
   const flush = (): Promise<void> => {
@@ -83,14 +84,18 @@ export function dbReporter(runId: number): Reporter {
         error: (msg) => push(id, "error", { msg }),
       };
     },
-    async checkStop() {
+    checkStop() {
       const now = Date.now();
-      if (now - lastStopCheck < STOP_CHECK_MS) return;
+      // The three rating workers ask at the same moment: all of them get the answer of the same check, also when
+      // it is "stop". Otherwise two of them would start one more AI call each.
+      if (now - lastStopCheck < STOP_CHECK_MS) return stopCheck;
       lastStopCheck = now;
       const touch = now - lastKeepAlive >= KEEP_ALIVE_MS;
       if (touch) lastKeepAlive = now;
-      const reason = await stopReason(runId, touch);
-      if (reason) throw new StopRequested(reason);
+      stopCheck = stopReason(runId, touch).then((reason) => {
+        if (reason) throw new StopRequested(reason);
+      });
+      return stopCheck;
     },
     flush,
   };
