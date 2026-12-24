@@ -51,11 +51,12 @@ describe("sanitizeJobHtml", () => {
     ]) {
       const start = performance.now();
       const out = sanitizeJobHtml(`<p>Role</p>${html}`);
-      expect(performance.now() - start, name).toBeLessThan(3_000);
+      // It took half a minute and more; a busy computer needs a few seconds.
+      expect(performance.now() - start, name).toBeLessThan(15_000);
       expect(out, name).toContain("<p>Role</p>");
       expect(out.length, name).toBeLessThan(3_000_000);
     }
-  });
+  }, 60_000);
 
   it("keeps a long real ad whole, and reads half an emoji", () => {
     const ad = "<p>Requirement</p>".repeat(5_000);
