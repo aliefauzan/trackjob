@@ -221,6 +221,8 @@ export function glintsDescription(d: GlintsDetail): { description_html: string; 
 }
 
 export async function readGlintsDetail(page: Page, url: string): Promise<PageRead<GlintsDetail>> {
+  // The address comes out of the database, and an imported job can carry any.
+  if (!/^https:\/\/([\w-]+\.)*glints\.com\//i.test(url)) throw new Error(`Not a Glints page: ${url.slice(0, 80)}`);
   const closed = await openJobPage(page, url, '[class*="JobDescriptionsc__DescriptionContainer"]');
   const detail = (await page.evaluate(READ_GLINTS_DETAIL)) as GlintsDetail | null;
   return { detail, closed: closed ?? (detail?.closed ? "no longer accepting applications" : null) };

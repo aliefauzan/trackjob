@@ -11,6 +11,7 @@
 import nextEnv from "@next/env";
 import { readFlags, wholeNumber } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
+import { withoutControls } from "../lib/repo";
 import { atsBoard } from "../lib/scraper/boards";
 import { openChrome } from "../lib/scraper/chrome";
 import { pageFacts, readGlintsDetail, readJobStreetDetail } from "../lib/scraper/full-ads";
@@ -26,9 +27,12 @@ async function main() {
   const limit = wholeNumber(flags, "--limit", 10_000);
   const db = getDb();
   const tally = { ashby: 0, jobstreet: 0, glints: 0, unchanged: 0, unread: 0 };
-  const open = db`stage in ('new', 'shortlisted', 'ready')`;
+  const [owner] = await db<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
+  if (!owner) throw new Error("No user found. Sign in once first.");
+  const open = db`owner_id = ${owner.id} and stage in ('new', 'shortlisted', 'ready')`;
 
-  const save = async (r: Row, patch: { location?: string; posted_at?: string }) => {
+  const save = async (r: Row, found: { location?: string; posted_at?: string }) => {
+    const patch = withoutControls(found);
     if (!patch.location && !patch.posted_at) return void tally.unchanged++;
     tally[r.source as "ashby" | "jobstreet" | "glints"]++;
     console.log(`#${r.id} ${r.title.slice(0, 60)}: ${patch.location ? `${r.location ?? "no place"} -> ${patch.location}` : ""}${patch.posted_at ? ` posted ${patch.posted_at.slice(0, 10)}` : ""}`);
