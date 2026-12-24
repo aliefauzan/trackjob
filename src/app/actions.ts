@@ -403,9 +403,17 @@ function contactFields(formData: FormData) {
   };
 }
 
+/** Why a person cannot be saved. A link that is no link was dropped without a word, and the dialog closed. */
+function contactProblem(fields: ReturnType<typeof contactFields>, formData: FormData): string | null {
+  if (!fields.name) return "Isi namanya dulu.";
+  if (!fields.linkedin_url && String(formData.get("linkedin_url") ?? "").trim()) return "Link LinkedIn-nya belum bener. Contoh: linkedin.com/in/nama";
+  return null;
+}
+
 export async function addContact(jobId: number, formData: FormData) {
   const fields = contactFields(formData);
-  if (!fields.name) return;
+  const error = contactProblem(fields, formData);
+  if (error) return { ok: false as const, error };
   await repo.addContact({ job_id: jobId, ...fields });
   // A follow-up shows on Hari ini only when there is someone to write to: lib/turn.ts reads the job.
   const job = await repo.getJob(jobId);
@@ -415,7 +423,8 @@ export async function addContact(jobId: number, formData: FormData) {
 
 export async function updateContactDetails(contactId: number, formData: FormData) {
   const fields = contactFields(formData);
-  if (!fields.name) return;
+  const error = contactProblem(fields, formData);
+  if (error) return { ok: false as const, error };
   await repo.updateContact(contactId, fields);
   refresh();
 }

@@ -320,6 +320,11 @@ export function TaskButton({
 export function TaskForm({ action, children, ...rest }: { action: (fd: FormData) => Promise<{ ok: boolean; error?: string } | void> } & Omit<ComponentProps<"form">, "action" | "onSubmit">) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const typedIn = useRef<HTMLElement | null>(null);
+  // The disabled fieldset takes the focus away: after a refusal the keyboard goes on where it was.
+  useEffect(() => {
+    if (!pending && error) typedIn.current?.focus();
+  }, [pending, error]);
   return (
     <form
       {...rest}
@@ -328,6 +333,7 @@ export function TaskForm({ action, children, ...rest }: { action: (fd: FormData)
         e.preventDefault();
         const form = e.currentTarget;
         const fd = new FormData(form, (e.nativeEvent as SubmitEvent).submitter);
+        typedIn.current = document.activeElement as HTMLElement | null;
         start(async () => {
           const failed = reachError(await reach(action(fd)));
           setError(failed);
