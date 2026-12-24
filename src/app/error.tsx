@@ -1,18 +1,17 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
+import { useEffect } from "react";
+import { EmptyState } from "@/components/ui";
 
-export default function ErrorPage({ reset }: { reset: () => void }) {
+/** `retry` asks the server again (a database that was down); `reset` only draws the same answer once more. */
+export default function ErrorPage({ error, retry, reset }: { error: Error & { digest?: string }; retry?: () => void; reset: () => void }) {
+  useEffect(() => {
+    console.error(error);
+  }, [error]);
   return (
-    <div className="mx-auto flex min-h-[60dvh] max-w-xl items-center justify-center">
-      <section className="card w-full p-8 text-center sm:p-12">
-        <div className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-red-50 text-red-700">
-          <RefreshCw className="size-5" />
-        </div>
-        <h1 className="mt-6 text-2xl font-semibold tracking-[-0.03em] text-zinc-950">This page could not load</h1>
-        <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-zinc-500">The server may be restarting or the local database may be busy. Try the request again.</p>
-        <button type="button" className="btn btn-primary mt-6" onClick={reset}><RefreshCw className="size-3.5" /> Try again</button>
-      </section>
-    </div>
+    <EmptyState heading="h1" icon={<TriangleAlert strokeWidth={1.8} />} title="Halaman ini gagal dibuka" action={<button type="button" className="btn btn-primary btn-lg" onClick={() => (retry ?? reset)()}>Coba lagi</button>}>
+      Data lo aman. Coba lagi, atau cek apakah database-nya lagi jalan.
+    </EmptyState>
   );
 }

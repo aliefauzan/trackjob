@@ -239,7 +239,7 @@ async function markFetched(job: FullAdJob) {
     where id = ${job.id} and coalesce(description_html, '') not like ${FULL_AD_LIKE}`;
 }
 
-export async function enrichFullAds(jobs: FullAdJob[], progress: (m: string) => void): Promise<{ updated: number; closed: number; failed: number }> {
+export async function enrichFullAds(jobs: FullAdJob[], progress: (m: string) => void, beforeJob?: () => Promise<void>): Promise<{ updated: number; closed: number; failed: number }> {
   const todo = jobs.filter((j) => (FULL_AD_SOURCES as readonly string[]).includes(j.source));
   if (!todo.length) return { updated: 0, closed: 0, failed: 0 };
   const repo = await import("../repo");
@@ -251,6 +251,8 @@ export async function enrichFullAds(jobs: FullAdJob[], progress: (m: string) => 
   try {
     const page = await browser.newPage({ userAgent: UA, locale: "id-ID" });
     for (const [i, job] of todo.entries()) {
+      // Outside the try below: a stop request must end the loop, not count as a failed job.
+      await beforeJob?.();
       progress(`Full job ads ${i + 1}/${todo.length}`);
       try {
         let patch: Parameters<typeof repo.updateJob>[1] | null = null;

@@ -1,111 +1,84 @@
-import { Trash2 } from "lucide-react";
 import Link from "next/link";
-import { fillAnswersFromProfile, removeAnswer, saveAnswer } from "@/app/actions";
-import { answerSeeds } from "@/lib/answer-seeds";
-import { STARTER_QUESTIONS } from "@/lib/onboarding";
+import { fillAnswersFromProfile } from "@/app/actions";
 import { ActionButton } from "@/components/client";
-import { Card, PageHeader } from "@/components/ui";
+import { MenuBack } from "@/components/menu-back";
+import { ProfileTabs } from "@/components/profile-tabs";
+import { num, PageHead, SectionHead } from "@/components/ui";
+import { answerSeeds } from "@/lib/answer-seeds";
+import { groupAnswers, openQuestions, questionName } from "@/lib/answer-topics";
+import { STARTER_QUESTIONS } from "@/lib/onboarding";
 import * as repo from "@/lib/repo";
-import { plural } from "@/lib/plural";
+import { AddAnswer, AnswerButton } from "./answer-dialog";
 
-export const metadata = { title: "Answer bank" };
-
-const STARTERS = STARTER_QUESTIONS.map((q) => q.question);
+export const metadata = { title: "Jawaban form" };
 
 export default async function AnswersPage() {
   const [answers, seeds] = await Promise.all([repo.listAnswers(), answerSeeds()]);
-  const unanswered = answers.filter((a) => !a.answer.trim());
   const answered = answers.filter((a) => a.answer.trim());
-  const existing = new Set(answers.map((a) => a.question.toLowerCase()));
-  const seeded = new Set(seeds.map((s) => s.question.toLowerCase()));
-  const starters = STARTERS.filter((s) => !existing.has(s.toLowerCase()) && !seeded.has(s.toLowerCase()));
+  // Questions a form asked and nobody has answered, then the common ones that are not in the bank at all.
+  const asked = answers.filter((a) => !a.answer.trim());
+  const common = openQuestions(STARTER_QUESTIONS, [...answers, ...seeds].map((a) => a.question));
+  const open: { id?: number; question: string; tags: string | null }[] = [...asked, ...common];
 
   return (
     <>
-      <PageHeader
-        title="Answer Bank"
-        subtitle="Reusable answers for screening questions. The apply assistant matches form questions to these, and saves any new question it can't answer here for you."
+      <MenuBack />
+      <PageHead
+        title={answered.length ? `${num(answered.length)} jawaban siap pakai` : "Belum ada jawaban form"}
+        sub="Dipakai otomatis tiap ngisi form lamaran"
+        actions={<AddAnswer />}
       />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
-          {unanswered.length > 0 && (
-            <Card title={`Needs your answer (${unanswered.length})`}>
-              <div className="space-y-3">
-                {unanswered.map((a) => (
-                  <AnswerForm key={a.id} id={a.id} question={a.question} answer="" tags={a.tags ?? ""} highlight />
-                ))}
-              </div>
-            </Card>
-          )}
-          <Card title={`Saved answers (${answered.length})`}>
-            <div className="space-y-3">
-              {answered.length === 0 && <p className="muted">None yet.</p>}
-              {answered.map((a) => (
-                <AnswerForm key={a.id} id={a.id} question={a.question} answer={a.answer} tags={a.tags ?? ""} />
+      <ProfileTabs active="answers" answers={answered.length} />
+      <div className="space-y-6">
+        {open.length > 0 && (
+          <section className="card px-5 pt-5 pb-2">
+            <SectionHead title="Sering ditanya, belum lo jawab" />
+            <ul className="mt-3">
+              {open.map((q) => (
+                <li key={q.id ?? q.question} className="flex min-h-[54px] items-center gap-4 border-t border-border py-2">
+                  <span className="min-w-0 flex-1 text-[15px] leading-[21px] font-medium [overflow-wrap:anywhere]">{questionName(q.question)}</span>
+                  <AnswerButton row={{ id: q.id, question: q.question, answer: "", tags: q.tags ?? "" }} className="btn">Jawab</AnswerButton>
+                </li>
               ))}
-            </div>
-          </Card>
-        </div>
-        <div className="space-y-6">
-          {seeds.length > 0 && (
-            <Card title={`From your profile (${seeds.length})`}>
-              <p className="mb-3 text-xs text-zinc-500">
-                Taken from <Link href="/profile#applicant" className="underline">Applicant details</Link>. One click saves them all.
-              </p>
-              <ul className="mb-3 space-y-1.5 text-sm">
-                {seeds.map((s) => (
-                  <li key={s.question}>
-                    <span className="text-zinc-500">{s.question}</span> <span className="font-medium">{s.answer}</span>
-                  </li>
-                ))}
-              </ul>
-              <ActionButton action={fillAnswersFromProfile} className="btn btn-primary btn-sm">
-                Save {plural(seeds.length, "answer")}
-              </ActionButton>
-            </Card>
-          )}
-          <Card title="Add an answer">
-            <AnswerForm question="" answer="" tags="" />
-          </Card>
-          {starters.length > 0 && (
-            <Card title="Common questions">
-              <p className="mb-3 text-xs text-zinc-500">Answer these once and most Easy Apply forms fill themselves.</p>
-              <div className="space-y-3">
-                {starters.map((q) => (
-                  <AnswerForm key={q} question={q} answer="" tags="" compact />
-                ))}
-              </div>
-            </Card>
-          )}
-        </div>
+            </ul>
+          </section>
+        )}
+
+        {seeds.length > 0 && (
+          <section className="card card-pad">
+            <SectionHead
+              title={`${num(seeds.length)} jawaban bisa diambil dari Data diri`}
+              action={<ActionButton action={fillAnswersFromProfile} className="btn btn-primary">Simpan semua</ActionButton>}
+            />
+            <dl className="mt-3 space-y-2.5">
+              {seeds.map((s) => (
+                <div key={s.question} className="text-[14px] leading-5 sm:flex sm:gap-4">
+                  <dt className="text-[#45413f] sm:w-1/2">{questionName(s.question)}</dt>
+                  <dd className="font-medium sm:flex-1">{s.answer}</dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-3 text-[13px] leading-[18px] text-muted-foreground">Mau ganti isinya? <Link href="/profile/data" className="link">Ubah Data diri</Link></p>
+          </section>
+        )}
+
+        {groupAnswers(answered).map((g) => (
+          <section key={g.topic} className="card px-5 pt-5 pb-1.5">
+            <SectionHead title={g.label} />
+            <ul className="mt-3">
+              {g.rows.map((a) => (
+                <li key={a.id} className="flex min-h-[49px] items-center gap-4 border-t border-border py-2 text-[14px] leading-5">
+                  <div className="min-w-0 flex-1 sm:flex sm:gap-4">
+                    <p className="min-w-0 text-[#45413f] [overflow-wrap:anywhere] sm:w-[53%]">{questionName(a.question)}</p>
+                    <p className="min-w-0 font-medium whitespace-pre-line [overflow-wrap:anywhere] sm:flex-1">{a.answer}</p>
+                  </div>
+                  <AnswerButton row={{ id: a.id, question: a.question, answer: a.answer, tags: a.tags ?? "" }} className="-mr-2 shrink-0 rounded px-2 py-1.5 font-medium text-muted-foreground hover:text-foreground max-md:min-h-10">Ubah</AnswerButton>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
     </>
-  );
-}
-
-function AnswerForm({ id, question, answer, tags, highlight, compact }: { id?: number; question: string; answer: string; tags: string; highlight?: boolean; compact?: boolean }) {
-  return (
-    <form action={saveAnswer} className={`rounded-lg border p-3 ${highlight ? "border-amber-200 bg-amber-50/50" : "border-zinc-200"}`}>
-      {id && <input type="hidden" name="id" value={id} />}
-      {compact ? (
-        <>
-          <input type="hidden" name="question" value={question} />
-          <div className="mb-1.5 text-sm font-medium">{question}</div>
-        </>
-      ) : (
-        <input name="question" aria-label="Question" defaultValue={question} placeholder="Question" className="input mb-2 font-medium" required />
-      )}
-      <textarea name="answer" aria-label={question ? `Answer: ${question}` : "Answer"} defaultValue={answer} rows={compact ? 2 : 3} placeholder="Your answer (for Yes/No questions write exactly Yes or No)" className="input" />
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        {!compact && <input name="tags" aria-label="Tags" defaultValue={tags} placeholder="tags" className="input w-40 min-w-0 flex-1 text-xs sm:flex-none" />}
-        <div className="flex-1" />
-        {id && (
-          <ActionButton action={removeAnswer.bind(null, id)} className="btn btn-ghost btn-sm" label="Delete answer">
-            <Trash2 className="size-3" />
-          </ActionButton>
-        )}
-        <button className="btn btn-sm">Save</button>
-      </div>
-    </form>
   );
 }

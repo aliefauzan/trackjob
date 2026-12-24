@@ -161,9 +161,10 @@ async function atsBoard(c: AtsCompany): Promise<SourceJob[]> {
   return list(data.jobs).map((j) => mapAshby(j, c)).filter((j): j is SourceJob => !!j);
 }
 
-export async function fetchAts(cfg: ExtraSourcesConfig["ats"], progress: (m: string) => void, errors: string[]): Promise<SourceJob[]> {
+export async function fetchAts(cfg: ExtraSourcesConfig["ats"], progress: (m: string) => void, errors: string[], checkStop?: () => Promise<void>): Promise<SourceJob[]> {
   const out: SourceJob[] = [];
   for (const c of cfg.companies) {
+    await checkStop?.();
     progress(`Career board — ${c.name || c.slug} (${c.ats})`);
     try {
       const jobs = await atsBoard(c);

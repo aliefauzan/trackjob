@@ -49,6 +49,21 @@ describe("answerFor (ATS label variants)", () => {
   });
 });
 
+describe("answerFor (shared filler words)", () => {
+  const bank = [
+    row("What is your highest level of education?", "Bachelor's degree"),
+    row("Are you legally authorized to work in Indonesia?", "Yes", null, 2),
+    row("Are you legally authorized to work in this country (outside Indonesia)?", "No", null, 3),
+  ];
+  it("does not answer an English question with the degree", () => {
+    expect(answerFor("What is your English proficiency level?", empty, bank)).toBeNull();
+    expect(answerFor("What is your highest level of education", empty, bank)).toBe("Bachelor's degree");
+  });
+  it("keeps the two work-permit answers apart", () => {
+    expect(answerFor("Are you legally authorized to work in Indonesia?", empty, bank)).toBe("Yes");
+  });
+});
+
 describe("withCvFallback", () => {
   it("fills empty applicant details from the CV", () => {
     const merged = withCvFallback(empty, cv);

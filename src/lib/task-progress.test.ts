@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, taskProgress } from "./task-progress";
+import { formatDuration, taskProgress, toastCards } from "./task-progress";
 
 const start = "2026-12-03T05:00:00.000Z";
 const at = (sec: number) => Date.parse(start) + sec * 1000;
@@ -28,5 +28,14 @@ describe("formatDuration", () => {
     expect(formatDuration(45_000)).toBe("45s");
     expect(formatDuration(75_000)).toBe("1m 15s");
     expect(formatDuration(3_900_000)).toBe("1h 5m");
+  });
+});
+
+describe("toastCards", () => {
+  it("shows two cards at most, running tasks first, and counts the rest", () => {
+    const tasks = [1, 2, 3, 4, 5].map((id) => ({ id, status: id === 4 ? "running" : "queued" }));
+    expect(toastCards(tasks)).toEqual({ shown: [tasks[3], tasks[0]], more: 3 });
+    expect(toastCards(tasks.slice(0, 1))).toEqual({ shown: [tasks[0]], more: 0 });
+    expect(toastCards([])).toEqual({ shown: [], more: 0 });
   });
 });

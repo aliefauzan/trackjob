@@ -1,42 +1,66 @@
+import { Check, ChevronDown, CircleX, ExternalLink, Plus, Search, Star } from "lucide-react";
 import Link from "next/link";
-import { ExternalLink, Plus, RefreshCw, Sparkles, Star, Wand2, X } from "lucide-react";
-import { ActionButton, PostedAgo, TaskButton } from "@/components/client";
-import { CompanyLogo, Empty, fmtPosted, PageHeader, ScoreBadge, SortBar, ThenBar, SortHeader, StageBadge, timeAgo } from "@/components/ui";
-import { FIRST_DIR, readSort, SORT_KEYS, sortJobs, type SortDir, type SortKey } from "@/lib/job-sort";
-import { salaryPerMonthUsd } from "@/lib/salary";
+import type { ReactNode } from "react";
 import { setJobStage, toggleStar } from "@/app/actions";
-import * as repo from "@/lib/repo";
-import { sourceLabel } from "@/lib/config";
+import { ApplyButton } from "@/components/apply-button";
+import { ActionButton, TaskButton } from "@/components/client";
+import { Popover, POPOVER_ITEM } from "@/components/popover";
+import { Banner, CompanyLogo, EmptyState, num, PageHead, Score, StageBadge, Tabs } from "@/components/ui";
 import { appliedRoleKeys, bestMatches, fitFor, roleKey } from "@/lib/best-matches";
+import { FIRST_DIR, readQuery, readSort, SORT_KEYS, sortJobs, type SortKey } from "@/lib/job-sort";
+import { pay, place, skipReason } from "@/lib/job-text";
 import type { QuickFit } from "@/lib/quick-fit";
+import { activeRun } from "@/lib/hunt/store";
+import * as repo from "@/lib/repo";
 import { failureReason, taskFailed } from "@/lib/task-failure";
 import type { JobRow, Stage } from "@/lib/types";
-import { plural } from "@/lib/plural";
 
-const TABS: { key: string; label: string; stages?: Stage[] }[] = [
-  { key: "matches", label: "Best matches" },
-  { key: "new", label: "Not reviewed", stages: ["new", "shortlisted"] },
-  { key: "ready", label: "CV ready", stages: ["ready"] },
-  { key: "skipped", label: "Skipped", stages: ["skipped"] },
-  { key: "all", label: "All" },
+/** `main: false` = no pill of its own; reached from the sort menu and from old links. */
+const TABS: { key: string; label: string; main?: false; stages?: Stage[] }[] = [
+  { key: "matches", label: "Cocok" },
+  { key: "new", label: "Belum dicek", stages: ["new", "shortlisted"] },
+  { key: "saved", label: "Disimpan" },
+  { key: "skipped", label: "Dilewati", stages: ["skipped"] },
+  { key: "ready", label: "Siap dikirim", main: false, stages: ["ready"] },
+  { key: "all", label: "Semua loker", main: false },
 ];
 
-export const metadata = { title: "Find jobs" };
+const SORT_LABEL: [SortKey, string][] = [
+  ["score", "paling cocok"],
+  ["posted", "terbaru"],
+  ["salary", "gaji"],
+  ["title", "nama posisi"],
+  ["source", "situs"],
+];
+const DIR_LABEL: Record<string, [asc: string, desc: string]> = {
+  score: ["paling nggak cocok", "paling cocok"],
+  posted: ["terlama", "terbaru"],
+  salary: ["gaji terendah", "gaji tertinggi"],
+  title: ["posisi A ke Z", "posisi Z ke A"],
+  source: ["situs A ke Z", "situs Z ke A"],
+};
+
+export const metadata = { title: "Loker" };
 
 // Each row renders several server-action buttons; 50 rows keeps a page under ~1.5 s even in dev.
 const PAGE_SIZE = 50;
+/** The `score` task without job ids rates at most this many new jobs (lib/pipeline.ts). */
+const RATE_BATCH = 200;
+
+type Row = JobRow & { fit: QuickFit; rank: number; repost?: boolean };
 
 export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const sp = await searchParams;
   const tab = TABS.find((t) => t.key === sp.tab) ?? TABS[0];
-  const q = typeof sp.q === "string" ? sp.q : "";
-  // A clicked column header sorts in memory; with none, keep the default order (starred, then best match).
+  const q = readQuery(sp.q);
+  // A chosen sort runs in memory; with none, keep the default order (saved first, then best match).
   const sorted = typeof sp.sort === "string" && (SORT_KEYS as readonly string[]).includes(sp.sort);
   const { key: sortKey, dir, then } = readSort(sp, "score");
   const page = Math.max(1, Number.parseInt(String(sp.page ?? "1"), 10) || 1);
   const [listed, matches, allMatches, counts, unscoredJobs, fit, applied, lastRating] = await Promise.all([
-    tab.key === "matches" ? Promise.resolve([]) : repo.listJobs({ stages: tab.stages, q: q || undefined, sort: "score", limit: 10_000 }),
-    bestMatches(q || undefined),
+    tab.key === "matches" ? Promise.resolve([]) : repo.listJobs({ stages: tab.stages, starredOnly: tab.key === "saved", q: q || undefined, sort: "score", limit: 10_000 }),
+    // No argument without a search: cache() then shares the work with the layout.
+    q ? bestMatches(q) : bestMatches(),
     bestMatches(),
     repo.stageCounts(),
     repo.listJobs({ stages: ["new"], unscoredOnly: true, limit: 1000 }),
@@ -44,36 +68,36 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     appliedRoleKeys(),
     repo.lastTask("score"),
   ]);
-  const ratingFailed =
-    lastRating && taskFailed(lastRating) ? failureReason(lastRating.error ?? (await repo.lastScoringError())) : null;
-  const unscored = unscoredJobs.length;
-  // The rows on screen (search applied), so the count and "AI-rate these N" match what you see.
-  const unratedMatches = matches.jobs.filter((j) => j.score == null);
+  const ratingFailed = lastRating && taskFailed(lastRating) ? failureReason(lastRating.error ?? (await repo.lastScoringError())) : null;
   const matchIds = new Set(matches.jobs.map((j) => j.id));
-  // Not reviewed = every undecided job that is not already a best match; best estimate first.
-  const ranked = (tab.key === "matches"
-    ? matches.jobs
-    : listed
-        .filter((j) => tab.key !== "new" || !matchIds.has(j.id))
-        .map((j) => {
-          // Skipped rows never show an estimate; don't spend time computing one.
-          if (j.stage === "skipped") return { ...j, fit: { score: 0, matched: [], gaps: [] }, rank: j.score ?? -2 };
-          const f = fit(j);
-          // A repost of a role you already applied to is not a lead: say so and sink it.
-          if (["new", "shortlisted"].includes(j.stage) && applied.has(roleKey(j))) return { ...j, fit: { ...f, matched: [], gaps: ["already applied (repost)"] }, rank: -1 };
-          return { ...j, fit: f, rank: j.score ?? f.score };
-        })
-        .sort((a, b) => (tab.key === "new" ? Number(b.starred) - Number(a.starred) || b.rank - a.rank : 0))
-  ) as (JobRow & { fit: QuickFit; rank: number })[];
+  // Belum dicek = every undecided job that is not already a match; best estimate first.
+  const ranked: Row[] =
+    tab.key === "matches"
+      ? matches.jobs
+      : listed
+          .filter((j) => tab.key !== "new" || !matchIds.has(j.id))
+          .map((j) => {
+            // Skipped rows never show an estimate; don't spend time computing one.
+            if (j.stage === "skipped") return { ...j, fit: { score: 0, matched: [], gaps: [] }, rank: j.score ?? -2 };
+            const f = fit(j);
+            // A repost of a role you already applied to is not a lead: say so and sink it.
+            if (["new", "shortlisted"].includes(j.stage) && applied.has(roleKey(j))) return { ...j, fit: f, rank: -1, repost: true };
+            return { ...j, fit: f, rank: j.score ?? f.score };
+          })
+          .sort((a, b) => (tab.key === "new" ? Number(b.starred) - Number(a.starred) || b.rank - a.rank : 0));
   const all = sorted || then ? sortJobs(ranked, sortKey, dir, then) : ranked;
   const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const jobs = all.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
-  const tabCount: Record<string, number> = {
+  const skipNotes = await repo.skipNotes(jobs.filter((j) => j.stage === "skipped" && !j.filter_reason).map((j) => j.id));
+
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const tabCount: Record<string, number | undefined> = {
     matches: allMatches.jobs.length,
     new: counts.new + counts.shortlisted - allMatches.jobs.length,
-    ready: counts.ready,
     skipped: counts.skipped,
+    ready: counts.ready,
+    all: total,
   };
 
   // null in a patch drops that parameter.
@@ -87,251 +111,252 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     }
     return `/jobs?${new URLSearchParams(base)}`;
   };
-  const thenHref = (col: string | null, d: SortDir) => href({ sort: sortKey, dir, then: col, thenDir: col ? d : null });
-  const sortHref = (col: string, d: SortDir) => href({ sort: col, dir: d });
-  const header = (label: string, col: SortKey, className: string) => (
-    <SortHeader label={label} col={col} active={sorted ? sortKey === col : col === "score"} dir={dir} firstDir={FIRST_DIR[col]} href={sortHref} className={className} />
+
+  const hunt = (
+    <Link href="/hunt" className="btn btn-glow max-md:size-[42px] max-md:px-0">
+      <Search aria-hidden className="size-[17px] md:hidden" />
+      <span className="max-md:sr-only">Cari loker baru</span>
+    </Link>
   );
+  const add = (
+    <Link href="/jobs/new" className="btn max-md:hidden">
+      <Plus aria-hidden className="size-3.5" /> Tambah loker
+    </Link>
+  );
+
+  if (total === 0) {
+    const hunting = (await activeRun()) != null;
+    return (
+      <>
+        <PageHead title="Loker" sub="Belum ada loker" actions={add} />
+        <EmptyState icon={<Search />} title={hunting ? "Lagi nyari loker" : "Belum ada loker"} action={<Link href="/hunt" className="btn btn-glow btn-lg">{hunting ? "Lihat pencarian" : "Cari loker baru"}</Link>}>
+          {hunting ? "Yang ketemu langsung muncul di sini. Lo boleh tutup halaman ini." : "Klik cari, nanti TrackJob ngecek semua situs yang lo pilih. Biasanya sekitar 25 menit."}
+        </EmptyState>
+        <AddOnPhone />
+      </>
+    );
+  }
+
+  const n = num(all.length);
+  const [title, sub] = q
+    ? [`${n} loker buat “${q}”`, `Di ${tab.label}`]
+    : ({
+        matches: [<>{n} loker cocok<span className="max-md:hidden"> sama CV lo</span></>, sorted ? `Urut dari ${DIR_LABEL[sortKey][dir === "asc" ? 0 : 1]}` : "Yang paling cocok ada di atas"],
+        new: [`${n} loker belum lo putusin`, "Nilainya di bawah batas cocok, atau belum dinilai AI. Angka ± baru perkiraan dari kata kunci"],
+        saved: [`${n} loker lo simpan`, "Klik bintang di loker mana pun buat nyimpen"],
+        skipped: [`${n} loker dilewati`, "Dibuang otomatis oleh saringan lo, atau lo lewati sendiri"],
+        ready: [`${n} loker siap dikirim`, "CV-nya sudah ada, tinggal lo kirim"],
+        all: [`${n} loker ketemu sejauh ini`, "Semua tahap, dari yang baru sampai yang ditolak"],
+      } as Record<string, [ReactNode, string]>)[tab.key];
+
+  // On Cocok, only the estimates on screen (search applied) need the AI; on Belum dicek, everything unrated.
+  const toRate = tab.key === "matches" ? matches.jobs.filter((j) => j.score == null).map((j) => j.id) : [];
+  const rateCount = tab.key === "matches" ? toRate.length : tab.key === "new" && !q ? unscoredJobs.length : 0;
+  const batch = tab.key === "matches" ? rateCount : Math.min(rateCount, RATE_BATCH);
 
   return (
     <>
-      <PageHeader
-        note="Step 1 of 3: Find, then Apply, then Track."
-        title="Find jobs"
-        subtitle="Jobs from LinkedIn, Indonesian boards, remote boards and social posts, ranked by how well they match your CV. Tailor a CV for the good ones; they move to Apply."
-        actions={
-          <>
-            <Link href="/jobs/new" className="btn">
-              <Plus className="size-3.5" /> Add a job
-            </Link>
-            {unscored > 0 && (
-              <TaskButton type="score" className="btn">
-                <Wand2 className="size-3.5" /> Rate {unscored} new
-              </TaskButton>
-            )}
-            <TaskButton type="scrape" className="btn btn-primary">
-              <RefreshCw className="size-3.5" /> Search now
-            </TaskButton>
-          </>
-        }
-      />
+      <PageHead title={title} sub={sub} actions={<>{add}{hunt}</>} />
 
-      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <nav className="tabs" aria-label="Filter jobs">
-          {TABS.map((t) => (
-            <Link key={t.key} href={href({ tab: t.key })} aria-current={t.key === tab.key ? "page" : undefined}>
-              {t.label}
-              {t.key in tabCount && <span className="ml-1.5 text-xs text-muted-foreground tabular-nums">{tabCount[t.key]}</span>}
-            </Link>
-          ))}
-        </nav>
-        <form className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2" action="/jobs">
-          <input type="hidden" name="tab" value={tab.key} />
-          {sorted && <input type="hidden" name="sort" value={sortKey} />}
-          {sorted && <input type="hidden" name="dir" value={dir} />}
-          {then && <input type="hidden" name="then" value={then.key} />}
-          {then && <input type="hidden" name="thenDir" value={then.dir} />}
-          <input name="q" defaultValue={q} placeholder="Search jobs" aria-label="Search title, company, or location" className="input min-w-0 lg:w-72" />
-          <button className="btn">Search</button>
-        </form>
-      </div>
-
-      {jobs.length === 0 ? (
-        <Empty title={q ? `No jobs match “${q}”` : tab.key === "matches" ? "No strong matches yet" : "Nothing here"}>
-          {q ? (
-            <>
-              Nothing in this tab matches your search. <Link href={`/jobs?tab=${tab.key}`} className="link">Clear the search</Link> or try another tab.
-            </>
-          ) : tab.key === "matches"
-            ? `Jobs with an AI rating of ${matches.min}% or more, or an instant estimate of ${matches.estimateMin}% or more, show up here. Run a search, or lower the bar in Settings.`
-            : "Try another filter or search."}
-        </Empty>
-      ) : (
-        <>
-        {tab.key === "matches" && unratedMatches.length > 0 ? (
-          <div role="note" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-[13px] text-amber-900">
-            <p className="max-w-3xl">
-              {ratingFailed && (
-                <span role="alert" className="mb-1 block font-medium text-red-800">
-                  The last AI rating failed: {ratingFailed}
-                </span>
-              )}
-              <strong>{unratedMatches.length === all.length ? "No AI ratings yet." : `${unratedMatches.length} not AI-rated yet.`}</strong>{" "}
-              ≈ is an instant keyword estimate (title, CV skills, seniority, location, age), used here as a first filter. AI rating checks the real fit, one Claude call per job.
-            </p>
-            <TaskButton type="score" payload={{ jobIds: unratedMatches.map((j) => j.id) }} className="btn btn-sm">
-              <Wand2 className="size-3" /> {ratingFailed ? "Try again" : unratedMatches.length === 1 ? "AI-rate this one" : `AI-rate these ${unratedMatches.length}`}
-            </TaskButton>
-          </div>
-        ) : tab.key !== "skipped" ? (
-          <p className="mb-3 text-[13px] text-muted-foreground">
-            {tab.key === "matches" ? `${plural(all.length, "job")} with an AI rating of ${matches.min}%+ or an instant estimate of ${matches.estimateMin}%+, best first. ` : tab.key === "new" ? `${plural(all.length, "job")} below the Best matches bar, best first. ` : ""}
-            Match: a plain number is the AI rating, ≈ an instant estimate. + tags count for a job, − tags against it.
-          </p>
-        ) : null}
-        <SortBar
-          cols={[["Role", "title"], ["Match", "score"], ["Salary", "salary"], ["Source", "source"], ["Posted", "posted"]]}
-          active={sorted ? sortKey : "score"}
-          dir={dir}
-          firstDir={FIRST_DIR}
-          href={sortHref}
-        />
-        <ThenBar
-          cols={[["Role", "title"], ["Match", "score"], ["Salary", "salary"], ["Source", "source"], ["Posted", "posted"]]}
-          primary={sortKey}
-          then={then}
-          firstDir={FIRST_DIR}
-          href={thenHref}
-        />
-        <div className="card overflow-x-auto">
-          <table className="table stack-table min-w-[60rem] table-fixed">
-            <caption className="sr-only">Jobs, {tab.label}</caption>
-            <thead>
-              <tr>
-                {header("Role", "title", "w-[40%]")}
-                {header("Match", "score", "w-[8%]")}
-                {header("Salary", "salary", "w-[13%]")}
-                {header("Source", "source", "w-[10%]")}
-                {header("Posted", "posted", "w-[10%]")}
-                <th className="w-[19%] text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {jobs.map((j) => {
-                const match = repo.getMatch(j);
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-md:[&_a]:px-2.5 max-md:[&_span]:hidden">
+          <Tabs
+            label="Saringan loker"
+            items={TABS.filter((t) => t.main !== false || t.key === tab.key).map((t) => ({ href: href({ tab: t.key }), label: t.label, count: t.key === "saved" ? undefined : tabCount[t.key], active: t.key === tab.key }))}
+          />
+        </div>
+        <div className="flex min-w-0 flex-1 basis-[22rem] items-center justify-end gap-2">
+          <form action="/jobs" role="search" className="relative min-w-0 flex-1 md:max-w-60">
+            <input type="hidden" name="tab" value={tab.key} />
+            {sorted && <input type="hidden" name="sort" value={sortKey} />}
+            {sorted && <input type="hidden" name="dir" value={dir} />}
+            {then && <input type="hidden" name="then" value={then.key} />}
+            {then && <input type="hidden" name="thenDir" value={then.dir} />}
+            <Search aria-hidden className="pointer-events-none absolute top-3 left-3.5 size-4 text-muted-foreground" />
+            <input key={q} type="search" name="q" defaultValue={q} placeholder="Cari posisi atau perusahaan" aria-label="Cari posisi, perusahaan, atau lokasi" className="input pl-9" />
+          </form>
+          <Popover
+            className="btn btn-lg"
+            trigger={<><ChevronDown aria-hidden className="size-3.5" /><span className="max-md:hidden">Urut: {DIR_LABEL[sorted ? sortKey : "score"]?.[dir === "asc" ? 0 : 1] ?? "paling cocok"}</span><span className="md:hidden">Urut</span></>}
+          >
+            <MenuGroup title="Urutkan">
+              {SORT_LABEL.map(([key, label]) => {
+                const on = (sorted ? sortKey : "score") === key;
+                const next = on ? (dir === "asc" ? "desc" : "asc") : FIRST_DIR[key];
                 return (
-                  <tr key={j.id} className="align-top">
-                    <td>
-                      <div className="flex items-start gap-3">
-                        <CompanyLogo src={j.company_logo} name={j.company} size={32} />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Link href={`/jobs/${j.id}`} className="title-link">{j.title}</Link>
-                            {tab.key === "all" && <StageBadge stage={j.stage} />}
-                          </div>
-                          <div className="line-clamp-1 text-[12.5px] text-muted-foreground" title={`${j.company} · ${j.location ?? ""}`}>
-                            {j.company} · {j.location ?? "—"}
-                            {j.seniority && <> · {j.seniority}</>}
-                          </div>
-                          {(match?.summary || j.notes) && <p className="mt-1 line-clamp-2 max-w-xl text-[12.5px] leading-5 text-foreground">{match?.summary ?? j.notes}</p>}
-                          {!match && j.stage !== "skipped" && (j.fit.matched.length > 0 || j.fit.gaps.length > 0) && (
-                            <FitTags fit={j.fit} />
-                          )}
-                          {match && match.missingSkills.length > 0 && (
-                            <ul aria-label="Skills you lack" className="mt-1 flex flex-wrap gap-1">
-                              {match.missingSkills.slice(0, 4).map((sk) => (
-                                <li key={sk} className="badge bg-red-50 font-normal text-red-800">
-                                  <span aria-hidden>−</span> {sk}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          {j.filter_reason && j.stage === "skipped" && <div className="mt-1 text-[12px] text-muted-foreground">Skipped: {j.filter_reason}</div>}
-                        </div>
-                      </div>
-                    </td>
-                    <td data-label="Match">
-                      {j.score != null ? (
-                        <ScoreBadge score={j.score} />
-                      ) : j.stage === "skipped" || j.rank < 0 ? (
-                        <span className="text-muted-foreground" title="Not rated">—</span>
-                      ) : (
-                        <span className="badge font-normal text-muted-foreground" title="Instant estimate (not an AI rating): title, CV skills in the posting, seniority, location and age">
-                          <span className="font-mono tabular-nums">≈{j.fit.score}%</span>
-                        </span>
-                      )}
-                    </td>
-                    <td data-label="Salary" className="text-foreground">
-                      <span className="line-clamp-2" title={salaryPerMonthUsd(j.salary) ? `≈ USD ${salaryPerMonthUsd(j.salary)!.toLocaleString()}/month (top of range, for sorting)` : undefined}>
-                        {j.salary ?? <span className="text-muted-foreground">—</span>}
-                      </span>
-                    </td>
-                    <td data-label="Source">
-                      <div className="flex flex-col items-start gap-1">
-                        <span className="text-muted-foreground">{sourceLabel(j.source)}</span>
-                        {j.apply_type === "easy_apply" && <span className="badge bg-sky-50 text-sky-900">Easy Apply</span>}
-                      </div>
-                    </td>
-                    <td data-label="Posted" className="whitespace-nowrap">
-                      {j.posted_at ? (
-                        <>
-                          <div className="text-foreground" suppressHydrationWarning>{fmtPosted(j.posted_at)}</div>
-                          <PostedAgo iso={j.posted_at} className="block text-[12.5px] text-muted-foreground" />
-                        </>
-                      ) : (
-                        <span className="text-muted-foreground" title={`Added ${timeAgo(j.scraped_at)}`}>Unknown</span>
-                      )}
-                    </td>
-                    <td data-actions data-wide>
-                      <div className="flex items-center justify-end gap-0.5 whitespace-nowrap">
-                        {j.url && <a href={j.url} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm" aria-label={`Open ${j.title} at ${j.company} (new tab)`} title="Open posting"><ExternalLink className="size-3.5" /></a>}
-                        <ActionButton action={toggleStar.bind(null, j.id)} className="btn btn-ghost btn-sm" label={`Star ${j.title} at ${j.company}`} pressed={!!j.starred}>
-                          <Star aria-hidden className={`size-3.5 ${j.starred ? "fill-amber-400 text-amber-500" : ""}`} />
-                        </ActionButton>
-                        {["new", "shortlisted", "ready"].includes(j.stage) ? (
-                          <ActionButton action={setJobStage.bind(null, j.id, "skipped", "Skipped manually")} className="btn btn-ghost btn-sm" label={`Skip ${j.title} at ${j.company}`}>
-                            <X aria-hidden className="size-3.5" /> Skip
-                          </ActionButton>
-                        ) : j.stage === "skipped" ? (
-                          <ActionButton action={setJobStage.bind(null, j.id, "new", "Restored")} className="btn btn-ghost btn-sm" label={`Restore ${j.title} at ${j.company}`}>
-                            Restore
-                          </ActionButton>
-                        ) : null}
-                        {j.stage === "ready" && (
-                          <Link href="/queue" className="btn btn-primary btn-sm whitespace-nowrap">Apply</Link>
-                        )}
-                        {["new", "shortlisted"].includes(j.stage) && (
-                          <TaskButton type="tailor" payload={{ jobId: j.id }} className="btn btn-primary btn-sm whitespace-nowrap" label={`Tailor CV for ${j.title} at ${j.company}`}>
-                            <Sparkles className="size-3" /> Tailor
-                          </TaskButton>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                  <Link key={key} href={href({ sort: key, dir: next })} scroll={false} aria-current={on ? "true" : undefined} className={POPOVER_ITEM}>
+                    <span className="flex-1 first-letter:uppercase">{on ? DIR_LABEL[key][dir === "asc" ? 0 : 1] : label}</span>
+                    {on && <span className="text-[13px] font-normal text-muted-foreground">balik urutan</span>}
+                    {on && <Check aria-hidden className="size-4" />}
+                  </Link>
                 );
               })}
-            </tbody>
-          </table>
+            </MenuGroup>
+            <MenuGroup title="Kalau sama, lalu">
+              {SORT_LABEL.filter(([key]) => key !== sortKey).map(([key, label]) => {
+                const on = then?.key === key;
+                const next = on ? (then.dir === "asc" ? "desc" : "asc") : FIRST_DIR[key];
+                return (
+                  <Link key={key} href={href({ sort: sortKey, dir, then: key, thenDir: next })} scroll={false} aria-current={on ? "true" : undefined} className={POPOVER_ITEM}>
+                    <span className="flex-1 first-letter:uppercase">{on ? DIR_LABEL[key][then.dir === "asc" ? 0 : 1] : label}</span>
+                    {on && <Check aria-hidden className="size-4" />}
+                  </Link>
+                );
+              })}
+              {then && <Link href={href({ then: null, thenDir: null })} scroll={false} className={`${POPOVER_ITEM} text-muted-foreground`}>Hapus urutan kedua</Link>}
+            </MenuGroup>
+            <MenuGroup title="Tampilkan">
+              {TABS.filter((t) => t.main === false).map((t) => (
+                <Link key={t.key} href={href({ tab: t.key })} aria-current={t.key === tab.key ? "true" : undefined} className={POPOVER_ITEM}>
+                  <span className="flex-1">{t.label}</span>
+                  <span className="text-[13px] font-normal text-muted-foreground">{num(tabCount[t.key] ?? 0)}</span>
+                </Link>
+              ))}
+            </MenuGroup>
+          </Popover>
         </div>
-        {pages > 1 && (
-          <nav className="mt-3 flex items-center justify-between text-[13px] text-muted-foreground" aria-label="Pages">
-            <span>
-              Showing {(current - 1) * PAGE_SIZE + 1}–{Math.min(current * PAGE_SIZE, all.length)} of {all.length}
-            </span>
-            <span className="flex gap-2">
-              {current > 1 && <Link href={href({ page: String(current - 1) })} className="btn btn-sm">Previous</Link>}
-              <span className="self-center tabular-nums">Page {current} of {pages}</span>
-              {current < pages && <Link href={href({ page: String(current + 1) })} className="btn btn-sm">Next</Link>}
-            </span>
-          </nav>
-        )}
-        </>
+      </div>
+
+      {rateCount > 0 && (
+        <div className="mb-5">
+          <Banner
+            tone={ratingFailed ? "red" : "amber"}
+            title={ratingFailed ? `Penilaian terakhir gagal: ${ratingFailed}` : tab.key === "matches" ? `${num(rateCount)} loker di sini baru perkiraan, belum dinilai AI.` : `${num(rateCount)} loker siap dinilai. AI membandingkan isi loker sama CV lo.`}
+            action={
+              <TaskButton type="score" payload={tab.key === "matches" ? { jobIds: toRate } : undefined} className="btn btn-primary">
+                {ratingFailed ? "Coba lagi" : `Nilai ${num(batch)} loker`}
+              </TaskButton>
+            }
+          />
+        </div>
       )}
+
+      {jobs.length === 0 ? (
+        <EmptyState
+          icon={q ? <CircleX /> : <Search />}
+          title={q ? "Nggak ketemu" : tab.key === "matches" ? "Belum ada yang cocok" : tab.key === "saved" ? "Belum ada yang disimpan" : "Kosong di sini"}
+          action={q ? <Link href={`/jobs?tab=${tab.key}`} className="btn btn-primary btn-lg">Hapus pencarian</Link> : tab.key === "matches" ? <Link href="/jobs?tab=new" className="btn btn-primary btn-lg">Lihat yang belum dicek</Link> : undefined}
+        >
+          {q
+            ? "Coba kata lain, atau cari di tab sebelah."
+            : tab.key === "matches"
+              ? `Loker masuk sini kalau nilai AI-nya minimal ${matches.min}%, atau perkiraannya minimal ${matches.estimateMin}%. Batasnya bisa diubah di Pengaturan.`
+              : tab.key === "saved"
+                ? "Klik bintang di loker yang mau lo liat lagi nanti."
+                : "Coba saringan yang lain."}
+        </EmptyState>
+      ) : (
+        <div className="min-[1100px]:overflow-hidden min-[1100px]:rounded-2xl min-[1100px]:border min-[1100px]:border-border min-[1100px]:bg-card">
+          <div aria-hidden className={`${tab.key === "skipped" ? SKIP_GRID : ROW_GRID} hidden border-b border-border px-5 py-[13px] text-[14px] leading-5 text-muted-foreground min-[1100px]:grid`}>
+            <span>Loker</span><span>Lokasi</span><span>Gaji</span><span>{tab.key === "skipped" ? "Alasan" : "Cocok"}</span><span />
+          </div>
+          <ul aria-label={tab.label} className="max-[1099px]:grid max-[1099px]:gap-3 md:max-[1099px]:grid-cols-2">
+            {jobs.map((j) => <JobItem key={j.id} job={j} tab={tab.key} reason={j.stage === "skipped" ? skipReason(j.filter_reason ?? skipNotes.get(j.id)) : null} />)}
+          </ul>
+        </div>
+      )}
+
+      {pages > 1 && (
+        <nav className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[14px] text-muted-foreground" aria-label="Halaman">
+          <span>{num((current - 1) * PAGE_SIZE + 1)} sampai {num(Math.min(current * PAGE_SIZE, all.length))} dari {n}</span>
+          <span className="flex items-center gap-2">
+            {current > 1 && <Link href={href({ page: String(current - 1) })} className="btn">Sebelumnya</Link>}
+            <span className="px-1">Halaman {num(current)} dari {num(pages)}</span>
+            {current < pages && <Link href={href({ page: String(current + 1) })} className="btn">Berikutnya</Link>}
+          </span>
+        </nav>
+      )}
+      <AddOnPhone />
     </>
   );
 }
 
-/** Why an estimate is what it is: + for, − against, ? for missing information. Text prefix so meaning is not color-only. */
-function FitTags({ fit }: { fit: QuickFit }) {
-  const info = (g: string) => /unknown|short description/.test(g);
+const GRID = "min-[1100px]:items-center min-[1100px]:gap-x-4";
+const ROW_GRID = `${GRID} min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)_minmax(0,11.5rem)_5rem_13.75rem]`;
+/** Dilewati: room for the reason, one button instead of two. */
+const SKIP_GRID = `${GRID} min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,9rem)_minmax(0,10rem)_minmax(0,13rem)_10rem]`;
+
+/** One job: a table row on wide screens, a card on narrow ones. */
+function JobItem({ job: j, tab, reason: why }: { job: Row; tab: string; reason: string | null }) {
+  // Only Dilewati has a column for it; elsewhere it goes next to the stage.
+  const reason = tab === "skipped" ? why : null;
+  const at = `${j.title} di ${j.company}`;
+  const where = place(j.location, true);
+  const salary = pay(j.salary);
+  const open = ["new", "shortlisted"].includes(j.stage);
   return (
-    <ul className="mt-1 flex flex-wrap gap-1" aria-label="Why this estimate">
-      {fit.matched.slice(0, 5).map((m) => (
-        <li key={m} className="badge bg-green-50 font-normal text-green-900">
-          <span aria-hidden>+</span> <span className="sr-only">matches: </span>{m}
-        </li>
-      ))}
-      {fit.gaps.slice(0, 3).map((g) =>
-        info(g) ? (
-          <li key={g} className="badge bg-muted font-normal text-foreground">
-            <span aria-hidden>?</span> <span className="sr-only">unknown: </span>{g}
-          </li>
-        ) : (
-          <li key={g} className="badge bg-red-50 font-normal text-red-800">
-            <span aria-hidden>−</span> <span className="sr-only">against: </span>{g}
-          </li>
-        ),
-      )}
-    </ul>
+    <li className={`relative max-[1099px]:rounded-2xl max-[1099px]:border max-[1099px]:border-border max-[1099px]:bg-card max-[1099px]:flex max-[1099px]:flex-col max-[1099px]:p-4 min-[1100px]:grid min-[1100px]:border-b min-[1100px]:border-border min-[1100px]:px-5 min-[1100px]:py-[15px] min-[1100px]:last:border-b-0 min-[1100px]:hover:bg-hover/60 ${tab === "skipped" ? SKIP_GRID : ROW_GRID}`}>
+      <div className="flex min-w-0 items-center gap-3.5">
+        <CompanyLogo src={j.company_logo} name={j.company} size={42} />
+        <div className="min-w-0 flex-1">
+          <Link href={`/jobs/${j.id}`} className="title-link line-clamp-2 text-[15px] leading-[21px] max-[1099px]:after:absolute max-[1099px]:after:inset-0">{j.title}</Link>
+          <p className="line-clamp-1 text-[14px] leading-5 text-muted-foreground">{j.company}</p>
+          {(j.repost || ((tab === "all" || tab === "saved") && !open)) && (
+            <div className="mt-1.5">{j.repost ? <span className="badge">Posisi ini udah pernah lo lamar</span> : <StageBadge stage={j.stage} />}{!reason && why && <span className="ml-2 text-[13px] text-muted-foreground">{why}</span>}</div>
+          )}
+        </div>
+        {!reason && <span className="min-[1100px]:hidden"><Match job={j} /></span>}
+      </div>
+      <div className="mt-3 flex items-center gap-2 text-[14px] leading-5 min-[1100px]:contents">
+        <p className="min-w-0 max-[1099px]:line-clamp-2 max-[1099px]:flex-1 min-[1100px]:hidden">{[where ?? "Lokasi nggak ditulis", salary ?? "gaji nggak ditulis"].join(", ")}{reason && <span className="block text-muted-foreground">{reason}</span>}</p>
+        <span className={`line-clamp-2 max-[1099px]:hidden ${where ? "" : "text-muted-foreground"}`} title={j.location ?? undefined}>{where ?? "Nggak ditulis"}</span>
+        <span className={`line-clamp-2 max-[1099px]:hidden ${salary ? "" : "text-muted-foreground"}`} title={salary ?? undefined}>{salary ?? "Nggak ditulis"}</span>
+        <span className={`max-[1099px]:hidden ${reason ? "line-clamp-2" : ""}`} title={reason ?? undefined}>{reason ?? <Match job={j} />}</span>
+        <div className="relative flex shrink-0 items-center justify-end gap-0.5 min-[1100px]:hidden"><RowIcons job={j} at={at} /></div>
+      </div>
+      <div className="relative mt-3 flex items-center justify-end gap-2 max-[1099px]:mt-auto max-[1099px]:pt-3 min-[1100px]:mt-0">
+        <span className="flex items-center max-[1099px]:hidden"><RowIcons job={j} at={at} /></span>
+        <RowButtons job={j} at={at} open={open} />
+      </div>
+    </li>
   );
 }
+
+function Match({ job: j }: { job: Row }) {
+  return j.score == null && (j.stage === "skipped" || j.rank < 0) ? <span className="text-muted-foreground" title="Belum dinilai">–</span> : <Score value={j.score ?? j.fit.score} estimate={j.score == null} />;
+}
+
+const ICON_BTN = "btn btn-ghost btn-icon max-md:h-10 max-md:w-10 min-[1100px]:w-[30px]";
+
+function RowIcons({ job: j, at }: { job: Row; at: string }) {
+  return (
+    <>
+      {j.url && <a href={j.url} target="_blank" rel="noreferrer" className={ICON_BTN} aria-label={`Buka iklan aslinya: ${at} (tab baru)`} title="Buka iklan aslinya"><ExternalLink aria-hidden className="size-4" strokeWidth={1.7} /></a>}
+      <ActionButton action={toggleStar.bind(null, j.id)} className={ICON_BTN} label={`Simpan ${at}`} pressed={!!j.starred}>
+        <Star aria-hidden className={`size-4 ${j.starred ? "fill-amber-400 text-amber-500" : ""}`} strokeWidth={1.7} />
+      </ActionButton>
+    </>
+  );
+}
+
+function RowButtons({ job: j, at, open }: { job: Row; at: string; open: boolean }) {
+  const size = "min-w-[71px] max-[1099px]:h-10 max-[1099px]:w-full max-[1099px]:text-[14px]";
+  return (
+    <div className="flex items-center gap-2 max-[1099px]:grid max-[1099px]:w-full max-[1099px]:auto-cols-fr max-[1099px]:grid-flow-col">
+      {(open || j.stage === "ready") && (
+        <ActionButton action={setJobStage.bind(null, j.id, "skipped", "Skipped manually")} className={`btn ${size}`} label={`Lewati ${at}`}>Lewati</ActionButton>
+      )}
+      {j.stage === "skipped" && <ActionButton action={setJobStage.bind(null, j.id, "new", "Restored")} className={`btn ${size}`} label={`Balikin ${at}`}>Balikin</ActionButton>}
+      {open && (j.score != null
+        ? <ApplyButton job={{ id: j.id, title: j.title, company: j.company, score: j.score }} className={`btn btn-primary ${size}`} />
+        : <TaskButton type="score" payload={{ jobIds: [j.id] }} className={`btn btn-primary ${size}`} label={`Nilai ${at}`}>Nilai</TaskButton>)}
+      {j.stage === "ready" && <Link href="/lamaran/kirim" className={`btn btn-primary ${size}`} aria-label={`Kirim lamaran ${at}`}>Kirim</Link>}
+      {!open && !["ready", "skipped"].includes(j.stage) && <Link href={`/jobs/${j.id}`} className={`btn ${size}`} aria-label={`Buka ${at}`}>Buka</Link>}
+    </div>
+  );
+}
+
+function MenuGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={title} className="border-t border-border py-1.5 first:border-t-0 first:pt-0 last:pb-0">
+      <p aria-hidden className="px-3 py-1 text-[12px] leading-4 text-muted-foreground">{title}</p>
+      {children}
+    </div>
+  );
+}
+
+const AddOnPhone = () => (
+  <p className="mt-6 text-center md:hidden">
+    <Link href="/jobs/new" className="quiet-link"><Plus aria-hidden className="size-3.5" /> Tambah loker sendiri</Link>
+  </p>
+);

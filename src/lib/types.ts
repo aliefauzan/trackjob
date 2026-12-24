@@ -24,20 +24,20 @@ export type Stage = (typeof STAGES)[number];
 
 /** One name per status, used everywhere (badges, menus, board columns, timeline). */
 export const STAGE_LABEL: Record<Stage, string> = {
-  new: "New",
-  shortlisted: "Shortlisted",
-  ready: "Not sent yet",
-  applied: "Waiting for reply",
+  new: "Baru",
+  shortlisted: "Cocok",
+  ready: "Siap dikirim",
+  applied: "Nunggu balasan",
   screening: "Screening",
-  assessment: "Assessment",
-  interview_hr: "HR Interview",
-  interview_user: "User Interview",
-  interview_final: "Final Interview",
-  offer: "Offer",
-  accepted: "Accepted",
-  rejected: "Rejected",
-  withdrawn: "Withdrawn",
-  skipped: "Skipped",
+  assessment: "Tes",
+  interview_hr: "Interview HR",
+  interview_user: "Interview user",
+  interview_final: "Interview akhir",
+  offer: "Dapat offer",
+  accepted: "Diterima",
+  rejected: "Ditolak",
+  withdrawn: "Mundur",
+  skipped: "Dilewati",
 };
 
 /** Stages shown as columns on the tracker board (post-apply). */
@@ -231,6 +231,45 @@ export interface JobRow {
   contact_email: string | null;
   salary_offer: string | null;
   starred: number;
+  /** Whose move it is. null = the rule in lib/turn.ts decides. */
+  waiting_on: "me" | "them" | null;
+  /** Short task for the card on Hari ini, at most 60 characters. */
+  todo: string | null;
+}
+
+export const APPLY_STEPS = ["read", "cv", "form", "audit", "send"] as const;
+export type ApplyStep = (typeof APPLY_STEPS)[number];
+export const APPLY_STATUSES = ["working", "needs_you", "ready", "sent", "stopped", "failed"] as const;
+export type ApplyStatus = (typeof APPLY_STATUSES)[number];
+
+/** One assistant working on one application, reported through `pnpm tj apply`. */
+export interface ApplyRun {
+  id: number;
+  job_id: number;
+  assistant: "claude" | "codex" | "antigravity";
+  step: ApplyStep;
+  status: ApplyStatus;
+  /** What the assistant needs from the user, in one sentence. */
+  needs: string | null;
+  form_url: string | null;
+  answers: { question: string; answer: string }[];
+  /** Form fields left empty on purpose, with the reason. */
+  blanks: { question: string; reason: string }[];
+  started_at: string;
+  last_report_at: string;
+}
+
+/** One line per mail the assistant reports. Never the mail body. */
+export interface MailItem {
+  id: number;
+  job_id: number | null;
+  kind: "reply" | "draft";
+  company: string;
+  summary: string;
+  url: string;
+  needs_reply: boolean;
+  done: boolean;
+  mailed_at: string;
 }
 
 export interface DocumentRow {
@@ -288,7 +327,12 @@ export type TaskType =
   | "apply"
   | "parse_cv"
   | "message"
-  | "outreach";
+  | "outreach"
+  | "hunt"
+  | "hunt_source"
+  | "refilter"
+  | "enrich"
+  | "signin";
 
 export interface TaskRow {
   id: number;

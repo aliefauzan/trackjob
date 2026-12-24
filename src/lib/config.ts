@@ -218,27 +218,49 @@ export const automationConfigSchema = z.object({
   requestDelayMs: z.number().int().min(500).max(10000).default(1500),
 });
 
+/** Command-line assistants TrackJob can work with. Names and commands: `llm/assistant-info.ts`. */
+export const ASSISTANT_IDS = ["claude", "codex", "antigravity"] as const;
+export type AssistantId = (typeof ASSISTANT_IDS)[number];
+
+/** Path or name of a program. An emptied field means the usual name again. */
+const program = (name: string) => z.string().trim().default(name).transform((v) => v || name);
+
+/** Model per kind of work. Empty = the CLI's own default. */
+const assistantModelsSchema = z.object({ light: z.string().trim().default(""), writing: z.string().trim().default("") });
+const noModels = assistantModelsSchema.parse({});
+
 export const llmConfigSchema = z.object({
+  /** The assistant that does the AI work when a provider below is "assistant". */
+  assistant: z.enum(ASSISTANT_IDS).default("claude"),
   /** Path/name of the Claude Code CLI. It uses whatever auth it has (your subscription login, or ANTHROPIC_API_KEY). */
-  cliPath: z.string().default("claude"),
+  cliPath: program("claude"),
+  codexCliPath: program("codex"),
+  antigravityCliPath: program("agy"),
+  /** Models for Codex and Antigravity. Claude keeps its own two fields: scoringModel and writingModel. */
+  assistantModels: z
+    .object({ codex: assistantModelsSchema.default(noModels), antigravity: assistantModelsSchema.default(noModels) })
+    .default({ codex: noModels, antigravity: noModels }),
   /**
    * Ignore ~/.claude/settings.json (its env block can point the CLI at an API
    * gateway/token instead of your subscription login). Keep on unless you
    * deliberately want TrackJob to use those settings.
    */
   ignoreUserSettings: z.boolean().default(true),
-  /** Model alias or id used for scoring (cheap, many calls). */
+  /** Claude model alias or id used for scoring (cheap, many calls). */
   scoringModel: z.string().default("haiku"),
-  /** Run lightweight, high-volume tasks through Claude or an OpenAI-compatible API. */
-  lightweightProvider: z.enum(["claude", "openai_compatible"]).default("claude"),
+  /** Run lightweight, high-volume tasks through the assistant or an OpenAI-compatible API. */
+  lightweightProvider: z.preprocess(
+    (value) => (value === "claude" ? "assistant" : value),
+    z.enum(["assistant", "openai_compatible"]).default("assistant"),
+  ),
   /** Base URL that exposes POST /chat/completions. Works with OpenAI and compatible providers. */
   lightweightApiBaseUrl: z.string().url().default("https://api.openai.com/v1"),
   /** Exact provider model id used for scoring and short messages. */
   lightweightApiModel: z.string().trim().min(1).default("gpt-5-nano"),
-  /** Run CV parsing/writing and research through Claude CLI or an OpenAI-compatible Responses API. */
+  /** Run CV parsing/writing and research through the assistant or an OpenAI-compatible Responses API. */
   writingProvider: z.preprocess(
-    (value) => (value === "openai" ? "openai_compatible" : value),
-    z.enum(["claude", "openai_compatible"]).default("claude"),
+    (value) => (value === "openai" ? "openai_compatible" : value === "claude" ? "assistant" : value),
+    z.enum(["assistant", "openai_compatible"]).default("assistant"),
   ),
   /** Claude model alias/id used for CV tailoring, cover letters, and prep packs. */
   writingModel: z.string().default("sonnet"),
@@ -287,20 +309,39 @@ export const tailoringConfigSchema = z.object({
   extraSkills: z.array(z.string()).default([]),
   /** Fix-up rounds when the coverage check fails (missing keywords, over page limit). */
   maxRevisions: z.number().int().min(0).max(5).default(3),
+  /** Where the CV you send lives: a tab in your CV Google Doc (made by the assistant), or a PDF TrackJob makes. */
+  cvHome: z.enum(["docs", "pdf"]).default("pdf"),
+  /** Link to that Google Doc, copied with the tab of the full CV open (?tab=…). Empty: CV_DOC_URL in .env.local. */
+  cvDocUrl: z.string().max(500).default(""),
 });
+
+/** What the assistant last saw in the CV Google Doc. TrackJob itself cannot open it. */
+export const cvDocsConfigSchema = z.object({
+  tabs: z.number().int().min(0).default(0),
+  /** Parent tabs, one per kind of role, with the CV tabs inside. */
+  groups: z.array(z.object({ name: z.string(), cvs: z.array(z.string()).default([]) })).default([]),
+  /** CVs that are written but do not fit in the doc yet. */
+  waiting: z.array(z.string()).default([]),
+  reportedAt: z.string().nullable().default(null),
+});
+export type CvDocsConfig = z.infer<typeof cvDocsConfigSchema>;
+/** Google Docs allows 100 tabs in one doc; warn a little earlier. */
+export const DOCS_TAB_LIMIT = 100;
+export const DOCS_TAB_WARN = 95;
 
 /** Telegram ping when the pipeline leaves new applications in the Approval Queue. */
 export const notifyConfigSchema = z.object({
   enabled: z.boolean().default(false),
   /** From @BotFather. */
-  telegramBotToken: z.string().default(""),
+  telegramBotToken: z.string().trim().default(""),
   /** Your chat id with the bot (message the bot, then open /settings and press "Find chat id"). */
-  telegramChatId: z.string().default(""),
+  telegramChatId: z.string().trim().default(""),
   /** Base URL used for links in the message, e.g. https://tj.example.com. Empty = http://localhost:3000. */
   publicUrl: z.string().default(""),
 });
 
 export const configSchemas = {
+  cv_docs: cvDocsConfigSchema,
   search: searchConfigSchema,
   automation: automationConfigSchema,
   llm: llmConfigSchema,
@@ -330,3 +371,46 @@ export type TailoringConfig = z.infer<typeof tailoringConfigSchema>;
 export type NotifyConfig = z.infer<typeof notifyConfigSchema>;
 export type ConfigKey = keyof typeof configSchemas;
 export type ConfigOf<K extends ConfigKey> = z.infer<(typeof configSchemas)[K]>;
+
+/**
+ * Reads a stored config. A value that is no longer allowed (older version, edited by hand) falls back to
+ * its own default. Without this one bad number would silently reset the whole section, and the next Save
+ * would write that reset over your keywords.
+ */
+export function readConfig<K extends ConfigKey>(key: K, stored: unknown): ConfigOf<K> {
+  const schema = configSchemas[key];
+  const root: unknown = stored && typeof stored === "object" && !Array.isArray(stored) ? structuredClone(stored) : {};
+  // Each round removes one value, or its parent when the value was missing. The limit is only a safety net.
+  for (let i = 0; i < 500; i++) {
+    const parsed = schema.safeParse(root);
+    if (parsed.success) return parsed.data as ConfigOf<K>;
+    if (!dropAt(root, parsed.error.issues[0].path)) break;
+  }
+  return schema.parse({}) as ConfigOf<K>;
+}
+
+/** Removes the value at `path`, or the nearest parent that exists. False when there is nothing to remove. */
+function dropAt(root: unknown, path: PropertyKey[]): boolean {
+  for (let end = path.length; end > 0; end--) {
+    const parent = path.slice(0, end - 1).reduce<unknown>((at, name) => (at as Record<PropertyKey, unknown> | undefined)?.[name], root);
+    const name = path[end - 1];
+    if (!parent || typeof parent !== "object" || (parent as Record<PropertyKey, unknown>)[name] === undefined) continue;
+    if (Array.isArray(parent)) parent.splice(Number(name), 1);
+    else delete (parent as Record<PropertyKey, unknown>)[name];
+    return true;
+  }
+  return false;
+}
+
+/**
+ * The edits made between `base` and `value`, applied to `current`. The settings pages save whole sections,
+ * and several pages, tabs and commands share one: only what you changed may replace what is stored now.
+ */
+export function mergeEdits<T>(base: T, value: T, current: T): T {
+  if (isPlain(base) && isPlain(value) && isPlain(current)) {
+    const names = new Set([...Object.keys(current), ...Object.keys(value), ...Object.keys(base)]);
+    return Object.fromEntries([...names].map((n) => [n, mergeEdits(base[n], value[n], current[n])])) as T;
+  }
+  return JSON.stringify(base) === JSON.stringify(value) ? current : value;
+}
+const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);

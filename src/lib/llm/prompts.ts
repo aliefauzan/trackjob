@@ -119,6 +119,9 @@ export async function scoreJob(job: JobRow, evidence: string): Promise<Match> {
       "<50 = poor fit or wrong seniority/field. Penalise hard requirements that are clearly unmet (years of experience, mandatory tech, language, location/onsite). " +
       "matchedSkills/missingSkills: short canonical skill names (e.g. 'React', 'PostgreSQL', 'English fluency'). " +
       "redFlags: things the candidate should know before applying (unrealistic scope, onsite in another city, very low seniority mismatch, etc.). " +
+      "Write summary and every redFlag in casual, plain Indonesian, whatever language the posting is in, and call the candidate 'lo'. " +
+      "summary: at most two short sentences: how well it fits and the one thing that matters most. Each redFlag: one short sentence, at most 15 words. No em dashes. " +
+      "Keep skill names, tool names and job titles exactly as they are, in every field. " +
       "language: the language the job posting is written in ('id' for Bahasa Indonesia, otherwise 'en'). " +
       "<candidate_facts> (if given) are the candidate's own current statements and override anything the evidence implies about location, availability or language: " +
       "an onsite role in the candidate's current city, in a place they're happy to work, or anywhere when they're willing to relocate is NOT a location gap; remote roles never are.",
@@ -183,7 +186,7 @@ export const cv2TailorSchema = z.object({
 });
 export type Cv2TailorResult = z.infer<typeof cv2TailorSchema>;
 
-const cv2Revision = z.object({
+export const cv2Revision = z.object({
   cv: cv2Schema,
   changes: z.array(z.string()).describe("what you changed in this round, one line each"),
 });
@@ -333,10 +336,12 @@ export const MESSAGE_KINDS = {
 } as const;
 export type MessageKind = keyof typeof MESSAGE_KINDS;
 
+export const messageSchema = z.object({ subject: z.string(), body: z.string() });
+
 export async function writeMessage(job: JobRow, cv: Cv, kind: MessageKind, context: string, match: Match | null) {
   const [language, extra] = await Promise.all([languageRule(match), extraInstructions()]);
   return runLightweight({
-    schema: z.object({ subject: z.string(), body: z.string() }),
+    schema: messageSchema,
     system: `Write ${MESSAGE_KINDS[kind]}. Be concise, warm, specific, and human — no clichés, no placeholders. Use only true facts from the candidate's CV. Subject may be empty for LinkedIn notes. ${language}${extra}`,
     prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<candidate>\n${cv.name} — ${cv.headline}\n${cv.summary}\n</candidate>\n\n<context_from_candidate>\n${context || "(none)"}\n</context_from_candidate>${
       job.contact_name ? `\n\nRecipient: ${job.contact_name}` : ""

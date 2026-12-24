@@ -1,28 +1,32 @@
 "use server";
 
+import { docHome, docLink, parseDocHome } from "@/lib/cv/doc-home";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { llmConfigSchema, type ConfigKey } from "@/lib/config";
+import { type ConfigKey } from "@/lib/config";
 import { UPLOAD_DIR } from "@/lib/db";
 import * as repo from "@/lib/repo";
 import {
   getConfig,
   getProfile,
-  hasLlmApiKey,
   setConfig,
-  setLlmApiKey,
   setProfile,
 } from "@/lib/settings";
+import { readJobFields } from "@/lib/job-fields";
+import { FOLLOW_UP_NOTE, sentOnDay, withSalary } from "@/lib/apply-rules";
+import { isOpen, latestApplyRuns } from "@/lib/apply-runs";
+import { webUrl } from "@/lib/chrome-tab";
 import { changeStage } from "@/lib/stage-hooks";
 import { addWorkingDays } from "@/lib/working-days";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
 import { cvSourceKind, docxText, fetchGoogleDocText } from "@/lib/cv/read-source";
+import { fullLink } from "@/lib/cv/safe-href";
 import { applicantFromCv, cvFromMasterData, loadMasterData, normalizeCvDocUrl } from "@/lib/cv/master-docs";
-import { cvSchema, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
+import { ACTIVE_STAGES, cvSchema, STAGE_LABEL, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
 import { refilterJobs } from "@/lib/filters";
 import { saveAnswerSeeds } from "@/lib/answer-seeds";
 import { currentOwnerId } from "@/lib/auth";
@@ -30,10 +34,12 @@ import { applySourcePreset } from "@/lib/onboarding";
 import { readSessionStatus, type SessionSiteName } from "@/lib/session-status";
 import { findTelegramChatId, sendTelegram } from "@/lib/notify";
 import { appendMessage, asRelation, cleanProfileUrl, readThread } from "@/lib/outreach";
+import { ASSISTANTS, modelFor } from "@/lib/llm/assistants";
 import { runLightweight } from "@/lib/llm/lightweight";
 import { runWriting } from "@/lib/llm/writing";
 
 const refresh = () => revalidatePath("/", "layout");
+const JOB_GONE = "Loker ini sudah dihapus. Muat ulang halamannya.";
 
 // --- Config ----------------------------------------------------------------
 
@@ -42,30 +48,6 @@ export async function saveConfig(key: ConfigKey, value: unknown) {
     await setConfig(key, value);
     refresh();
     return { ok: true as const };
-  } catch (e) {
-    return { ok: false as const, error: (e as Error).message };
-  }
-}
-
-export async function saveLlmConfig(
-  value: unknown,
-  apiKey: string,
-  removeApiKey: boolean,
-) {
-  try {
-    const parsed = llmConfigSchema.parse(value);
-    const keyWillExist = apiKey.trim().length > 0 || (!removeApiKey && await hasLlmApiKey());
-    if (
-      (parsed.lightweightProvider === "openai_compatible" || parsed.writingProvider === "openai_compatible") &&
-      !keyWillExist
-    ) {
-      return { ok: false as const, error: "API key wajib diisi saat provider API dipilih." };
-    }
-    await setConfig("llm", parsed);
-    if (removeApiKey) await setLlmApiKey("");
-    else if (apiKey.trim()) await setLlmApiKey(apiKey);
-    refresh();
-    return { ok: true as const, apiKeyConfigured: await hasLlmApiKey() };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
   }
@@ -80,7 +62,7 @@ export async function testLightweightAi() {
       timeoutMs: 60_000,
     });
     const llm = await getConfig("llm");
-    const model = llm.lightweightProvider === "claude" ? llm.scoringModel : llm.lightweightApiModel;
+    const model = llm.lightweightProvider === "assistant" ? modelFor(llm, "light") || ASSISTANTS[llm.assistant].label : llm.lightweightApiModel;
     return { ok: true as const, message: `${model}: ${result.message}` };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
@@ -96,7 +78,7 @@ export async function testWritingAi() {
       timeoutMs: 60_000,
     });
     const llm = await getConfig("llm");
-    const model = llm.writingProvider === "claude" ? llm.writingModel : llm.writingApiModel;
+    const model = llm.writingProvider === "assistant" ? modelFor(llm, "writing") || ASSISTANTS[llm.assistant].label : llm.writingApiModel;
     return { ok: true as const, message: `${model}: ${result.message}` };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
@@ -109,12 +91,14 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
   if (type === "apply") {
     const limit = (await getConfig("automation")).dailyApplyLimit;
     if (await repo.countAppliesToday() >= limit) {
-      return { ok: false as const, error: `Daily apply limit (${limit}) reached. Change it in Settings → Automation.` };
+      return { ok: false as const, error: `Batas harian (${limit}) sudah habis. Ganti di Pengaturan.` };
     }
   }
   if (["tailor", "score", "prep", "message", "outreach", "pipeline"].includes(type) && !(await getProfile()).cv) {
-    return { ok: false as const, error: "Add your master CV on the Profile page first." };
+    return { ok: false as const, error: "Isi CV utama lo dulu di Profil." };
   }
+  const jobId = typeof payload.jobId === "number" ? payload.jobId : Array.isArray(payload.jobIds) && payload.jobIds.length === 1 ? Number(payload.jobIds[0]) : null;
+  if (jobId != null && !(await repo.getJob(jobId))) return { ok: false as const, error: JOB_GONE };
   const id = await repo.enqueueTask(type, payload);
   refresh();
   return { ok: true as const, taskId: id };
@@ -124,9 +108,12 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
 export async function applyAllEasyApply() {
   const limit = (await getConfig("automation")).dailyApplyLimit;
   const left = limit - await repo.countAppliesToday();
-  if (left <= 0) return { ok: false as const, error: `Daily apply limit (${limit}) reached.` };
+  if (left <= 0) return { ok: false as const, error: `Batas harian (${limit}) sudah habis.` };
   const ready = await repo.listJobs({ stages: ["ready"], sort: "score" });
-  const candidates = await Promise.all(ready.map(async (job) => ({ job, tasks: await repo.activeTasksForJob(job.id) })));
+  const runs = await latestApplyRuns(ready.map((j) => j.id));
+  // A job an assistant works on, or filled in already, must not get a second form.
+  const free = ready.filter((j) => !isOpen(runs.get(j.id)?.status ?? "stopped"));
+  const candidates = await Promise.all(free.map(async (job) => ({ job, tasks: await repo.activeTasksForJob(job.id) })));
   const jobs = candidates
     .filter(({ job, tasks }) => job.apply_type === "easy_apply" && !tasks.some((task) => task.type === "apply"))
     .map(({ job }) => job)
@@ -143,6 +130,7 @@ export async function cancelTask(id: number) {
 
 // --- Jobs ------------------------------------------------------------------
 
+
 export async function setJobStage(jobId: number, stage: Stage, message?: string) {
   if (!STAGES.includes(stage)) throw new Error("Invalid stage");
   await changeStage(jobId, stage, message);
@@ -156,66 +144,56 @@ export async function setJobStage(jobId: number, stage: Stage, message?: string)
  */
 export async function markApplied(jobId: number, formData: FormData) {
   const before = await repo.getJob(jobId);
-  if (!before) return { ok: false as const, error: "Job not found." };
+  if (!before) return { ok: false as const, error: "Lokernya nggak ketemu." };
+  // A page left open since before the reply came: "applied" would throw the job back.
+  if (before.stage === "accepted" || (before.stage !== "applied" && ACTIVE_STAGES.includes(before.stage))) {
+    return { ok: false as const, error: `Lamaran ini sudah sampai tahap ${STAGE_LABEL[before.stage]}. Muat ulang halamannya.` };
+  }
   const text = (k: string) => String(formData.get(k) ?? "").trim();
   const patch: Partial<JobRow> = {};
   const date = text("applied_on");
   if (date) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false as const, error: "Use a date like 2026-12-17." };
-    const now = new Date();
-    const at = new Date(`${date}T${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:00`);
-    if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 86_400_000) return { ok: false as const, error: "The applied date cannot be in the future." };
+    const at = sentOnDay(date);
+    if (!at) return { ok: false as const, error: "Tanggal kirimnya belum bener. Pilih hari ini atau sebelumnya." };
     patch.applied_at = at.toISOString();
   }
   const cv = text("cv_doc_url");
   if (cv) {
-    const url = normalizeCvDocUrl(cv) ?? (/^https?:\/\//i.test(cv) ? cv : null);
-    if (!url) return { ok: false as const, error: "CV sent: paste a link (Google Docs, Drive, …) or a Docs tab id like t.abc123." };
+    const url = normalizeCvDocUrl(cv, docHome((await getConfig("tailoring")).cvDocUrl)) ?? webUrl(cv)?.toString();
+    if (!url) return { ok: false as const, error: "CV: tempel link (Google Docs, Drive) atau id tab kayak t.abc123." };
     patch.cv_doc_url = url;
     patch.cv_doc_label = text("cv_doc_label").slice(0, 120) || before.cv_doc_label || "CV";
+  } else {
+    if (text("cv_doc_label")) patch.cv_doc_label = text("cv_doc_label").slice(0, 120);
+    // Emptied in the dialog: the linked CV is not the one that went out.
+    if (before.cv_doc_url && formData.has("cv_doc_url")) Object.assign(patch, { cv_doc_url: null, cv_doc_label: text("cv_doc_label").slice(0, 120) || null });
   }
   const salary = text("salary_asked").slice(0, 80);
-  if (salary) patch.notes = [before.notes, `Salary asked: ${salary}`].filter(Boolean).join("\n");
+  if (salary) patch.notes = withSalary(before.notes, salary);
   const days = Math.max(0, Math.min(60, Math.round(Number(text("follow_up_days") || 0))));
   if (days > 0) {
     patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), days).toISOString();
-    patch.next_action_note = before.next_action_note || "Follow up if there is no reply";
-  }
-  await changeStage(jobId, "applied", "Applied manually");
+    patch.next_action_note = before.next_action_note || FOLLOW_UP_NOTE;
+  } else patch.next_action_at = null;
+  await changeStage(jobId, "applied", "Lo kirim sendiri");
   if (Object.keys(patch).length) await repo.updateJob(jobId, patch);
   refresh();
   return { ok: true as const };
 }
 
-const EDITABLE_JOB_FIELDS = [
-  "url",
-  "salary",
-  "notes",
-  "interview_at",
-  "next_action_at",
-  "next_action_note",
-  "contact_name",
-  "contact_email",
-  "salary_offer",
-] as const;
-
+/** Saves the "Ubah info" dialog. Which fields it may change, and their rules: lib/job-fields.ts. */
 export async function updateJobDetails(jobId: number, formData: FormData) {
-  const patch: Partial<JobRow> = {};
-  for (const f of EDITABLE_JOB_FIELDS) {
-    if (!formData.has(f)) continue;
-    let v = String(formData.get(f) ?? "").trim();
-    // Only http(s) links may be stored as the apply link (it is rendered as an href).
-    if (f === "url" && (!v || !/^https?:\/\//i.test(v))) continue;
-    // datetime-local inputs are local time; store as ISO (UTC).
-    if ((f === "interview_at" || f === "next_action_at") && v) v = new Date(v).toISOString();
-    (patch as Record<string, string | null>)[f] = v || null;
-  }
+  const read = readJobFields(formData);
+  if (!read.ok) return read;
+  const { patch } = read;
   const before = await repo.getJob(jobId);
+  if (!before) return { ok: false as const, error: JOB_GONE };
   await repo.updateJob(jobId, patch);
-  if (patch.interview_at && patch.interview_at !== before?.interview_at) {
-    await repo.addEvent(jobId, "interview", `Interview scheduled for ${new Date(patch.interview_at).toLocaleString()}`);
+  if (patch.interview_at && patch.interview_at !== before.interview_at) {
+    await repo.addEvent(jobId, "interview", `Interview scheduled for ${new Date(patch.interview_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`);
   }
   refresh();
+  return { ok: true as const };
 }
 
 /** Link the CV that was actually sent (a tab in the CV Google Doc) to a job. Empty clears it. */
@@ -227,17 +205,19 @@ export async function setCvDoc(jobId: number, formData: FormData) {
     refresh();
     return { ok: true as const };
   }
-  const url = normalizeCvDocUrl(raw);
-  if (!url) return { ok: false as const, error: "Paste a Google Docs link or a tab id like t.ur9lqrsawbby." };
+  const url = normalizeCvDocUrl(raw, docHome((await getConfig("tailoring")).cvDocUrl));
+  if (!url) return { ok: false as const, error: "Tempel link Google Docs atau id tab, contohnya t.abc123." };
   const before = await repo.getJob(jobId);
+  if (!before) return { ok: false as const, error: JOB_GONE };
   await repo.updateJob(jobId, { cv_doc_url: url, cv_doc_label: label });
-  if (before?.cv_doc_url !== url) await repo.addEvent(jobId, "system", `CV linked: ${label ?? url}`);
+  if (before.cv_doc_url !== url) await repo.addEvent(jobId, "system", `CV linked: ${label ?? url}`);
   refresh();
   return { ok: true as const };
 }
 
 export async function addNote(jobId: number, formData: FormData) {
   const text = String(formData.get("note") ?? "").trim();
+  if (!(await repo.getJob(jobId))) return { ok: false as const, error: JOB_GONE };
   if (text) await repo.addEvent(jobId, "note", text);
   refresh();
 }
@@ -257,10 +237,12 @@ export async function deleteJob(jobId: number) {
 export async function addManualJob(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const company = String(formData.get("company") ?? "").trim();
-  if (!title || !company) throw new Error("Title and company are required");
-  const url = String(formData.get("url") ?? "").trim();
+  if (!title || !company) return { ok: false as const, error: "Isi posisi dan perusahaannya dulu." };
+  const url = fullLink(String(formData.get("url") ?? ""));
   // Only web links: the URL becomes a clickable "Open posting" link.
-  if (url && !/^https?:\/\//i.test(url)) throw new Error("The job link must start with http:// or https://");
+  if (url && !/^https?:\/\//i.test(url)) return { ok: false as const, error: "Link lokernya nggak kebaca. Contoh: https://perusahaan.com/karier/123" };
+  const stage = String(formData.get("stage") || "new") as Stage;
+  if (!STAGES.includes(stage)) return { ok: false as const, error: "Pilih tahap dari daftar." };
   const description = String(formData.get("description") ?? "").trim();
   const id = await repo.insertJob({
     source: "manual",
@@ -272,11 +254,12 @@ export async function addManualJob(formData: FormData) {
     location: String(formData.get("location") ?? "").trim() || null,
     description_text: description || null,
     description_html: description ? description.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`).join("") : null,
-    stage: (String(formData.get("stage") ?? "new") as Stage) || "new",
+    stage,
   });
   if (id && formData.get("score") === "on" && (await getProfile()).cv) await repo.enqueueTask("score", { jobIds: [id] });
   refresh();
   if (id) redirect(`/jobs/${id}`);
+  return { ok: false as const, error: "Lokernya nggak kesimpan. Coba lagi." };
 }
 
 function escapeHtml(s: string) {
@@ -287,13 +270,13 @@ function escapeHtml(s: string) {
 
 export async function saveDocument(docId: number, content: string) {
   const doc = await repo.getDocument(docId);
-  if (!doc) return { ok: false as const, error: "Document not found" };
+  if (!doc) return { ok: false as const, error: "Dokumennya nggak ketemu" };
   if (doc.kind === "cv") {
     try {
       const json = JSON.parse(content);
       (isCv2(json) ? cv2Schema : cvSchema).parse(json);
     } catch (e) {
-      return { ok: false as const, error: `Invalid CV JSON: ${(e as Error).message.slice(0, 300)}` };
+      return { ok: false as const, error: `JSON CV-nya belum bener: ${(e as Error).message.slice(0, 300)}` };
     }
   }
   await repo.updateDocument(docId, { content });
@@ -311,7 +294,7 @@ export async function uploadCv(formData: FormData) {
   try {
     if (file instanceof File && file.size > 0) {
       const kind = cvSourceKind(file.name);
-      if (file.size > 15_000_000) return { ok: false as const, error: "That file is larger than 15 MB." };
+      if (file.size > 15_000_000) return { ok: false as const, error: "File-nya lebih dari 15 MB." };
       const bytes = Buffer.from(await file.arrayBuffer());
       if (kind === "pdf") {
         fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -320,20 +303,32 @@ export async function uploadCv(formData: FormData) {
         await repo.enqueueTask("parse_cv", { pdfPath: dest });
       } else if (kind === "docx" || kind === "text") {
         const rawText = kind === "docx" ? docxText(bytes) : bytes.toString("utf8").trim();
-        if (!rawText) return { ok: false as const, error: "That file has no text." };
+        if (!rawText) return { ok: false as const, error: "File-nya nggak ada teksnya. Kalau hasil scan, pakai versi yang teksnya bisa disalin." };
         await repo.enqueueTask("parse_cv", { rawText });
-      } else return { ok: false as const, error: "Upload a PDF, a Word .docx or a .txt file." };
+      } else return { ok: false as const, error: "Pakai file PDF, Word .docx, atau .txt." };
     } else if (link) {
       // Only docs.google.com is fetched: fetchGoogleDocText rejects every other address.
       await repo.enqueueTask("parse_cv", { rawText: await fetchGoogleDocText(link) });
+      // The same Doc is where new CVs go when the user keeps CVs in Google Docs.
+      const tailoring = await getConfig("tailoring");
+      if (!docHome(tailoring.cvDocUrl) && parseDocHome(link)) await setConfig("tailoring", { ...tailoring, cvDocUrl: docLink(parseDocHome(link)) });
     } else if (text) {
       await repo.enqueueTask("parse_cv", { rawText: text });
     } else {
-      return { ok: false as const, error: "Choose a file, paste a Google Docs link, or paste your CV text." };
+      return { ok: false as const, error: "Pilih file, tempel link Google Docs, atau tempel isi CV lo dulu." };
     }
   } catch (e) {
     return { ok: false as const, error: (e as Error).message.slice(0, 400) };
   }
+  refresh();
+  return { ok: true as const };
+}
+
+/** Remember which Google Doc holds the CVs. TrackJob only links to it; the assistant opens it. */
+export async function saveCvDocHome(link: string) {
+  const home = parseDocHome(link);
+  if (!home) return { ok: false as const, error: "Itu bukan link Google Docs. Buka dokumennya, lalu salin alamatnya dari browser." };
+  await setConfig("tailoring", { ...(await getConfig("tailoring")), cvHome: "docs", cvDocUrl: docLink(home) });
   refresh();
   return { ok: true as const };
 }
@@ -377,7 +372,7 @@ export async function refilterExisting(dryRun: boolean) {
 
 export async function testTelegram() {
   try {
-    await sendTelegram("TrackJob: notifications work ✅");
+    await sendTelegram("Notifikasi TrackJob sudah jalan ✅");
     return { ok: true as const };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
@@ -387,7 +382,7 @@ export async function testTelegram() {
 export async function lookupTelegramChatId(token: string) {
   try {
     const id = await findTelegramChatId(token.trim());
-    return id ? { ok: true as const, chatId: id } : { ok: false as const, error: "No messages yet. Send /start to your bot, then try again." };
+    return id ? { ok: true as const, chatId: id } : { ok: false as const, error: "Belum ada pesan. Kirim /start ke bot lo, lalu cari lagi." };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
   }
@@ -406,7 +401,10 @@ export async function saveAnswer(formData: FormData) {
   const id = Number(formData.get("id") || 0) || undefined;
   const question = String(formData.get("question") ?? "").trim();
   const answer = String(formData.get("answer") ?? "").trim();
-  if (!question) return;
+  if (!question) return { ok: false as const, error: "Tulis pertanyaannya dulu." };
+  // Two rows for one question: a form could get either of them.
+  const same = (await repo.listAnswers()).find((a) => a.id !== id && a.question.trim().toLowerCase() === question.toLowerCase());
+  if (same) return { ok: false as const, error: "Pertanyaan ini sudah ada. Ubah jawaban yang itu aja." };
   await repo.upsertAnswer({ id, question, answer, tags: String(formData.get("tags") ?? "").trim() || undefined });
   refresh();
 }
@@ -503,8 +501,8 @@ export async function scraperLogins() {
  */
 export async function startScraperSignIn(site: SessionSiteName) {
   await currentOwnerId();
-  if (site !== "threads" && site !== "linkedin") return { ok: false as const, error: "Unknown site." };
-  if (!runsLocally()) return { ok: false as const, error: "Sign-in windows only open when TrackJob runs on your own computer." };
+  if (site !== "threads" && site !== "linkedin") return { ok: false as const, error: "Situsnya nggak dikenal." };
+  if (!runsLocally()) return { ok: false as const, error: "Jendela login cuma bisa kebuka kalau TrackJob jalan di laptop lo sendiri." };
   try {
     const child = spawn("pnpm", ["-s", "signin", site], { cwd: process.cwd(), detached: true, stdio: "ignore", env: process.env });
     child.on("error", () => {});

@@ -1,5 +1,5 @@
 /**
- * Rate unrated new jobs scraped in the last N hours with the Claude CLI.
+ * Rate unrated new jobs scraped in the last N hours with the AI assistant.
  *   pnpm tsx src/scripts/rate-recent.ts 3
  */
 import nextEnv from "@next/env";

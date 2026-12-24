@@ -1,8 +1,9 @@
 import { currentOwnerId } from "./auth";
 import { extractSalary } from "./salary";
 import { getDb } from "./db";
+import { isDbId } from "./db-id";
 import { sanitizeJobHtml } from "./sanitize-html";
-import { safeJson } from "./settings";
+import { readMatch } from "./stored-json";
 import {
   ACTIVE_STAGES,
   STAGES,
@@ -40,6 +41,8 @@ export interface NewJob {
   search_query?: string | null;
   filter_reason?: string | null;
   stage?: Stage;
+  hunt_run_id?: number | null;
+  source_node?: string | null;
 }
 
 export async function insertJob(job: NewJob): Promise<number | null> {
@@ -49,14 +52,14 @@ export async function insertJob(job: NewJob): Promise<number | null> {
     insert into jobs (
       owner_id, source, external_id, url, apply_type, title, company, company_url, company_logo, location,
       employment_type, seniority, industries, job_function, description_html, description_text, posted_at,
-      applicants, salary, search_query, filter_reason, stage
+      applicants, salary, search_query, filter_reason, stage, hunt_run_id, source_node
     ) values (
       ${owner_id}, ${job.source}, ${job.external_id}, ${job.url}, ${job.apply_type ?? "unknown"}, ${job.title},
       ${job.company}, ${job.company_url ?? null}, ${job.company_logo ?? null}, ${job.location ?? null},
       ${job.employment_type ?? null}, ${job.seniority ?? null}, ${job.industries ?? null}, ${job.job_function ?? null},
       ${job.description_html ? sanitizeJobHtml(job.description_html) : null}, ${job.description_text ?? null}, ${job.posted_at ?? null}, ${job.applicants ?? null},
       ${job.salary || extractSalary(job.description_text)}, ${job.search_query ?? null}, ${job.filter_reason ?? null},
-      ${job.stage ?? (job.filter_reason ? "skipped" : "new")}
+      ${job.stage ?? (job.filter_reason ? "skipped" : "new")}, ${job.hunt_run_id ?? null}, ${job.source_node ?? null}
     )
     on conflict (owner_id, source, external_id) do nothing
     returning id
@@ -81,6 +84,7 @@ export async function findDuplicate(company: string, title: string): Promise<Job
 }
 
 export async function getJob(id: number): Promise<JobRow | undefined> {
+  if (!isDbId(id)) return undefined;
   const ownerId = await currentOwnerId();
   const [row] = await getDb()<JobRow[]>`select * from jobs where owner_id = ${ownerId} and id = ${id}`;
   return row;
@@ -93,6 +97,7 @@ export interface JobFilter {
   unscoredOnly?: boolean;
   /** Only jobs that were actually sent (have an applied date). */
   appliedOnly?: boolean;
+  starredOnly?: boolean;
   sort?: "score" | "recent" | "posted";
   limit?: number;
 }
@@ -102,7 +107,7 @@ const LIST_COLUMNS = [
   "employment_type", "seniority", "industries", "job_function", "null::text as description_html", "description_text", "posted_at",
   "applicants", "salary", "search_query", "scraped_at", "score", "match_json", "scored_at", "filter_reason", "stage", "stage_updated_at",
   "applied_at", "interview_at", "next_action_at", "next_action_note", "notes", "contact_name", "contact_email", "salary_offer", "starred",
-  "cv_doc_url", "cv_doc_label",
+  "cv_doc_url", "cv_doc_label", "waiting_on", "todo",
 ].join(", ");
 
 export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
@@ -113,6 +118,7 @@ export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
   if (f.minScore != null) conditions.push(sql`score >= ${f.minScore}`);
   if (f.unscoredOnly) conditions.push(sql`score is null`);
   if (f.appliedOnly) conditions.push(sql`applied_at is not null`);
+  if (f.starredOnly) conditions.push(sql`starred = 1`);
   if (f.q) {
     // Literal text: "%" and "_" in the search box must not act as wildcards.
     const q = `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -165,7 +171,7 @@ export async function saveMatch(id: number, match: Match): Promise<void> {
 }
 
 export function getMatch(job: Pick<JobRow, "match_json">): Match | null {
-  return (safeJson(job.match_json) as Match | null) ?? null;
+  return readMatch(job.match_json);
 }
 
 export async function deleteJob(id: number): Promise<void> {
@@ -304,6 +310,18 @@ export async function listEvents(jobId: number): Promise<EventRow[]> {
   return getDb()<EventRow[]>`select * from events where owner_id = ${ownerId} and job_id = ${jobId} order by at desc, id desc`;
 }
 
+/** The note of the last move to Dilewati, for skipped jobs without a filter reason. */
+export async function skipNotes(jobIds: number[]): Promise<Map<number, string>> {
+  if (!jobIds.length) return new Map();
+  const ownerId = await currentOwnerId();
+  const sql = getDb();
+  const rows = await sql<{ job_id: number; message: string }[]>`
+    select distinct on (job_id) job_id, message from events
+    where owner_id = ${ownerId} and job_id in ${sql(jobIds)} and to_stage = 'skipped' and message is not null
+    order by job_id, id desc`;
+  return new Map(rows.map((r) => [r.job_id, r.message]));
+}
+
 export async function latestPrep(jobId: number): Promise<PrepRow | undefined> {
   const ownerId = await currentOwnerId();
   const [row] = await getDb()<PrepRow[]>`select * from prep where owner_id = ${ownerId} and job_id = ${jobId} order by id desc limit 1`;
@@ -326,16 +344,19 @@ export async function setPrepChecklist(prepId: number, done: number[]): Promise<
 export async function enqueueTask(type: TaskType, payload: Record<string, unknown> = {}): Promise<number> {
   const ownerId = await currentOwnerId();
   const encoded = JSON.stringify(payload);
-  const sql = getDb();
-  const [duplicate] = await sql<{ id: number }[]>`
-    select id from tasks where owner_id = ${ownerId} and type = ${type} and payload = ${encoded}
-    and status in ('queued', 'running') limit 1
-  `;
-  if (duplicate) return duplicate.id;
-  const [row] = await sql<{ id: number }[]>`
-    insert into tasks (owner_id, type, payload) values (${ownerId}, ${type}, ${encoded}) returning id
-  `;
-  return row.id;
+  return getDb().begin(async (sql) => {
+    // Two clicks at the same moment: the second waits here, and then finds the task of the first.
+    await sql`select pg_advisory_xact_lock(hashtext(${`${ownerId} ${type} ${encoded}`}))`;
+    const [duplicate] = await sql<{ id: number }[]>`
+      select id from tasks where owner_id = ${ownerId} and type = ${type} and payload = ${encoded}
+      and status in ('queued', 'running') limit 1
+    `;
+    if (duplicate) return duplicate.id;
+    const [row] = await sql<{ id: number }[]>`
+      insert into tasks (owner_id, type, payload) values (${ownerId}, ${type}, ${encoded}) returning id
+    `;
+    return row.id;
+  });
 }
 
 /** Worker-only: atomically claims the oldest task across all owners. */
@@ -418,7 +439,7 @@ export async function countAppliesToday(): Promise<number> {
   const ownerId = await currentOwnerId();
   const [row] = await getDb()<{ n: string }[]>`
     select count(*) n from tasks where owner_id = ${ownerId} and type = 'apply'
-    and created_at >= date_trunc('day', now())
+    and created_at >= ${new Date(new Date().setHours(0, 0, 0, 0))}
   `;
   return Number(row.n);
 }
@@ -455,18 +476,24 @@ export async function stageCounts(): Promise<Record<Stage, number>> {
   return out;
 }
 
-export async function funnel() {
+/**
+ * The one place that counts applications, for Hari ini, Analitik and `tj stats`.
+ * Sent = has an applied date, or is at a stage you only reach by applying. A rejection counts as sent.
+ */
+export async function applicationTotals() {
   const ownerId = await currentOwnerId();
-  const rows = await getDb()<{ to_stage: string; job_id: number }[]>`
-    select distinct to_stage, job_id from events where owner_id = ${ownerId} and type = 'stage'
-  `;
-  const reached = (stages: string[]) => new Set(rows.filter((row) => stages.includes(row.to_stage)).map((row) => row.job_id)).size;
-  return {
-    applied: reached(["applied"]),
-    responded: reached(["screening", "assessment", "interview_hr", "interview_user", "interview_final", "offer", "rejected"]),
-    interview: reached(["interview_hr", "interview_user", "interview_final"]),
-    offer: reached(["offer", "accepted"]),
-  };
+  const [row] = await getDb()<{ sent: number; replied: number; advanced: number; interview: number; offer: number }[]>`
+    with sent as (
+      select stage from jobs where owner_id = ${ownerId} and (applied_at is not null
+        or stage in ('applied','screening','assessment','interview_hr','interview_user','interview_final','offer','accepted','rejected'))
+    )
+    select count(*)::int as sent,
+      count(*) filter (where stage in ('screening','assessment','interview_hr','interview_user','interview_final','offer','accepted','rejected'))::int as replied,
+      count(*) filter (where stage in ('screening','assessment','interview_hr','interview_user','interview_final','offer','accepted'))::int as advanced,
+      count(*) filter (where stage in ('interview_hr','interview_user','interview_final','offer','accepted'))::int as interview,
+      count(*) filter (where stage in ('offer','accepted'))::int as offer
+    from sent`;
+  return row;
 }
 
 export async function followUpsDue(days: number): Promise<JobRow[]> {
@@ -495,8 +522,7 @@ export async function skillGaps(minScore = 40, limit = 15): Promise<{ skill: str
   `;
   const counts = new Map<string, { skill: string; count: number }>();
   for (const row of rows) {
-    const match = safeJson(row.match_json) as Match | null;
-    for (const skill of match?.missingSkills ?? []) {
+    for (const skill of readMatch(row.match_json)?.missingSkills ?? []) {
       const key = skill.trim().toLowerCase();
       if (!key) continue;
       const current = counts.get(key) ?? { skill: skill.trim(), count: 0 };
@@ -558,6 +584,28 @@ export async function sourceStats(shortlistMinScore: number): Promise<SourceStat
     avgScore: row.avgScore == null ? null : Number(row.avgScore), maxScore: row.maxScore == null ? null : Number(row.maxScore),
     good: Number(row.good), lastSeen: row.lastSeen == null ? null : String(row.lastSeen),
   }));
+}
+
+/** Sent, rejected and moved-on applications per source, counted like `applicationTotals`. */
+export async function sourceOutcomes(): Promise<{ source: string; sent: number; rejected: number; advanced: number }[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<{ source: string; sent: number; rejected: number; advanced: number }[]>`
+    select source, count(*)::int as sent,
+      count(*) filter (where stage = 'rejected')::int as rejected,
+      count(*) filter (where stage in ('screening','assessment','interview_hr','interview_user','interview_final','offer','accepted'))::int as advanced
+    from jobs where owner_id = ${ownerId} and (applied_at is not null
+      or stage in ('applied','screening','assessment','interview_hr','interview_user','interview_final','offer','accepted','rejected'))
+    group by source order by sent desc
+  `;
+}
+
+/** When each application was sent, oldest first. Applications without a date are not in it. */
+export async function appliedDates(): Promise<string[]> {
+  const ownerId = await currentOwnerId();
+  const rows = await getDb()<{ applied_at: string }[]>`
+    select applied_at from jobs where owner_id = ${ownerId} and applied_at is not null order by applied_at
+  `;
+  return rows.map((r) => r.applied_at);
 }
 
 /** Worker-only settings scan used to maintain one cron per signed-up owner. */

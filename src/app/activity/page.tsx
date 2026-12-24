@@ -1,129 +1,95 @@
-import { PageHeader } from "@/components/ui";
-import { fmtDateTime } from "@/components/ui";
+import { Clock } from "lucide-react";
+import Link from "next/link";
+import { Chip, EmptyState, fmtDateTime, PageHead, Tabs, type Tone } from "@/components/ui";
 import * as repo from "@/lib/repo";
-import { failureReason, taskFailed } from "@/lib/task-failure";
+import { failureReason } from "@/lib/task-failure";
+import { settingsTabs } from "../settings/sections";
+import { canRetry, taskJobId, taskName, taskResult, taskState, type TaskState } from "./describe";
+import { RefreshButton } from "./refresh-button";
+import { RetryButton } from "./retry-button";
 
-export const metadata = { title: "Activity" };
+export const metadata = { title: "Aktivitas" };
 
-const TONE: Record<string, string> = {
-  queued: "bg-zinc-100 text-zinc-700",
-  running: "bg-sky-100 text-sky-800",
-  done: "bg-emerald-100 text-emerald-800",
-  failed: "bg-red-100 text-red-800",
-  "done with errors": "bg-amber-100 text-amber-900",
-  cancelled: "bg-zinc-100 text-zinc-600",
+const STATE: Record<TaskState, [Tone, string]> = {
+  queued: ["gray", "Nunggu"],
+  running: ["blue", "Lagi jalan"],
+  done: ["green", "Selesai"],
+  partial: ["amber", "Sebagian gagal"],
+  failed: ["red", "Gagal"],
+  cancelled: ["gray", "Dibatalin"],
 };
 
-const TASK_LABEL: Record<string, string> = {
-  scrape: "Job search",
-  score: "AI rating",
-  tailor: "Tailor CV + cover letter",
-  parse_cv: "Read master CV",
-  prep: "Interview prep pack",
-  apply: "Apply assistant",
-  pipeline: "Scheduled run",
-  render_cv: "Render CV PDF",
-  message: "Draft message",
-  outreach: "Outreach message",
-};
-
-function parse(json: string | null | undefined): unknown {
-  if (!json) return null;
-  try {
-    return JSON.parse(json);
-  } catch {
-    return json;
-  }
-}
-
-/** One readable line for what a task was asked to do. */
-function describePayload(raw: string): string {
-  const p = parse(raw);
-  if (!p || typeof p !== "object") return "";
-  const o = p as Record<string, unknown>;
-  const parts: string[] = [];
-  if (Array.isArray(o.jobIds)) parts.push(`${o.jobIds.length} job${o.jobIds.length === 1 ? "" : "s"}`);
-  if (typeof o.jobId === "number") parts.push(`job #${o.jobId}`);
-  for (const [k, v] of Object.entries(o)) {
-    if (k === "jobIds" || k === "jobId") continue;
-    if (typeof v === "string") parts.push(`${k}: ${v.includes("/") ? v.split("/").pop() : v}`);
-    else if (typeof v === "number" || typeof v === "boolean") parts.push(`${k}: ${v}`);
-  }
-  return parts.join(" · ");
-}
-
-/** Turn a JSON result like {"scored":3,"failed":0} into "scored 3 · failed 0". */
-function describeResult(raw: string | null | undefined): string {
-  const r = parse(raw);
-  if (r == null) return "";
-  if (typeof r !== "object") return String(r);
-  return Object.entries(r as Record<string, unknown>)
-    .map(([k, v]) => (v && typeof v === "object" ? `${k}: ${Object.entries(v).map(([a, b]) => `${a} ${typeof b === "object" ? "…" : b}`).join(", ")}` : `${k} ${v}`))
-    .join(" · ");
+/** `like this` in a reason is a command to copy. */
+function WithCode({ text }: { text: string }) {
+  return text.split("`").map((part, i) => (i % 2 ? <code key={i} className="font-mono text-[13px] text-foreground">{part}</code> : part));
 }
 
 export default async function ActivityPage() {
   const [tasks, lastScoringError] = await Promise.all([repo.listTasks(100), repo.lastScoringError()]);
-  const newestFailedRating = tasks.find((t) => t.type === "score" && taskFailed(t))?.id;
+  const jobIds = [...new Set(tasks.map(taskJobId).filter((id): id is number => id != null))];
+  const jobs = new Map((await Promise.all(jobIds.map((id) => repo.getJob(id)))).flatMap((j) => (j ? [[j.id, j.company] as const] : [])));
+  // Older runs did not keep their own error; the newest failed rating can show the last per-job reason.
+  const newestFailedRating = tasks.find((t) => t.type === "score" && taskState(t) === "failed")?.id;
+
   return (
     <>
-      <PageHeader
-        title="Activity"
-        subtitle="Background work started from this app: searches, AI ratings, tailoring. Searches run from the terminal (pnpm scrape) are not listed here."
-      />
-      <div className="card overflow-x-auto">
-        <table className="table stack-table w-full min-w-[44rem] table-fixed text-sm">
-          <caption className="sr-only">Background tasks, newest first</caption>
-          <thead>
-            <tr>
-              <th className="w-[26%]">Task</th>
-              <th className="w-[12%]">Status</th>
-              <th className="w-[18%]">Started</th>
-              <th>Result</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tasks.map((t) => {
-              const result = t.error ? "" : describeResult(t.result) || (t.progress ?? "");
-              // A finished task where every item failed is a failure, whatever the status says.
-              const allFailed = t.status === "done" && taskFailed(t);
-              const r = parse(t.result) as { errors?: unknown } | null;
-              const partial = !allFailed && t.status === "done" && !!r && typeof r === "object" && Number(r.errors ?? 0) > 0;
-              const status = allFailed ? "failed" : partial ? "done with errors" : t.status;
-              // Older runs did not keep their own error; the newest failed rating can show the last per-job reason.
-              const reason = allFailed ? failureReason(t.error ?? (t.id === newestFailedRating ? lastScoringError : null)) : null;
-              const error = t.error?.replace(/Claude error \(success\)/g, "Claude error");
-              return (
-                <tr key={t.id} className="align-top">
-                  <td>
-                    <div className="font-medium">{TASK_LABEL[t.type] ?? t.type}</div>
-                    <div className="line-clamp-2 text-xs break-words text-muted-foreground" title={t.payload !== "{}" ? t.payload : undefined}>
-                      {describePayload(t.payload)}
-                    </div>
-                  </td>
-                  <td data-label="Status">
-                    <span className={`badge ${TONE[status] ?? ""}`}>{status}</span>
-                  </td>
-                  <td data-label="Started" className="whitespace-nowrap text-muted-foreground">{fmtDateTime(t.created_at)}</td>
-                  <td data-label="Result" data-wide className="text-xs break-words">
-                    {error ? (
-                      <details className="text-red-700">
-                        <summary className="cursor-pointer">{failureReason(error).slice(0, 140)}</summary>
-                        <p className="mt-1 whitespace-pre-wrap">{error}</p>
-                      </details>
-                    ) : (
-                      <>
-                        <span className={`line-clamp-3 ${allFailed ? "text-red-700" : "text-foreground"}`} title={result}>{result}</span>
-                        {reason && <span className="mt-1 block text-red-700">Why: {reason}</span>}
-                      </>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="lg:hidden"><PageHead back={{ href: "/menu", label: "Lainnya" }} title="Yang TrackJob kerjain" sub="Semua tugas di belakang layar" actions={<RefreshButton />} /></div>
+      <div className="hidden lg:block">
+        <PageHead title="Yang TrackJob kerjain" sub="Semua tugas di belakang layar" actions={<RefreshButton />} />
+        <div className="mb-6"><Tabs label="Bagian pengaturan" items={settingsTabs("activity")} /></div>
       </div>
+
+      {tasks.length === 0 ? (
+        <EmptyState icon={<Clock />} title="Belum ada tugas">Pencarian, penilaian, dan CV yang TrackJob kerjain bakal muncul di sini.</EmptyState>
+      ) : (
+        <section className="card overflow-hidden">
+          <table className="table stack-table">
+            <caption className="sr-only">Tugas di belakang layar, yang terbaru paling atas</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="w-[29%]">Tugas</th>
+                <th scope="col" className="w-[16%]">Waktu</th>
+                <th scope="col" className="w-[13%]">Status</th>
+                <th scope="col">Hasil</th>
+                <th scope="col"><span className="sr-only">Tindakan</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {tasks.map((t, i) => {
+                const state = taskState(t);
+                const [tone, label] = STATE[state];
+                const jobId = taskJobId(t);
+                const company = jobId == null ? null : jobs.get(jobId);
+                const name = taskName(t, company);
+                const raw = t.error ?? (state === "failed" && t.id === newestFailedRating ? lastScoringError : null);
+                const reason = state === "failed" ? failureReason(raw) : null;
+                return (
+                  <tr key={t.id}>
+                    <td className="text-[15px] leading-[21px] font-semibold">{company ? <Link href={`/jobs/${jobId}`} className="title-link max-md:inline-flex max-md:min-h-10 max-md:items-center">{name}</Link> : name}</td>
+                    <td data-label="Waktu" className="whitespace-nowrap text-[#45413f]">{fmtDateTime(t.created_at)}</td>
+                    <td data-label="Status"><Chip tone={tone}>{label}</Chip></td>
+                    <td data-label="Hasil" data-wide className="text-[#45413f]">
+                      <span className="[overflow-wrap:anywhere]">{reason ? <WithCode text={reason} /> : taskResult(t)}</span>
+                      {raw && raw !== reason && (
+                        <details className="text-[13px] leading-[18px] text-muted-foreground">
+                          <summary className="cursor-pointer py-1 underline decoration-border-strong underline-offset-3 max-md:py-[11px]">Pesan aslinya</summary>
+                          <p className="max-w-prose whitespace-pre-wrap [overflow-wrap:anywhere]" lang="en">{raw}</p>
+                        </details>
+                      )}
+                    </td>
+                    <td data-actions className="text-right max-[1099px]:text-left max-[1099px]:empty:hidden">
+                      {canRetry(t, tasks.slice(0, i)) ? <RetryButton taskId={t.id} label={`Coba lagi: ${name}`} /> : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
+      <p className="mt-4 text-[14px] leading-5 text-muted-foreground">
+        Pencarian yang dijalanin dari terminal nggak masuk sini. Lihat semuanya di <Link href="/hunt" className="link">Pencarian</Link>.
+      </p>
     </>
   );
 }

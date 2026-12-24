@@ -1,3 +1,4 @@
+import { fullLink } from "../cv/safe-href";
 import { listAnswers, upsertAnswer } from "../repo";
 import { getConfig, getProfile, setConfig } from "../settings";
 import type { ApplicantConfig } from "../config";
@@ -16,9 +17,14 @@ export function norm(s: string) {
   return s.toLowerCase().replace(/['’`]/g, "").replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 
+/** Words nearly every question has. Counting them made "What is your English level?" match "What is your education level?". */
+const FILLER = new Set("what which your the you are for and this that with have has does did was were will would can could please tell from into any apa apakah yang anda kamu untuk dan dengan dari ini itu".split(" "));
+
 function similarity(a: string, b: string) {
-  const A = new Set(norm(a).split(" ").filter((w) => w.length > 2));
-  const B = new Set(norm(b).split(" ").filter((w) => w.length > 2));
+  if (norm(a) === norm(b)) return 1;
+  const words = (s: string) => new Set(norm(s).split(" ").filter((w) => w.length > 2 && !FILLER.has(w)));
+  const A = words(a);
+  const B = words(b);
   if (!A.size || !B.size) return 0;
   let hit = 0;
   for (const w of A) if (B.has(w)) hit++;
@@ -73,13 +79,13 @@ const PRESENT = /^(present|now|current|sekarang|saat ini)$/i;
 const yearOf = (s: string) => Number(s.match(/(19|20)\d{2}/)?.[0] ?? 0);
 
 function linkFor(cv: Cv, test: RegExp) {
-  return cv.contact.links.find((link) => test.test(link.label) || test.test(link.url))?.url ?? "";
+  return fullLink(cv.contact.links.find((link) => test.test(link.label) || test.test(link.url))?.url ?? "");
 }
 
 /** Applicant details with empty fields taken from the master CV. What you typed in Profile always wins. */
 export function withCvFallback(a: ApplicantConfig, cv: Cv | null): ApplicantConfig {
   if (!cv) return a;
-  const portfolio = cv.contact.links.find((link) => !/linkedin|github/i.test(`${link.label} ${link.url}`))?.url ?? "";
+  const portfolio = fullLink(cv.contact.links.find((link) => !/linkedin|github/i.test(`${link.label} ${link.url}`))?.url ?? "");
   return {
     ...a,
     fullName: a.fullName || cv.name,

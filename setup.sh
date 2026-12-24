@@ -15,15 +15,17 @@
 #   2. Clones the repo to ~/trackjob (skipped inside a clone) and installs dependencies.
 #   3. Creates the local Supabase stack in ~/trackjob-local and starts it.
 #   4. Creates your local account and writes .env.local (never overwrites an existing one).
-#   5. Installs Claude Code if missing and asks you to log in (your browser opens).
+#   5. Asks which AI assistant you use (Claude Code, Codex or Antigravity), installs it if
+#      missing and asks you to log in (your browser opens).
 #   6. Imports your CV, picks search keywords, switches on the free job sources.
 #   7. Starts the app and opens it in your browser.
 #
 # You are asked for: your Mac password (only if Homebrew has to install something),
-# the Claude login, and your CV (a file or a Google Docs link). Nothing else.
+# your AI assistant and its login, and your CV (a file or a Google Docs link). Nothing else.
 #
 # Environment (optional): TRACKJOB_DIR, TRACKJOB_LOCAL_DIR, TRACKJOB_REPO, TRACKJOB_BRANCH,
-# TRACKJOB_NO_LAUNCH=1 (set up only, do not start the app).
+# TRACKJOB_NO_LAUNCH=1 (set up only, do not start the app),
+# TRACKJOB_ASSISTANT=claude|codex|antigravity (skip the question about the assistant).
 set -euo pipefail
 
 REPO="${TRACKJOB_REPO:-https://github.com/aliefauzan/trackjob.git}"
@@ -31,6 +33,8 @@ BRANCH="${TRACKJOB_BRANCH:-}"
 APP_DIR="${TRACKJOB_DIR:-$HOME/trackjob}"
 LOCAL_DIR="${TRACKJOB_LOCAL_DIR:-$HOME/trackjob-local}"
 CV_PATH="${1:-}"
+# The script changes folder later: keep a relative path to the CV working.
+if [ -n "$CV_PATH" ] && [ -f "$CV_PATH" ]; then CV_PATH="$(cd "$(dirname "$CV_PATH")" && pwd)/$(basename "$CV_PATH")"; fi
 LOGIN_EMAIL="me@trackjob.localhost"
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
@@ -119,6 +123,8 @@ if [ ! -L "$LOCAL_DIR/supabase/migrations" ] || [ "$(readlink "$LOCAL_DIR/supaba
 fi
 info "Starting Supabase (the first start downloads images: 5 to 15 minutes)…"
 (cd "$LOCAL_DIR" && supabase start >/dev/null) || die "Supabase did not start. Run 'cd $LOCAL_DIR && supabase start' to see the error."
+# A new database gets every migration on its first start. One from an earlier version gets the missing ones here; the data stays.
+(cd "$LOCAL_DIR" && supabase migration up --local >/dev/null 2>&1) || die "could not update the database. Run 'cd $LOCAL_DIR && supabase migration up --local' to see the error."
 STATUS_JSON="$(cd "$LOCAL_DIR" && supabase status -o json 2>/dev/null)"
 field() { printf '%s' "$STATUS_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s.slice(s.indexOf("{")));process.stdout.write(String(j[process.argv[1]]??""))})' "$1"; }
 API_URL="$(field API_URL)"; DB_URL="$(field DB_URL)"; PUBLISHABLE_KEY="$(field PUBLISHABLE_KEY)"; SERVICE_KEY="$(field SERVICE_ROLE_KEY)"
@@ -132,6 +138,15 @@ admin() { curl -fsS -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE
 user_id() { admin "$API_URL/auth/v1/admin/users?per_page=200" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const u=(JSON.parse(s).users||[]).find(x=>x.email===process.argv[1]);process.stdout.write(u?u.id:"")})' "$LOGIN_EMAIL"; }
 if [ -f .env.local ]; then
   info ".env.local exists: kept as it is."
+  # The database was reset since then: make the account again, with the login that .env.local holds.
+  saved() { sed -n "s/^$1=//p" .env.local | tail -1; }
+  if [ "$(saved SUPABASE_DATABASE_URL)" = "$DB_URL" ] && [ "$(saved TRACKJOB_DEV_LOGIN_EMAIL)" = "$LOGIN_EMAIL" ] && [ -n "$(saved TRACKJOB_DEV_LOGIN_PASSWORD)" ] && [ -z "$(user_id)" ]; then
+    admin -X POST "$API_URL/auth/v1/admin/users" -d "{\"email\":\"$LOGIN_EMAIL\",\"password\":\"$(saved TRACKJOB_DEV_LOGIN_PASSWORD)\",\"email_confirm\":true}" >/dev/null
+    USER_ID="$(user_id)"
+    [ -n "$USER_ID" ] || die "could not create the local account again."
+    sed -i '' "s/^TRACKJOB_OWNER_ID=.*/TRACKJOB_OWNER_ID=$USER_ID/" .env.local
+    info "The database was empty: the local account is back."
+  fi
   grep -q '^TRACKJOB_LOCAL_DIR=' .env.local || printf '\n# Where the local Supabase stack lives (used by pnpm launch).\nTRACKJOB_LOCAL_DIR=%s\n' "$LOCAL_DIR" >> .env.local
 else
   PASSWORD="$(openssl rand -hex 16)"
@@ -171,21 +186,53 @@ EOF
   info "Account created and .env.local written."
 fi
 
-# --- 5. Claude ----------------------------------------------------------------
-step "5/7 Claude (rates jobs against your CV and reads your CV)"
-if ! have claude; then
-  info "Installing Claude Code…"
-  npm install -g @anthropic-ai/claude-code >/dev/null 2>&1 || info "Claude Code did not install. Install it from https://claude.com/claude-code"
+# --- 5. AI assistant ----------------------------------------------------------
+step "5/7 AI assistant (rates jobs against your CV and reads your CV)"
+# The saved choice is the default, so running this again does not change it. A new account has "claude".
+CURRENT="$(pnpm -s tj assistant 2>/dev/null | tail -1 || true)"
+case "$CURRENT" in claude|codex|antigravity) ;; *) CURRENT="claude" ;; esac
+ASSISTANT="${TRACKJOB_ASSISTANT:-}"
+if [ -z "$ASSISTANT" ]; then
+  ANSWER="$(ask "Pakai asisten apa? 1) Claude Code 2) Codex 3) Antigravity (Enter = $CURRENT):")"
+  case "$ANSWER" in
+    1|[Cc]laude*) ASSISTANT="claude" ;;
+    2|[Cc]odex*) ASSISTANT="codex" ;;
+    3|[Aa]ntigravity*) ASSISTANT="antigravity" ;;
+    *) ASSISTANT="$CURRENT" ;;
+  esac
 fi
-claude_ok() { have claude && claude auth status >/dev/null 2>&1 && ! claude auth status 2>&1 | grep -qiE 'not logged in|logged out'; }
-if claude_ok; then
-  info "Claude is logged in."
-elif have claude && tty_ok; then
-  info "Log in to Claude in the browser window that opens (needs a Claude Pro or Max plan)."
-  claude auth login </dev/tty || true
-  claude_ok && info "Claude is logged in." || info "Claude is not logged in. Jobs will be found but not rated. Later: claude auth login"
+# "Logged in" from the CLI can be wrong when the login expired. The app and "pnpm check" test it with a real call.
+case "$ASSISTANT" in
+  claude)
+    AI_NAME="Claude Code"; AI_BIN="claude"; AI_PACKAGE="@anthropic-ai/claude-code"; AI_PLAN="needs a Claude Pro or Max plan"
+    ai_status() { claude auth status; }; ai_login() { claude auth login; }; AI_LOGIN="claude auth login" ;;
+  codex)
+    AI_NAME="Codex"; AI_BIN="codex"; AI_PACKAGE="@openai/codex"; AI_PLAN="needs a ChatGPT plan that includes Codex"
+    ai_status() { codex login status; }; ai_login() { codex login; }; AI_LOGIN="codex login" ;;
+  antigravity) AI_NAME="Antigravity"; AI_BIN="agy" ;;
+  *) die "TRACKJOB_ASSISTANT must be claude, codex or antigravity (it is \"$ASSISTANT\")." ;;
+esac
+pnpm -s tj assistant "$ASSISTANT" >/dev/null 2>&1 || info "Could not save the choice. Set it in the app: Pengaturan → Asisten AI."
+if [ "$ASSISTANT" = "antigravity" ]; then
+  have agy || info "Install the Antigravity CLI from https://antigravity.google/docs/cli, then run 'agy' once to sign in."
+  info "TrackJob cannot let Antigravity rate jobs or write CVs by itself yet: it can read other files on this Mac."
+  info "Jobs will be found but not rated until you add an API key or pick Claude Code or Codex in Pengaturan → Asisten AI."
 else
-  info "Claude is not logged in. Jobs will be found but not rated. Later: claude auth login"
+  if ! have "$AI_BIN"; then
+    info "Installing $AI_NAME…"
+    npm install -g "$AI_PACKAGE" >/dev/null 2>&1 || info "$AI_NAME did not install. Later: npm install -g $AI_PACKAGE"
+  fi
+  ai_ok() { local out; have "$AI_BIN" && out="$(ai_status 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|logged out'; }
+  if ! ai_ok && have "$AI_BIN" && tty_ok; then
+    info "Log in to $AI_NAME in the browser window that opens ($AI_PLAN)."
+    ai_login </dev/tty || true
+  fi
+  # Claude Code before 2.1.329 signs itself out again and again on some Macs.
+  if [ "$ASSISTANT" = "claude" ] && have claude && [ "$(printf '%s\n' 2.1.329 "$(claude --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)" | sort -V | head -1)" != "2.1.329" ]; then
+    info "Your Claude Code is old and can lose its login. Update it: claude update   (with Homebrew: brew upgrade --cask claude-code)"
+  fi
+  if ai_ok; then info "$AI_NAME is logged in."
+  else info "$AI_NAME is not logged in. Jobs will be found but not rated. Later: $AI_LOGIN"; fi
 fi
 
 # --- 6. Your data -------------------------------------------------------------
@@ -193,11 +240,11 @@ step "6/7 Your CV, keywords and job sources"
 if [ -z "$CV_PATH" ]; then
   CV_PATH="$(ask "Your CV: drag a PDF or Word file here, or paste a public Google Docs link. Press Enter to add it later in the app:")"
   CV_PATH="${CV_PATH%\"}"; CV_PATH="${CV_PATH#\"}"; CV_PATH="${CV_PATH%\'}"; CV_PATH="${CV_PATH#\'}"
-  # Finder drag-and-drop escapes spaces with a backslash.
-  CV_PATH="${CV_PATH//\\ / }"; CV_PATH="${CV_PATH% }"
+  # Finder drag-and-drop puts a backslash before spaces, brackets and other signs.
+  CV_PATH="${CV_PATH//\\/}"; CV_PATH="${CV_PATH% }"
 fi
-if [ -n "$CV_PATH" ]; then pnpm -s firstrun --cv "$CV_PATH" || info "First-run setup had a problem. Open the app and finish the checklist on the Today page."
-else pnpm -s firstrun || info "First-run setup had a problem. Open the app and finish the checklist on the Today page."; fi
+if [ -n "$CV_PATH" ]; then pnpm -s firstrun --cv "$CV_PATH" || info "First-run setup had a problem. Open the app and finish the checklist on the Hari ini page."
+else pnpm -s firstrun || info "First-run setup had a problem. Open the app and finish the checklist on the Hari ini page."; fi
 
 # --- 7. Start -----------------------------------------------------------------
 step "7/7 Done"
@@ -208,7 +255,7 @@ cat <<EOF
    Find jobs:        cd $APP_DIR && pnpm hunt       search every source and rate the results
    Something wrong:  cd $APP_DIR && pnpm check      shows what is missing and how to fix it
 
-   The Today page in the app lists what is left to set up.
+   The Hari ini page in the app lists what is left to set up.
 EOF
 if [ "${TRACKJOB_NO_LAUNCH:-}" = "1" ]; then exit 0; fi
 info "Starting the app…"

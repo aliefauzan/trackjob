@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readSort, sortJobs } from "./job-sort";
+import { readQuery, readSort, sortJobs } from "./job-sort";
 
 describe("two sort columns", () => {
   const job = (id: number, posted: string, salary: string | null) => ({ id, title: `Job ${id}`, posted_at: posted, salary }) as never;
@@ -19,4 +19,13 @@ describe("two sort columns", () => {
     expect(readSort({ sort: "posted", then: "posted" }, "score").then).toBeNull();
     expect(readSort({ sort: "posted", then: "bogus" }, "score").then).toBeNull();
   });
+});
+
+it("readQuery cleans the search text but keeps % _ and quotes", () => {
+  expect(readQuery("  EC pct ")).toBe("EC pct");
+  expect(readQuery("a\0b")).toBe("ab");
+  expect(readQuery("100%_'\"\\")).toBe("100%_'\"\\");
+  expect(readQuery("x".repeat(5000))).toHaveLength(200);
+  expect(readQuery(["a", "b"])).toBe("");
+  expect(readQuery(undefined)).toBe("");
 });

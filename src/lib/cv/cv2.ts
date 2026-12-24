@@ -1,3 +1,4 @@
+import { safeHref } from "./safe-href";
 import { z } from "zod";
 
 /**
@@ -81,7 +82,10 @@ const esc = (s = "") =>
   String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 // Allow **bold** inside text fields; everything else is escaped.
 const rich = (s = "") => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-const link = (text: string, url?: string) => (url ? `<a href="${esc(url)}">${rich(text)}</a>` : rich(text));
+const link = (text: string, url?: string) => {
+  const href = url && safeHref(url);
+  return href ? `<a href="${esc(href)}">${rich(text)}</a>` : rich(text);
+};
 const ul = (items: string[], cls = "") => `<ul${cls ? ` class="${cls}"` : ""}>${items.map((t) => `<li>${rich(t)}</li>`).join("")}</ul>`;
 
 const CSS = `
@@ -266,11 +270,25 @@ export interface Cv2Report {
   revisions: number;
 }
 
+const strings = z.array(z.unknown()).catch([]).transform((xs) => xs.filter((x): x is string => typeof x === "string"));
+/** A stored report may be old or cut off: missing parts become empty, so the page still opens. */
+const storedReportSchema = z.object({
+  v: z.literal(2),
+  base: z.string().catch(""),
+  changes: strings,
+  spec: requirementSpecSchema.catch({ role: "", company: "", constraints: {}, requirements: [] }),
+  check: z
+    .looseObject({ pass: z.boolean(), covered: z.number(), supportable: z.number(), gaps: z.number(), rows: z.array(z.looseObject({ id: z.string(), missing: strings })), failures: strings })
+    .nullable()
+    .catch(null),
+  revisions: z.number().catch(0),
+});
+
 export function readCv2Report(changesJson: string | null | undefined): Cv2Report | null {
   if (!changesJson) return null;
   try {
-    const v = JSON.parse(changesJson);
-    return v && typeof v === "object" && !Array.isArray(v) && v.v === 2 ? (v as Cv2Report) : null;
+    const parsed = storedReportSchema.safeParse(JSON.parse(changesJson));
+    return parsed.success ? (parsed.data as Cv2Report) : null;
   } catch {
     return null;
   }
@@ -282,7 +300,7 @@ export function docChanges(changesJson: string | null | undefined): string[] {
   if (report) return report.changes;
   try {
     const v = JSON.parse(changesJson ?? "null");
-    return Array.isArray(v) ? v : [];
+    return strings.parse(v);
   } catch {
     return [];
   }

@@ -13,7 +13,10 @@
 import nextEnv from "@next/env";
 import { closeDb, getDb } from "../lib/db";
 import { runAsOwner } from "../lib/auth";
-import { enrichFullAds, FULL_AD_LIKE, FULL_AD_SOURCES, type FullAdJob } from "../lib/scraper/full-ads";
+import { enrichAds } from "../lib/enrich";
+import { busyMessage, runIdFromEnv, withRun } from "../lib/hunt/lifecycle";
+import { RunBusyError } from "../lib/hunt/store";
+import { FULL_AD_SOURCES } from "../lib/scraper/full-ads";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -29,29 +32,31 @@ async function main() {
   const db = getDb();
   const [owner] = await db<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
   if (!owner) throw new Error("No user found. Sign in once first.");
-  const jobs = await db<FullAdJob[]>`
-    select id, source, stage, external_id, url, employment_type, salary, job_function from jobs
-    where owner_id = ${owner.id} and source = any(${sources})
-      and (${onlyId}::int is not null and id = ${onlyId}
-           or ${onlyId}::int is null and coalesce(description_html, '') not like ${FULL_AD_LIKE}
-              and (${all} or stage <> 'skipped'))
-    order by scraped_at desc limit ${limit}`;
-  console.log(`${jobs.length} jobs to fetch (${sources.join(", ")})`);
   let last = 0;
-  const res = await runAsOwner(owner.id, () =>
-    enrichFullAds(jobs, (m) => {
-      if (Date.now() - last > 5000 || !m.startsWith("Full job ads")) {
-        last = Date.now();
-        console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
-      }
-    }),
+  // Inside a hunt (HUNT_RUN_ID set) report into that run; on its own, start a terminal run.
+  const params = { limit, all, onlyId, sources };
+  const out = await runAsOwner(owner.id, () =>
+    withRun(
+      { kind: "enrich", origin: "terminal", params, attachTo: runIdFromEnv() },
+      (r) =>
+        enrichAds(params, (m) => {
+          // The "N jobs to fetch" line is plain; the per-job ticks are timestamped and printed every 5 s.
+          if (/^\d+ jobs to fetch \(/.test(m)) return console.log(m);
+          if (Date.now() - last > 5000 || !m.startsWith("Full job ads")) {
+            last = Date.now();
+            console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
+          }
+        }, r),
+      (m) => console.log(m),
+    ),
   );
-  console.log(`Done: ${JSON.stringify(res)}`);
+  if (out.result) console.log(`Done: ${JSON.stringify({ updated: out.result.updated, closed: out.result.closed, failed: out.result.failed })}`);
 }
 
 main()
   .catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
+    if (e instanceof RunBusyError) console.log(busyMessage(e.run));
+    else console.error(e instanceof Error ? e.message : e);
     process.exitCode = 1;
   })
   .finally(() => closeDb());

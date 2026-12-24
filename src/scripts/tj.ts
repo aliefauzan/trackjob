@@ -10,7 +10,7 @@
  *        --cv <url|tabId> [--cv-label]  the CV that was sent (a Google Docs tab id becomes a link)
  *        --salary "IDR 10 mio"           the salary you asked for (kept in the notes)
  *        --contact "Name <mail>"        recruiter or HR contact
- *        --next 7                       follow up in N working days (default 7 for "applied"; 0 = none)
+ *        --next 7                       follow up in N working days (default for "applied": Pengaturan, Otomatisasi; 0 = none)
  *        --interview "2026-12-18 14:45" interview time (local time)
  *   pnpm tj set <id> field=value…       notes, next_action_note, next_action_at, contact_name, contact_email,
  *                                       cv_doc_url, cv_doc_label, interview_at, applied_at, salary_offer, starred
@@ -21,32 +21,42 @@
  *   pnpm tj skip-stale [--days 14] [--apply]      skip unreviewed jobs older than N days (dry run unless --apply)
  *   pnpm tj answers list | import <file.json>     Answer Bank ([{question, answer, tags?}])
  *   pnpm tj applicant [key=value…]      show or set Profile → Applicant details
+ *   pnpm tj assistant [claude|codex|antigravity]  show or choose the assistant for the AI work
  *   pnpm tj sources [name=on|off…]      show or switch the extra job sources
  *   pnpm tj ats add <greenhouse|lever|ashby> <slug> [name] | remove <slug> | list
+ *   pnpm tj apply <id> [--assistant a] [--step s] [--status s] [--needs t] [--form-url u] [--answers f] [--blanks f]
+ *                                       show the assistant's run on a job, or report progress on it
+ *   pnpm tj tailor <id>                 make TrackJob's own CV and cover letter for a job (PDF)
+ *   pnpm tj mail list | add --company <c> --summary <s> --url <u> --kind reply|draft [--job id] [--needs-reply] [--date d]
+ *   pnpm tj docs | docs link <link> | docs set <file.json>  where CVs are kept, and what is in the CV Google Doc
  *
  * Add --json to any read command for machine-readable output.
  */
+import { FOLLOW_UP_NOTE, jobNumber, sentOnDay, withSalary } from "../lib/apply-rules";
 import { addWorkingDays } from "../lib/working-days";
 import fs from "node:fs";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
-import { ATS_KINDS, applicantConfigSchema } from "../lib/config";
+import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } from "../lib/config";
 import { closeDb, getDb } from "../lib/db";
+import { docHome } from "../lib/cv/doc-home";
 import { filterReason } from "../lib/filters";
+import { TODO_MAX } from "../lib/job-fields";
+import { localAppUrl } from "../lib/local-stack";
 import * as repo from "../lib/repo";
 import { getConfig, setConfig } from "../lib/settings";
 import { changeStage } from "../lib/stage-hooks";
 import { ACTIVE_STAGES, STAGES, STAGE_LABEL, type JobRow, type Stage } from "../lib/types";
 import { identify } from "./import-sheet-jobs";
+import { apply, docs, mail, tailor } from "./tj-apply";
 
 nextEnv.loadEnvConfig(process.cwd());
 
-const APP = process.env.TRACKJOB_APP_URL_LOCAL || "http://127.0.0.1:3000";
-const CV_DOC = (process.env.CV_DOC_URL || "").replace(/\/edit.*$/, "").replace(/\/$/, "");
+const APP = localAppUrl();
 
 // --- Arguments ---------------------------------------------------------------
 
-const BOOLEAN_FLAGS = new Set(["--json", "--apply", "--all"]);
+const BOOLEAN_FLAGS = new Set(["--json", "--apply", "--all", "--needs-reply"]);
 
 export function parseArgs(argv: string[]) {
   const pos: string[] = [];
@@ -71,14 +81,30 @@ export { addWorkingDays };
 export function localIso(value: string): string {
   const v = value.trim();
   const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T12:00:00` : v.replace(" ", "T"));
-  if (Number.isNaN(d.getTime())) throw new Error(`Not a date: "${value}". Use 2026-12-14 or "2026-12-18 14:45".`);
+  const typed = /^\d{4}-\d{2}-(\d{2})(?:$|[ T]\d{1,2}:\d{2}(?::\d{2})?$)/.exec(v);
+  // JavaScript reads "2026-02-31" as 3 March.
+  if (Number.isNaN(d.getTime()) || (typed && d.getDate() !== Number(typed[1]))) throw new Error(`Not a date: "${value}". Use 2026-12-14 or "2026-12-18 14:45".`);
   return d.toISOString();
 }
 
+/** When an application was sent: a day, or a day and time, that is not still to come. */
+export function sentIso(value: string, now: Date = new Date()): string {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+  const at = day ? sentOnDay(value, now) : new Date(localIso(value));
+  if (!at || at > now) throw new Error(`Not a day an application can have been sent: "${value}". Use today or earlier, like 2026-12-14.`);
+  return at.toISOString();
+}
+
+/** The CV Google Doc without "/edit", or "" when none is saved. */
+async function cvDocBase(): Promise<string> {
+  return docHome((await getConfig("tailoring")).cvDocUrl)?.url.replace(/\/edit$/, "") ?? "";
+}
+
 /** A Google Docs tab id ("t.abc123") becomes a link into the CV doc; a URL stays as it is. */
-export function cvUrl(value: string, docBase = CV_DOC): string {
+export function cvUrl(value: string, docBase: string): string {
   if (/^https?:\/\//.test(value)) return value;
-  if (!docBase) throw new Error("--cv got a tab id but CV_DOC_URL is not set in .env.local. Pass the full URL.");
+  if (!/^(t\.)?[\w-]+$/.test(value)) throw new Error(`Not a CV link: "${value}". Pass a Google Docs link or a tab id like t.abc123.`);
+  if (!docBase) throw new Error("--cv got a tab id but the CV Google Doc is not known. Pass the full URL, or save the Doc first: pnpm tj docs link <link>");
   return `${docBase}/edit?tab=${value.startsWith("t.") ? value : `t.${value}`}`;
 }
 
@@ -124,8 +150,10 @@ async function find({ ownerId, pos, json }: Ctx) {
 }
 
 async function show({ pos, json }: Ctx) {
-  const job = await repo.getJob(Number(pos[0]));
-  if (!job) throw new Error(`No job #${pos[0]}`);
+  const id = jobNumber(pos[0]);
+  if (!id) throw new Error("Usage: tj show <id>");
+  const job = await repo.getJob(id);
+  if (!job) throw new Error(`No job #${id}`);
   if (json) return console.log(JSON.stringify({ ...job, description_html: undefined, match_json: undefined }));
   const events = await repo.listEvents(job.id);
   const rows: [string, string | null][] = [
@@ -149,10 +177,20 @@ async function show({ pos, json }: Ctx) {
   for (const e of events.slice(0, 8)) console.log(`  ${day(e.at)} ${e.type}${e.to_stage ? ` → ${e.to_stage}` : ""}${e.message ? `: ${cut(e.message, 120)}` : ""}`);
 }
 
-async function stage({ pos, opt }: Ctx) {
+const STAGE_OPTIONS = ["note", "date", "cv", "cv-label", "salary", "contact", "next", "interview", "json"];
+
+export async function stage({ pos, opt }: Ctx) {
   const target = pos[pos.length - 1] as Stage;
-  const ids = pos.slice(0, -1).map(Number);
-  if (!STAGES.includes(target) || !ids.length || ids.some((n) => !Number.isInteger(n))) throw new Error(`Usage: tj stage <id…> <stage>. Stages: ${STAGES.join(", ")}`);
+  const ids = pos.slice(0, -1).map(jobNumber);
+  if (!STAGES.includes(target) || !ids.length || !ids.every((n) => n !== null)) throw new Error(`Usage: tj stage <id…> <stage>. Stages: ${STAGES.join(", ")}`);
+  // Read every option first: a bad date must not leave a job that is moved but not recorded.
+  const unknown = Object.keys(opt).find((o) => !STAGE_OPTIONS.includes(o));
+  if (unknown) throw new Error(`Unknown option --${unknown}. Options: ${STAGE_OPTIONS.map((o) => `--${o}`).join(", ")}`);
+  const appliedAt = opt.date ? sentIso(opt.date) : undefined;
+  const cv = opt.cv ? cvUrl(opt.cv, await cvDocBase()) : undefined;
+  const interviewAt = opt.interview ? localIso(opt.interview) : undefined;
+  if (opt.next !== undefined && !/^\d{1,3}$/.test(opt.next)) throw new Error("--next must be a number of working days, 0 for none");
+  const { followUpAfterDays } = await getConfig("automation");
   for (const id of ids) {
     const before = await repo.getJob(id);
     if (!before) {
@@ -161,9 +199,9 @@ async function stage({ pos, opt }: Ctx) {
     }
     await changeStage(id, target, opt.note);
     const patch: Partial<JobRow> = {};
-    if (opt.date) patch.applied_at = localIso(opt.date);
-    if (opt.cv) {
-      patch.cv_doc_url = cvUrl(opt.cv);
+    if (appliedAt) patch.applied_at = appliedAt;
+    if (cv) {
+      patch.cv_doc_url = cv;
       patch.cv_doc_label = opt["cv-label"] ?? before.cv_doc_label ?? "CV";
     }
     if (opt.contact) {
@@ -171,13 +209,14 @@ async function stage({ pos, opt }: Ctx) {
       if (c.name) patch.contact_name = c.name;
       if (c.email) patch.contact_email = c.email;
     }
-    if (opt.interview) patch.interview_at = localIso(opt.interview);
-    if (opt.salary) patch.notes = [before.notes, `Salary asked: ${opt.salary}`].filter(Boolean).join("\n");
-    const next = opt.next !== undefined ? Number(opt.next) : target === "applied" && !before.next_action_at ? 7 : 0;
+    if (interviewAt) patch.interview_at = interviewAt;
+    if (opt.salary?.trim()) patch.notes = withSalary(before.notes, opt.salary);
+    // A date from before it was sent was about sending it, not about following up.
+    const next = opt.next !== undefined ? Number(opt.next) : target === "applied" && (["new", "shortlisted", "ready", "skipped"].includes(before.stage) || !before.next_action_at) ? followUpAfterDays : 0;
     if (next > 0) {
       patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), next).toISOString();
-      if (!before.next_action_note) patch.next_action_note = "Follow up if there is no reply";
-    }
+      if (!before.next_action_note) patch.next_action_note = FOLLOW_UP_NOTE;
+    } else if (opt.next !== undefined) patch.next_action_at = null;
     // Closed applications need no follow-up.
     if (["rejected", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
     if (Object.keys(patch).length) await repo.updateJob(id, patch);
@@ -186,13 +225,13 @@ async function stage({ pos, opt }: Ctx) {
   }
 }
 
-const SETTABLE = ["notes", "next_action_note", "next_action_at", "contact_name", "contact_email", "cv_doc_url", "cv_doc_label", "interview_at", "applied_at", "salary_offer", "starred"] as const;
+const SETTABLE = ["notes", "next_action_note", "next_action_at", "contact_name", "contact_email", "cv_doc_url", "cv_doc_label", "interview_at", "applied_at", "salary_offer", "starred", "waiting_on", "todo"] as const;
 const DATE_FIELDS = new Set(["next_action_at", "interview_at", "applied_at"]);
 
 async function set({ pos }: Ctx) {
-  const id = Number(pos[0]);
+  const id = jobNumber(pos[0]);
   const pairs = pos.slice(1);
-  if (!Number.isInteger(id) || !pairs.length) throw new Error(`Usage: tj set <id> field=value…  Fields: ${SETTABLE.join(", ")}`);
+  if (!id || !pairs.length) throw new Error(`Usage: tj set <id> field=value…  Fields: ${SETTABLE.join(", ")}`);
   const patch: Record<string, string | number | null> = {};
   for (const p of pairs) {
     const eq = p.indexOf("=");
@@ -202,7 +241,9 @@ async function set({ pos }: Ctx) {
     if (value === "") patch[key] = null;
     else if (DATE_FIELDS.has(key)) patch[key] = localIso(value);
     else if (key === "starred") patch[key] = /^(1|true|yes|on)$/i.test(value) ? 1 : 0;
-    else if (key === "cv_doc_url") patch[key] = cvUrl(value);
+    else if (key === "cv_doc_url") patch[key] = cvUrl(value, await cvDocBase());
+    else if (key === "waiting_on" && value !== "me" && value !== "them") throw new Error("waiting_on is me, them, or empty (TrackJob decides)");
+    else if (key === "todo" && [...value].length > TODO_MAX) throw new Error(`todo is at most ${TODO_MAX} characters, this is ${[...value].length}`);
     else patch[key] = value;
   }
   if (!(await repo.getJob(id))) throw new Error(`No job #${id}`);
@@ -284,7 +325,7 @@ async function top({ ownerId, pos, opt, json }: Ctx) {
 
 async function stats({ ownerId, json }: Ctx) {
   const sql = getDb();
-  const [counts, funnel] = await Promise.all([repo.stageCounts(), repo.funnel()]);
+  const [counts, funnel] = await Promise.all([repo.stageCounts(), repo.applicationTotals()]);
   const [gaps] = await sql<Record<string, number>[]>`
     select
       count(*) filter (where stage = 'new' and filter_reason is null)::int as unreviewed,
@@ -298,7 +339,7 @@ async function stats({ ownerId, json }: Ctx) {
   const [{ answers }] = await sql<{ answers: number }[]>`select count(*)::int as answers from answers where owner_id = ${ownerId}`;
   if (json) return console.log(JSON.stringify({ stages: counts, funnel, ...gaps, answers }));
   console.log(STAGES.filter((s) => counts[s]).map((s) => `${s} ${counts[s]}`).join(" · "));
-  console.log(`Funnel: applied ${funnel.applied} → replied ${funnel.responded} → interview ${funnel.interview} → offer ${funnel.offer}`);
+  console.log(`Funnel: applied ${funnel.sent} → replied ${funnel.replied} → advanced ${funnel.advanced} → interview ${funnel.interview} → offer ${funnel.offer}`);
   for (const [k, v] of Object.entries(gaps)) console.log(`${k.replace(/_/g, " ").padEnd(30)} ${v}`);
   console.log(`${"answer bank rows".padEnd(30)} ${answers}`);
 }
@@ -358,6 +399,16 @@ async function applicant({ pos, json }: Ctx) {
   console.log(`Applicant details updated: ${pos.map((p) => p.split("=")[0]).join(", ")}`);
 }
 
+/** Without a name: prints only the id (setup.sh reads it). */
+export async function assistant({ pos }: Ctx) {
+  const llm = await getConfig("llm");
+  const id = pos[0] as AssistantId | undefined;
+  if (!id) return console.log(llm.assistant);
+  if (!ASSISTANT_IDS.includes(id)) throw new Error(`Unknown assistant "${id}". Use one of: ${ASSISTANT_IDS.join(", ")}`);
+  if (id !== llm.assistant) await setConfig("llm", { ...llm, assistant: id });
+  console.log(`Assistant: ${id}`);
+}
+
 const SOURCE_SWITCHES = ["kalibrr", "jobstreet", "glints", "gigs", "web", "threads", "remote", "ats", "dealls", "techinasia", "karirhub", "mycareersfuture", "session-threads", "session-linkedin"] as const;
 
 async function sources({ pos }: Ctx) {
@@ -410,7 +461,7 @@ async function ats({ pos }: Ctx) {
   console.log(`${a.companies.length} companies · ${a.enabled ? "on" : "off"} · locations: ${a.locationKeywords.join(", ")}`);
 }
 
-const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = { find, show, stage, set, add, due, top, stats, "skip-stale": skipStale, answers, applicant, sources, ats };
+const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = { find, show, stage, set, add, due, top, stats, "skip-stale": skipStale, answers, applicant, assistant, sources, ats, apply, tailor, mail: (c) => mail(c, localIso), docs };
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);

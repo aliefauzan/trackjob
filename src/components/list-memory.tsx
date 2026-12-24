@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
  * sessionStorage; the job page's back link and the browser's Back button both restore them.
  */
 
-const LISTS = ["/", "/jobs", "/queue", "/tracker", "/prep"];
+const LISTS = ["/", "/jobs", "/lamaran", "/lamaran/kirim", "/prep"];
 const RESTORE = "trackjob:restore";
 const FRESH_MS = 6 * 3600_000;
 
@@ -91,7 +91,7 @@ export function ListMemory() {
   return null;
 }
 
-/** "← Find jobs": back to the list as you left it, or to `href` if you came from elsewhere. */
+/** "‹ Loker": back to the list as you left it, or to `href` if you came from elsewhere. */
 export function BackLink({ href, label }: { href: string; label: string }) {
   const [target, setTarget] = useState(href);
   useEffect(() => {
@@ -101,8 +101,8 @@ export function BackLink({ href, label }: { href: string; label: string }) {
     if (saved) setTarget(saved.url);
   }, [href]);
   return (
-    <Link href={target} scroll={false} onClick={() => sessionStorage.setItem(RESTORE, "1")} className="link inline-flex items-center gap-1">
-      <ArrowLeft aria-hidden className="size-3.5" /> {label}
+    <Link href={target} scroll={false} onClick={() => sessionStorage.setItem(RESTORE, "1")} className="mb-3 inline-flex items-center gap-1.5 text-[14px] font-medium text-[#45413f] hover:text-foreground max-md:min-h-10">
+      <ChevronLeft aria-hidden className="size-3.5" strokeWidth={2.2} /> {label}
     </Link>
   );
 }
