@@ -35,6 +35,8 @@ export function failureReason(error: string | null | undefined): string {
   const e = (error ?? "").replace(/Claude error \(success\)/g, "Claude error");
   // Before the login check: these quote the answer, and an answer can hold any words.
   if (/gave (unexpected output|an empty answer)|doesn't match the schema|invalid structured data|returned non-JSON|error_max_structured_output_retries/.test(e)) return "Jawaban asisten nggak kebaca. Coba lagi.";
+  // Also before the program check: this is a path with ".claude" in it that was not found.
+  if (/job-apply-cv/.test(e)) return "Folder portfolio lo nggak ketemu atau isinya nggak lengkap. Benerin alamatnya di Pengaturan, Asisten AI, Lanjutan.";
   // Tasks keep only text, and assistant errors carry the name: "Codex error: …", "Codex CLI not found …".
   const named = Object.values(ASSISTANTS).find((a) => new RegExp(`\\b${a.short} (error|CLI)\\b`).test(e));
   if (!named && /\bAPI error 401\b/.test(e)) return "API key-nya ditolak. Cek di Pengaturan, Asisten AI.";

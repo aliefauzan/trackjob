@@ -11,6 +11,7 @@ describe("failureReason", () => {
     ['Claude CLI not found ("claude"). Install…', /^Program Claude nggak ketemu/],
     ['All 3 scoring calls failed: Codex CLI not found ("codex"). Install…', /npm install -g @openai\/codex/],
     ["spawn claude ENOENT", /nggak ketemu/],
+    ["job-apply-cv skill not found: /x/.claude/skills/job-apply-cv/assets/content-library.json is missing.", /^Folder portfolio/],
     ["AI API error 401: Incorrect API key provided", /^API key-nya ditolak/],
     ["Codex CLI timed out after 120s", /Kelamaan/],
     ["Another hunt is running (run #6, started 10:21 from the button). Not starting.", /pencarian lain/],
