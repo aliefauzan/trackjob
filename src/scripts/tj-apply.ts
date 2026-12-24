@@ -53,6 +53,9 @@ export async function apply({ pos, opt, json }: Ctx) {
     console.log(`Job        #${job.id} ${job.title} — ${job.company} (${job.stage})`);
     if (job.cv_doc_url) console.log(`CV         ${job.cv_doc_label ?? "CV"} ${job.cv_doc_url}`);
     for (const p of pdfs) console.log(`${p.kind === "cv" ? "CV PDF    " : "Letter PDF"} ${p.pdf_path}`);
+    const made = await Promise.all((["cv", "cover_letter"] as const).map((kind) => repo.latestDocument(job.id, kind)));
+    // Edited a moment ago, or its task failed. Without this line it reads as "there is no CV".
+    for (const d of made) if (d && !d.pdf_path) console.log(`${d.kind === "cv" ? "CV PDF    " : "Letter PDF"} not ready: the PDF is still being made, or press "Bikin PDF" on the job page`);
     return latest ? printRun(latest) : console.log("Run        none");
   }
 

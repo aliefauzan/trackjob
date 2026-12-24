@@ -12,7 +12,7 @@ vi.mock("../lib/auth", () => ({ currentOwnerId: async () => "o" }));
 vi.mock("../lib/db", () => ({ getDb: () => vi.fn(), CV_DIR: "/tmp" }));
 vi.mock("../lib/stage-hooks", () => ({ changeStage: m.changeStage }));
 vi.mock("../lib/settings", () => ({ getConfig: vi.fn(), getProfile: vi.fn(), setConfig: vi.fn() }));
-vi.mock("../lib/repo", () => ({ getJob: async () => m.job, addEvent: m.addEvent, latestPdfs: async () => [] }));
+vi.mock("../lib/repo", () => ({ getJob: async () => m.job, addEvent: m.addEvent, latestPdfs: async () => [], latestDocument: async () => undefined }));
 vi.mock("../lib/apply-runs", async () => ({
   ...(await vi.importActual<object>("../lib/apply-runs")),
   latestApplyRuns: async () => new Map(m.latest ? [[7, m.latest]] : []),

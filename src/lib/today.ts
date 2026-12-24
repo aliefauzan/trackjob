@@ -78,7 +78,9 @@ export function todayTasks(jobs: JobRow[], runs: Map<number, ApplyRun>, now: Dat
   }
 
   const at = (t: TodayTask) => (t.dueAt ? Date.parse(t.dueAt) : Number.MAX_SAFE_INTEGER);
-  const tasks = [...groups.values()].sort((a, b) => at(a) - at(b));
+  // An offer or an interview in the next two days comes before old follow-ups: those hid it under "Lihat … lagi".
+  const urgent = (t: TodayTask) => t.jobs.some((j) => j.stage === "offer") || (t.interview && at(t) - now.getTime() < 2 * 86_400_000);
+  const tasks = [...groups.values()].sort((a, b) => Number(!!urgent(b)) - Number(!!urgent(a)) || at(a) - at(b));
   if (ready.length === 1) {
     const [job] = ready;
     tasks.push({ jobs: ready, title: job.todo ?? `Kirim lamaran ke ${job.company}`, detail: job.title, dueAt: job.next_action_at, action: openRun(job) ? { label: "Cek dan kirim", href: `/lamaran/kirim?job=${job.id}` } : isHttp(job.url) ? { label: "Buka form", href: job.url, external: true } : { label: "Buka lamaran", href: `/jobs/${job.id}` } });

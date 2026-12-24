@@ -21,10 +21,15 @@ describe("todayTasks", () => {
   it("puts the oldest due date first and ready applications last, as one card", () => {
     const t = todayTasks([
       job({ stage: "ready", company: "A" }), job({ stage: "ready", company: "B" }),
-      job({ stage: "interview_hr", company: "C", interview_at: "2026-12-26T00:00:00Z" }),
+      job({ stage: "interview_hr", company: "C", interview_at: "2026-12-30T00:00:00Z" }),
       job({ stage: "assessment", company: "D", next_action_at: "2026-12-20T00:00:00Z" }),
     ], new Map(), now);
     expect(t.map((x) => x.title)).toEqual(["Cek kabar dari D", "Siapin interview C", "Kirim 2 lamaran yang siap"]);
+  });
+  it("an offer and an interview tomorrow come before old follow-ups", () => {
+    const old = ["D", "E", "F", "G"].map((company) => job({ stage: "assessment", company, next_action_at: "2026-12-01T00:00:00Z" }));
+    const t = todayTasks([...old, job({ stage: "offer", company: "O" }), job({ stage: "interview_hr", company: "C", interview_at: "2026-12-25T02:00:00Z" })], new Map(), now);
+    expect(t.slice(0, 2).map((x) => x.title)).toEqual(["Siapin interview C", "Balas offer dari O"]);
   });
   it("a date still to come is not when a task of yours is due", () => {
     const [t] = todayTasks([job({ stage: "assessment", waiting_on: "me", todo: "Balas email", next_action_at: "2027-01-05T04:00:00Z" })], new Map(), now);
