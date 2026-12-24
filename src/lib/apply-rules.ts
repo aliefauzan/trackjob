@@ -1,3 +1,4 @@
+import { addWorkingDays } from "./working-days";
 import { ACTIVE_STAGES, INTERVIEW_STAGES, type ApplyRun, type ApplyStatus, type JobRow, type Stage } from "./types";
 
 /** Rules for apply runs. No Node imports, so client components can use them too. */
@@ -95,6 +96,17 @@ export function stagePatch(before: SentFields, to: Stage): Partial<JobRow> {
 
 /** The notes with the salary the user asked for. A second time replaces the first. */
 export function withSalary(notes: string | null, salary: string): string {
+/** The label for a CV link when none is given. Another CV does not keep the name of the one before. */
+export const cvLabelFor = (before: Pick<JobRow, "cv_doc_url" | "cv_doc_label">, url: string | null): string | null =>
+  !before.cv_doc_url || before.cv_doc_url === url ? before.cv_doc_label : null;
+
+/** The follow-up that TrackJob counted from the sent date moves along when that date is corrected. One that the user chose stays. */
+export function movedFollowUp(before: Pick<JobRow, "stage" | "applied_at" | "next_action_at" | "next_action_note" | "todo">, appliedAt: string, days: number): Partial<JobRow> {
+  if (before.stage !== "applied" || !before.applied_at || !before.next_action_at || before.todo || !isFollowUpNote(before.next_action_note)) return {};
+  if (new Date(before.next_action_at).toDateString() !== addWorkingDays(new Date(before.applied_at), days).toDateString()) return {};
+  return { next_action_at: addWorkingDays(new Date(appliedAt), days).toISOString() };
+}
+
   const kept = (notes ?? "").split("\n").filter((l) => !l.startsWith("Salary asked: ")).join("\n").trim();
   return [kept, `Salary asked: ${salary.replace(/\s+/g, " ").trim()}`].filter(Boolean).join("\n");
 }

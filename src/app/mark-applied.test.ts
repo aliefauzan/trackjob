@@ -31,6 +31,11 @@ describe("markApplied", () => {
     expect(await markApplied(7, form({ cv_doc_url: "https://" }))).toMatchObject({ ok: false });
     expect(m.changeStage).not.toHaveBeenCalled();
   });
+  it("another CV does not get the name of the old one back", async () => {
+    Object.assign(m.job!, { cv_doc_url: "https://docs.google.com/document/d/x/edit?tab=t.old", cv_doc_label: "CV - Lama" });
+    await markApplied(7, form({ cv_doc_url: "https://docs.google.com/document/d/x/edit?tab=t.new" }));
+    expect(patch()).toMatchObject({ cv_doc_label: "CV" });
+  });
   it("without a reminder an older date goes too", async () => {
     m.job!.next_action_at = "2026-12-20T00:00:00Z";
     await markApplied(7, form({ follow_up_days: "0" }));

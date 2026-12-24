@@ -18,7 +18,7 @@ import {
   setProfile,
 } from "@/lib/settings";
 import { readJobFields } from "@/lib/job-fields";
-import { FOLLOW_UP_NOTE, sentOnDay, stagePatch, withSalary } from "@/lib/apply-rules";
+import { cvLabelFor, FOLLOW_UP_NOTE, sentOnDay, stagePatch, withSalary } from "@/lib/apply-rules";
 
 import { webUrl } from "@/lib/chrome-tab";
 import { changeStage, markSent, skipVacancy } from "@/lib/stage-hooks";
@@ -158,7 +158,7 @@ export async function markApplied(jobId: number, formData: FormData) {
     const url = normalizeCvDocUrl(cv, docHome((await getConfig("tailoring")).cvDocUrl)) ?? webUrl(cv)?.toString();
     if (!url) return { ok: false as const, error: "CV: tempel link (Google Docs, Drive) atau id tab kayak t.abc123." };
     patch.cv_doc_url = url;
-    patch.cv_doc_label = text("cv_doc_label").slice(0, 120) || before.cv_doc_label || "CV";
+    patch.cv_doc_label = text("cv_doc_label").slice(0, 120) || cvLabelFor(before, url) || "CV";
   } else {
     if (text("cv_doc_label")) patch.cv_doc_label = text("cv_doc_label").slice(0, 120);
     // Emptied in the dialog: the linked CV is not the one that went out.

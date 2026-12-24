@@ -33,7 +33,7 @@
  *
  * Add --json to any read command for machine-readable output.
  */
-import { FOLLOW_UP_NOTE, jobNumber, sentOnDay, stagePatch, withSalary } from "../lib/apply-rules";
+import { cvLabelFor, FOLLOW_UP_NOTE, jobNumber, movedFollowUp, sentOnDay, stagePatch, withSalary } from "../lib/apply-rules";
 import { latestApplyRuns } from "../lib/apply-runs";
 import { addWorkingDays } from "../lib/working-days";
 import fs from "node:fs";
@@ -248,7 +248,7 @@ export async function stage({ pos, opt }: Ctx) {
     if (appliedAt) patch.applied_at = appliedAt;
     if (cv) {
       patch.cv_doc_url = cv;
-      patch.cv_doc_label = opt["cv-label"] ?? before.cv_doc_label ?? "CV";
+      patch.cv_doc_label = opt["cv-label"] ?? cvLabelFor(before, cv) ?? "CV";
     } else if (opt["cv-label"]?.trim()) patch.cv_doc_label = opt["cv-label"].trim();
     if (opt.contact) {
       const c = parseContact(opt.contact);
@@ -263,6 +263,7 @@ export async function stage({ pos, opt }: Ctx) {
       patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), next).toISOString();
       if (!moved.next_action_note) patch.next_action_note = FOLLOW_UP_NOTE;
     } else if (opt.next !== undefined) patch.next_action_at = null;
+    else if (appliedAt && target === "applied") Object.assign(patch, movedFollowUp(before, appliedAt, followUpAfterDays));
     // Closed applications need no follow-up.
     if (["rejected", "withdrawn", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
     if (Object.keys(patch).length) await repo.updateJob(id, patch);
@@ -298,7 +299,10 @@ export async function set({ pos }: Ctx) {
     else if (key === "todo" && [...value].length > TODO_MAX) throw new Error(`todo is at most ${TODO_MAX} characters, this is ${[...value].length}`);
     else patch[key] = value;
   }
-  if (!(await repo.getJob(id))) throw new Error(`No job #${id}`);
+  const before = await repo.getJob(id);
+  if (!before) throw new Error(`No job #${id}`);
+  if (patch.cv_doc_url !== undefined && patch.cv_doc_label === undefined && cvLabelFor(before, patch.cv_doc_url as string | null) !== before.cv_doc_label) patch.cv_doc_label = null;
+  if (typeof patch.applied_at === "string" && patch.next_action_at === undefined) Object.assign(patch, movedFollowUp(before, patch.applied_at, (await getConfig("automation")).followUpAfterDays));
   await repo.updateJob(id, patch as Partial<JobRow>);
   console.log(`#${id} updated: ${Object.keys(patch).join(", ")}${note}`);
 }
