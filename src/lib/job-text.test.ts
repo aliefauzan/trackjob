@@ -129,3 +129,10 @@ describe("foundVia", () => {
 it("shows the salary line of a note in Indonesian", () => {
   expect(noteText("Lewat Rina\nSalary asked: 7000000")).toBe("Lewat Rina\nGaji yang lo isi di form: 7000000");
 });
+
+it("tells in Riwayat that a CV from the portfolio is ready", () => {
+  const line = (message: string) => eventLine({ type: "stage", to_stage: "ready", message }).text;
+  expect(line("Tailored CV (coverage 5/7, 2 unresolved, 1 gap(s)) + cover letter generated")).toBe("CV dan surat jadi, 5 dari 7 syarat kejawab, siap dikirim");
+  expect(line("Tailored CV (not checked) + cover letter generated")).toBe("CV dan surat jadi, siap dikirim");
+  expect(line("Tailored CV + cover letter generated")).toBe("CV dan surat jadi, siap dikirim");
+});

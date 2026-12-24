@@ -68,6 +68,8 @@ export function CvUpload({ parsing, failed }: { parsing: boolean; failed?: { tex
         start(async () => {
           const res = await uploadCv(fd).catch(() => OFFLINE);
           setMsg(res.ok ? null : { ok: false, text: `Gagal: ${res.error}` });
+          // The task card and the new CV show at once, not at the next quiet look 10 seconds later.
+          if (res.ok) dispatchEvent(new Event("trackjob:tasks"));
         });
       }}
       className="space-y-3.5"

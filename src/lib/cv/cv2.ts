@@ -257,6 +257,18 @@ export function checkCv2(cv: Cv2, spec: RequirementSpec, pages: number | null): 
   };
 }
 
+/** A failure in the user's words. The stored text stays as it is: the AI reads it when it fixes the CV. */
+export function failureText(failure: string): string {
+  const [, , requirement, missing] = /^(\S+) "([\s\S]*)" missing: (.*)$/.exec(failure) ?? [];
+  if (missing) return `"${requirement}" belum kejawab. Yang belum ada di CV: ${missing.replace("(no keywords listed)", "kata kuncinya nggak disebut")}`;
+  const pages = /^(\d+) pages > maxPages (\d+)$/.exec(failure);
+  if (pages) return `CV-nya ${pages[1]} halaman, maksimal ${pages[2]}`;
+  const other = /^(headline|fileName|lang) "([\s\S]*?)" (?:!=|does not contain) "([\s\S]*)"$/.exec(failure);
+  if (!other) return failure;
+  const what = { headline: "Judul", fileName: "Nama file", lang: "Bahasa" }[other[1]];
+  return `${what} CV-nya "${other[2]}", harusnya "${other[3]}"`;
+}
+
 // ---------------------------------------------------------------------------
 // Report stored in documents.changes_json for CV2 documents
 // ---------------------------------------------------------------------------

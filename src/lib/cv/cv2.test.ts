@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkCv2, docChanges, isCv2, quantifiedBullets, readCv2Report, renderCv2Html, type Cv2, type RequirementSpec } from "./cv2";
+import { checkCv2, docChanges, failureText, isCv2, quantifiedBullets, readCv2Report, renderCv2Html, type Cv2, type RequirementSpec } from "./cv2";
 
 const cv: Cv2 = {
   meta: { layout: "cv2", lang: "en", fileName: "Umar_Muhdhor_CV_iOS_Developer", role: "iOS Developer" },
@@ -163,4 +163,16 @@ describe("a stored report that is old or cut off", () => {
     expect(docChanges('["a",{"b":1},null]')).toEqual(["a"]);
     expect(docChanges("{broken")).toEqual([]);
   });
+});
+
+it("says in Indonesian what is still missing", () => {
+  const cv = { meta: { lang: "en", fileName: "A" }, header: { name: "Budi", headline: "Dev", contacts: [] }, sections: [] } as Cv2;
+  const spec = { role: "", company: "", constraints: { headline: "Engineer", fileName: "B", lang: "id", maxPages: 2 }, requirements: [{ id: "R2", priority: "must", text: 'CI/CD "daily"', keywords: ["CI/CD"], status: "covered", evidence: "" }] } as RequirementSpec;
+  expect(checkCv2(cv, spec, 3).failures.map(failureText)).toEqual([
+    '"CI/CD "daily"" belum kejawab. Yang belum ada di CV: CI/CD',
+    'Judul CV-nya "Dev", harusnya "Engineer"',
+    'Nama file CV-nya "A", harusnya "B"',
+    'Bahasa CV-nya "en", harusnya "id"',
+    "CV-nya 3 halaman, maksimal 2",
+  ]);
 });

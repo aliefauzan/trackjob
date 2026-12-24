@@ -618,11 +618,11 @@ async function tailorWithLibrary(jobId: number, assets: PortfolioAssets, progres
     } catch (error) {
       const message = (error as Error).message.slice(0, 240);
       progress(`Revision round failed; keeping the valid draft (${message})`);
-      report.changes.push(`Automatic fix round ${round + 1} was skipped because the AI response was invalid.`);
+      report.changes.push(`Perbaikan otomatis ke-${round + 1} gagal, jadi versi sebelumnya yang dipakai.`);
       await repo.updateDocument(cvDocId, { changes_json: JSON.stringify({ ...report, check }) });
       break;
     }
-    report.changes = [...report.changes, ...fix.changes.map((c) => `Fix round ${round + 1}: ${c}`)];
+    report.changes = [...report.changes, ...fix.changes.map((c) => `Perbaikan ${round + 1}: ${c}`)];
     report.revisions = round + 1;
     await repo.updateDocument(cvDocId, { content: JSON.stringify(fix.cv), changes_json: JSON.stringify({ ...report, check }) });
   }
