@@ -177,7 +177,7 @@ function StageLine({ job, events }: { job: JobRow; events: EventRow[] }) {
 }
 
 function NextStepCard({ step, job, formUrl }: { step: NextStep; job: JobRow; formUrl: string }) {
-  const when = due(step.dueAt);
+  const when = due(step.dueAt, step.action === "prep");
   const cls = "btn btn-primary max-md:w-full";
   const action: ReactNode =
     step.action === "form" ? (formUrl ? <OpenFormButton url={formUrl} className={cls} /> : null)

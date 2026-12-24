@@ -14,6 +14,8 @@ export interface TodayTask {
   action: { label: string; href: string; external?: boolean };
   /** The assistant cannot go on without the user: this one is not ready to send yet. */
   stuck?: boolean;
+  /** `dueAt` is when an interview starts. */
+  interview?: boolean;
 }
 
 /** The same tasks per job, for `tj due`: what the user follows up, sends, or has to do for the assistant. */
@@ -71,7 +73,7 @@ export function todayTasks(jobs: JobRow[], runs: Map<number, ApplyRun>, now: Dat
       same.detail = `${same.jobs.length} posisi`;
       same.action = { label: "Buka lamaran", href: `/lamaran?${new URLSearchParams({ view: "list", q: job.company })}` };
     } else {
-      groups.set(key, { jobs: [job], title, detail: todo ? `${job.company}, ${job.title}` : base.detail, dueAt, action: todo ? { label: "Buka lamaran", href: `/jobs/${job.id}` } : base.action, ...(stuck ? { stuck: true } : {}) });
+      groups.set(key, { jobs: [job], title, detail: todo ? `${job.company}, ${job.title}` : base.detail, dueAt, action: todo ? { label: "Buka lamaran", href: `/jobs/${job.id}` } : base.action, ...(stuck ? { stuck: true } : {}), ...(coming ? { interview: true } : {}) });
     }
   }
 

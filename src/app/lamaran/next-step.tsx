@@ -1,11 +1,11 @@
 import { calendarDays, due, fmtDate } from "@/components/ui";
 import type { NextStep } from "@/lib/applications";
 
-/** "besok 14.45", "telat 3 hari", "cek lagi 5 Jan"; null when there is no date to show. */
+/** "besok 14.45", "mulai 14.45", "telat 3 hari", "cek lagi 5 Jan"; null when there is no date to show. */
 export function stepWhen({ when }: NextStep): string | null {
   if (!when) return null;
   if ("late" in when) return when.late === 0 ? "jatuh tempo hari ini" : `telat ${when.late} hari`;
-  if (when.kind === "coming") return due(when.iso)?.text.toLowerCase() ?? null;
+  if (when.kind === "coming") return due(when.iso, true)?.text.toLowerCase() ?? null;
   const today = calendarDays(when.iso) === 0 && new Date(when.iso).toDateString() === new Date().toDateString();
   return `cek lagi ${today ? "hari ini" : fmtDate(when.iso)}`;
 }
