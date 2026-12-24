@@ -8,8 +8,8 @@ import { Toggle } from "@/components/modal";
 import { reach } from "@/components/offline";
 import { STAGE_LABEL, STAGES } from "@/lib/types";
 
-export function NewJobForm() {
-  const [rate, setRate] = useState(true);
+export function NewJobForm({ hasCv }: { hasCv: boolean }) {
+  const [rate, setRate] = useState(hasCv);
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   return (
@@ -58,9 +58,9 @@ export function NewJobForm() {
       <div className="flex items-center justify-between gap-4">
         <div>
           <p className="text-[15px] leading-[21px] font-semibold">Langsung nilai pakai AI</p>
-          <p className="text-[14px] leading-5 text-muted-foreground">Hasilnya muncul sekitar 1 menit</p>
+          <p className="text-[14px] leading-5 text-muted-foreground">{hasCv ? "Hasilnya muncul sekitar 1 menit" : <>AI butuh CV lo dulu. <Link href="/profile" className="link">Masukin CV</Link></>}</p>
         </div>
-        <Toggle on={rate} onChange={setRate} label="Langsung nilai pakai AI" />
+        <Toggle on={rate} onChange={setRate} label="Langsung nilai pakai AI" disabled={!hasCv} />
       </div>
       {error && <p role="alert" className="text-[14px] text-destructive">{error}</p>}
       <div className="flex justify-end gap-2">
