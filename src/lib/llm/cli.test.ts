@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
 import { AssistantError, blocksEveryCall, isLoginError, parseJsonObject, runCli, withWorkDir } from "./cli";
+
+// These start real programs, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 let dir: string;
 const script = (name: string, body: string) => {

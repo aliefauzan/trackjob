@@ -10,6 +10,9 @@ vi.mock("../db", () => ({ DATA_DIR: dir }));
 import { ClaudeError, runClaude } from "./claude";
 import { AssistantError } from "./cli";
 
+// These start real programs, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 /** A fake `claude` that records its arguments and answers with `envelope`. */
 function fakeClaude(envelope: unknown, exit = 0) {
   const file = path.join(dir, `claude-${Math.random().toString(36).slice(2)}`);

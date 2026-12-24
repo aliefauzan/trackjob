@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { runAntigravity } from "./antigravity";
+
+// These start real programs, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 let dir: string;
 const call = { system: "SYSTEM", prompt: "PROMPT", schema: z.object({ ok: z.boolean(), score: z.number() }) };

@@ -32,6 +32,9 @@ vi.mock("../settings", async () => {
 import { llmConfigSchema } from "../config";
 import { activeAssistant, checkAssistant, lastAssistantStatus, modelFor, runAssistant } from "./assistants";
 
+// These start real programs, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const call = { system: "sys", prompt: "hello", schema: z.object({ ok: z.boolean() }) };
 
 /** A fake `claude` that writes its arguments to <file>.args and answers {ok:true}. */

@@ -92,7 +92,7 @@ export function SettingsFrame({ tab, title, sub, actions, dirty, onSave, onDisca
       try {
         res = await onSave();
       } catch {
-        res = { ok: false, error: "TrackJob nggak jawab. Cek apakah masih jalan, lalu coba lagi." };
+        res = { ok: false, error: "TrackJob nggak jawab. Cek apakah masih jalan dan lo masih masuk, lalu coba lagi. Isian lo masih ada di sini." };
       }
       setResult(res);
       clear();
