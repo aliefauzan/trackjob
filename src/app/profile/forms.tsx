@@ -78,7 +78,7 @@ export function CvUpload({ parsing }: { parsing: boolean }) {
       ) : mode === "link" ? (
         <div>
           <label className="label" htmlFor="cv-link">Link Google Docs</label>
-          <input id="cv-link" type="url" name="link" className="input" placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
+          <input id="cv-link" type="text" inputMode="url" name="link" className="input" placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
           <p className="mt-1.5 text-[13px] leading-[18px] text-muted-foreground">Buka dulu aksesnya jadi &quot;Siapa saja yang punya link&quot;. Kalau tab-nya banyak, buka tab CV lo lalu salin alamat dari browser.</p>
         </div>
       ) : (

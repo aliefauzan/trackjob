@@ -1,3 +1,4 @@
+import { fullLink } from "./safe-href";
 import fs from "node:fs";
 import vm from "node:vm";
 import type { ApplicantConfig } from "../config";
@@ -144,7 +145,7 @@ export function cvFromMasterData(d: MasterData, current?: Cv | null): Cv {
 
 /** Applicant fields the CV can fill. Only blank fields are filled; your own entries stay. */
 export function applicantFromCv(cv: Cv, current: ApplicantConfig): ApplicantConfig {
-  const link = (re: RegExp) => cv.contact.links.find((l) => re.test(l.label) || re.test(l.url))?.url ?? "";
+  const link = (re: RegExp) => fullLink(cv.contact.links.find((l) => re.test(l.label) || re.test(l.url))?.url ?? "");
   const fill: Partial<Record<keyof ApplicantConfig, string>> = {
     fullName: cv.name,
     email: cv.contact.email,

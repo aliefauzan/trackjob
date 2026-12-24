@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderCv2Html, type Cv2 } from "./cv2";
 import { renderCvHtml } from "./render";
 import { cvSchema } from "../types";
-import { safeHref } from "./safe-href";
+import { fullLink, safeHref } from "./safe-href";
 
 describe("safeHref", () => {
   it("keeps web and mail links and completes a bare domain", () => {
@@ -25,5 +25,17 @@ describe("safeHref", () => {
       expect(html).not.toMatch(/href="\s*javascript/i);
       expect(html).toContain("N");
     }
+  });
+});
+
+describe("fullLink", () => {
+  it("adds https:// to a link the way CVs write it", () => {
+    expect(fullLink(" github.com/rani ")).toBe("https://github.com/rani");
+    expect(fullLink("www.linkedin.com/in/rani")).toBe("https://www.linkedin.com/in/rani");
+  });
+  it("keeps a full link, an empty field and text that is no link", () => {
+    expect(fullLink("https://rani.dev")).toBe("https://rani.dev");
+    expect(fullLink("")).toBe("");
+    expect(fullLink("belum ada")).toBe("belum ada");
   });
 });

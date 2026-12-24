@@ -10,3 +10,8 @@ export function safeHref(url: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(u) || u.startsWith("//") || !/^[\w-]+(\.[\w-]+)+/.test(u)) return null;
   return `https://${u}`;
 }
+
+/** A profile link as people type it ("github.com/x") with https:// in front. Text that is no web address stays as it is. */
+export function fullLink(url: string): string {
+  return safeHref(url) ?? url.trim();
+}

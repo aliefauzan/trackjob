@@ -22,6 +22,7 @@ import { changeStage } from "@/lib/stage-hooks";
 import { addWorkingDays } from "@/lib/working-days";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
 import { cvSourceKind, docxText, fetchGoogleDocText } from "@/lib/cv/read-source";
+import { fullLink } from "@/lib/cv/safe-href";
 import { applicantFromCv, cvFromMasterData, loadMasterData, normalizeCvDocUrl } from "@/lib/cv/master-docs";
 import { cvSchema, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
 import { refilterJobs } from "@/lib/filters";
@@ -243,9 +244,9 @@ export async function addManualJob(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const company = String(formData.get("company") ?? "").trim();
   if (!title || !company) return { ok: false as const, error: "Isi posisi dan perusahaannya dulu." };
-  const url = String(formData.get("url") ?? "").trim();
+  const url = fullLink(String(formData.get("url") ?? ""));
   // Only web links: the URL becomes a clickable "Open posting" link.
-  if (url && !/^https?:\/\//i.test(url)) return { ok: false as const, error: "Link loker harus diawali http:// atau https://" };
+  if (url && !/^https?:\/\//i.test(url)) return { ok: false as const, error: "Link lokernya nggak kebaca. Contoh: https://perusahaan.com/karier/123" };
   const stage = String(formData.get("stage") || "new") as Stage;
   if (!STAGES.includes(stage)) return { ok: false as const, error: "Pilih tahap dari daftar." };
   const description = String(formData.get("description") ?? "").trim();

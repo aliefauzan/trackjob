@@ -1,3 +1,4 @@
+import { fullLink } from "../cv/safe-href";
 import { listAnswers, upsertAnswer } from "../repo";
 import { getConfig, getProfile, setConfig } from "../settings";
 import type { ApplicantConfig } from "../config";
@@ -78,13 +79,13 @@ const PRESENT = /^(present|now|current|sekarang|saat ini)$/i;
 const yearOf = (s: string) => Number(s.match(/(19|20)\d{2}/)?.[0] ?? 0);
 
 function linkFor(cv: Cv, test: RegExp) {
-  return cv.contact.links.find((link) => test.test(link.label) || test.test(link.url))?.url ?? "";
+  return fullLink(cv.contact.links.find((link) => test.test(link.label) || test.test(link.url))?.url ?? "");
 }
 
 /** Applicant details with empty fields taken from the master CV. What you typed in Profile always wins. */
 export function withCvFallback(a: ApplicantConfig, cv: Cv | null): ApplicantConfig {
   if (!cv) return a;
-  const portfolio = cv.contact.links.find((link) => !/linkedin|github/i.test(`${link.label} ${link.url}`))?.url ?? "";
+  const portfolio = fullLink(cv.contact.links.find((link) => !/linkedin|github/i.test(`${link.label} ${link.url}`))?.url ?? "");
   return {
     ...a,
     fullName: a.fullName || cv.name,
