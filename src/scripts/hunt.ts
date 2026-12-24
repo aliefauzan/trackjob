@@ -29,6 +29,7 @@
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import nextEnv from "@next/env";
+import { localAppUrl } from "../lib/local-stack";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -118,7 +119,7 @@ async function main() {
       } finally {
         ended = true;
       }
-      console.log(`\nDone in ${Math.round((Date.now() - t0) / 60000)} min. Open ${process.env.TRACKJOB_APP_URL_LOCAL || "http://127.0.0.1:3000"}/jobs for the full list.`);
+      console.log(`\nDone in ${Math.round((Date.now() - t0) / 60000)} min. Open ${localAppUrl()}/jobs for the full list.`);
     });
   } finally {
     await closeDb();
