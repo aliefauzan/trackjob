@@ -37,7 +37,7 @@ export function CvUpload({ parsing }: { parsing: boolean }) {
   if (parsing) {
     return (
       <div className="flex items-center gap-2 text-sm text-zinc-600">
-        <Loader2 className="size-4 animate-spin" /> Reading your CV with Claude… this page refreshes when it&apos;s done (≈1 min).
+        <Loader2 className="size-4 animate-spin" /> Reading your CV with your AI assistant… this page refreshes when it&apos;s done (≈1 min).
       </div>
     );
   }
@@ -47,7 +47,7 @@ export function CvUpload({ parsing }: { parsing: boolean }) {
       action={(fd) =>
         start(async () => {
           const res = await uploadCv(fd);
-          setMsg(res.ok ? { ok: true, text: "Queued — Claude is structuring your CV." } : { ok: false, text: res.error });
+          setMsg(res.ok ? { ok: true, text: "Queued — your AI assistant is structuring your CV." } : { ok: false, text: res.error });
         })
       }
       className="space-y-3"

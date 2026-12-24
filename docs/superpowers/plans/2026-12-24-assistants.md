@@ -230,7 +230,7 @@ Aturan, berurutan:
 2. `claude auth status` atau `codex login status` bilang belum login → `login`, tanpa memanggil AI. Jawaban "belum login" bisa dipercaya. Jawaban "sudah login" tidak.
 3. Panggilan AI kecil gagal dan `isLoginError` → `login`. Berhasil → `connected`. Selain itu → `error`.
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
 
 ```ts
 // CLI palsu: "login status" sukses, tapi exec gagal dengan "refresh token was revoked"
@@ -251,10 +251,11 @@ expect(failureReason("Claude error (success): Failed to authenticate")).toContai
 expect(failureReason("Codex error: your refresh token was revoked")).toContain("codex login");
 ```
 
-- [ ] **Step 2: Jalankan `pnpm vitest run src/lib/llm src/lib/hunt src/lib/task-failure.test.ts src/lib/pipeline.test.ts src/lib/onboarding.test.ts`.** Harus gagal.
-- [ ] **Step 3: Implementasi.** `run.test.ts` sekarang memalsukan `node:child_process` dengan `spawnSync` saja, jadi ganti dengan memalsukan `../llm/assistants`. `scoreJobs` mengosongkan antrean kalau error-nya soal login. Teks "Claude" di file UI di atas memakai nama asisten yang dipilih. Label langkah hunt di `catalog.ts` dan `hunt-header.tsx` jadi "Rate with AI". Baris terminal di `run.ts` jadi `Rate with <short>`, dan catatan node jadi `<short> CLI is logged out`, jadi untuk Claude teks yang dicek `run.test.ts` tidak berubah. `setupSteps` mendapat langkah pertama "Connect an AI assistant" ke `/settings`, selesai kalau `connected` atau ada API key. `pnpm check` hanya mengecek asisten yang dipilih.
-- [ ] **Step 4: Jalankan lagi, lalu `pnpm check`.** Tes lulus, dan `pnpm check` menyebut asisten yang dipilih.
-- [ ] **Step 5: Commit** `feat(llm): report the real connection state of the assistant`
+- [x] **Step 2: Jalankan `pnpm vitest run src/lib/llm src/lib/hunt src/lib/task-failure.test.ts src/lib/pipeline.test.ts src/lib/onboarding.test.ts`.** Harus gagal.
+- [x] **Step 3: Implementasi.** `run.test.ts` sekarang memalsukan `node:child_process` dengan `spawnSync` saja, jadi ganti dengan memalsukan `../llm/assistants`. `scoreJobs` mengosongkan antrean kalau error-nya soal login. Teks "Claude" di file UI di atas memakai nama asisten yang dipilih. Label langkah hunt di `catalog.ts` dan `hunt-header.tsx` jadi "Rate with AI". Baris terminal di `run.ts` jadi `Rate with <short>`, dan catatan node jadi `<short> CLI is logged out`, jadi untuk Claude teks yang dicek `run.test.ts` tidak berubah. `setupSteps` mendapat langkah pertama "Connect an AI assistant" ke `/settings`, selesai kalau `connected` atau ada API key. `pnpm check` hanya mengecek asisten yang dipilih.
+- [x] **Step 4: Jalankan lagi, lalu `pnpm check`.** Tes lulus, dan `pnpm check` menyebut asisten yang dipilih.
+  - Catatan 24 Desember: `pnpm check` dijalankan dengan alamat database palsu, supaya data asli tidak berubah. Teks di halaman Profile memakai "your AI assistant", bukan nama asisten, supaya perubahan di file halaman tetap satu baris. `activity/page.tsx` tidak berubah: kata "Claude" di sana hanya untuk merapikan pesan lama.
+- [x] **Step 5: Commit** `feat(llm): report the real connection state of the assistant`
 
 ---
 

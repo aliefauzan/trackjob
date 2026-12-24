@@ -1,14 +1,16 @@
 /**
  * One job hunt, the same from `pnpm hunt` and the worker's `hunt` task:
  *   start (database) → scrape every source → re-check this run's jobs → fill in descriptions →
- *   rate this run's new jobs with Claude → shortlist (what is new, best matches).
+ *   rate this run's new jobs with the AI assistant → shortlist (what is new, best matches).
  * Progress lines are the lines `pnpm hunt` prints. Must run inside `runAsOwner`.
  * Firecrawl (paid credits) stays as saved in Settings; nothing here turns it on.
  */
-import { spawnSync } from "node:child_process";
 import { currentOwnerId } from "../auth";
 import { getDb } from "../db";
 import { enrichAds, enrichLinkedin } from "../enrich";
+import { ASSISTANTS } from "../llm/assistant-info";
+import { activeAssistant, checkAssistant } from "../llm/assistants";
+import { blocksEveryCall } from "../llm/cli";
 import { scoreJobs, scrape, type ScrapeStats } from "../pipeline";
 import { refilterJobs } from "../refilter";
 import { formatDuration, taskProgress } from "../task-progress";
@@ -76,11 +78,6 @@ export function huntScrapeArgs(opts: HuntOptions): string[] {
 const clock = () => new Date().toTimeString().slice(0, 8);
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const STEPS: NodeId[] = ["refilter", "enrich", "rate", "shortlist"];
-
-export function claudeLoggedIn(): boolean {
-  const res = spawnSync(process.env.CLAUDE_CLI_PATH || "claude", ["auth", "status"], { encoding: "utf8", timeout: 20_000 });
-  return res.status === 0 && !/not logged in|logged out/i.test(`${res.stdout}${res.stderr}`);
-}
 
 /**
  * `enrich:linkedin` then `enrich:ads --limit 100`. Each sets the `enrich` node running→done; the
@@ -174,12 +171,14 @@ async function scrapeStep(opts: HuntOptions, progress: Progress, t: TrackedRepor
   }
 }
 
-/** Rate step: this run's new unrated jobs, unless --no-score, the worker is already rating, or Claude is logged out. */
+/** Rate step: this run's new unrated jobs, unless --no-score, the worker is already rating, or the assistant is logged out. */
 async function rateStep(opts: HuntOptions, progress: Progress, t: TrackedReporter, owner: string, since: string, step: (n: number, msg: string) => void) {
   const sql = getDb();
   const node = t.node("rate");
+  const assistant = await activeAssistant("light");
+  const name = assistant ? ASSISTANTS[assistant].short : "AI";
   if (!opts.score) {
-    step(4, "Rate with Claude: skipped (--no-score)");
+    step(4, `Rate with ${name}: skipped (--no-score)`);
     node.state("skipped", "--no-score");
     return null;
   }
@@ -190,21 +189,29 @@ async function rateStep(opts: HuntOptions, progress: Progress, t: TrackedReporte
       select id from jobs where owner_id = ${owner} and scraped_at >= ${since} and stage = 'new' and filter_reason is null and score is null order by id`
   ).map((r) => r.id);
   if (!newIds.length) {
-    step(4, "Rate with Claude: nothing new to rate");
+    step(4, `Rate with ${name}: nothing new to rate`);
     node.state("done", "nothing new to rate");
     return null;
   }
-  step(4, `Rate ${newIds.length} new jobs with Claude`);
+  step(4, `Rate ${newIds.length} new jobs with ${name}`);
   const [busy] = await sql<{ id: number }[]>`select id from tasks where type in ('score','pipeline') and status in ('queued','running') limit 1`;
   if (busy) {
     progress(`The worker is already rating (task #${busy.id}); it will pick these up. Progress shows in the app.`);
     node.state("skipped", `worker is already rating (task #${busy.id})`);
     return null;
   }
-  if (!claudeLoggedIn()) {
-    progress("Skipped: the Claude CLI is not logged in. Run `claude auth login`, then press Rate in the app.");
-    node.state("skipped", "Claude CLI is logged out");
-    return null;
+  if (assistant) {
+    const { state, detail } = await checkAssistant(assistant);
+    if (state === "login") {
+      progress(`Skipped: ${name} is not logged in. Run \`${ASSISTANTS[assistant].loginCommand}\`, then press Rate in the app.`);
+      node.state("skipped", `${name} CLI is logged out`);
+      return null;
+    }
+    if (state !== "connected" && blocksEveryCall(detail)) {
+      progress(`Skipped: ${detail}`);
+      node.state("skipped", detail.slice(0, 200));
+      return null;
+    }
   }
   const started = new Date().toISOString();
   let lastPrint = 0;

@@ -157,7 +157,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
                 </span>
               )}
               <strong>{unratedMatches.length === all.length ? "No AI ratings yet." : `${unratedMatches.length} not AI-rated yet.`}</strong>{" "}
-              ≈ is an instant keyword estimate (title, CV skills, seniority, location, age), used here as a first filter. AI rating checks the real fit, one Claude call per job.
+              ≈ is an instant keyword estimate (title, CV skills, seniority, location, age), used here as a first filter. AI rating checks the real fit, one AI call per job.
             </p>
             <TaskButton type="score" payload={{ jobIds: unratedMatches.map((j) => j.id) }} className="btn btn-sm">
               <Wand2 className="size-3" /> {ratingFailed ? "Try again" : unratedMatches.length === 1 ? "AI-rate this one" : `AI-rate these ${unratedMatches.length}`}

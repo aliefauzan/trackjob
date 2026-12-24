@@ -42,7 +42,7 @@ vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, portfolioEvi
 vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv", tailorForJob: m.tailorForJob }));
 vi.mock("./notify", () => ({ notifyQueue: async () => {} }));
 
-import { runPipeline } from "./pipeline";
+import { runPipeline, scoreJobs } from "./pipeline";
 
 function fakeReporter() {
   const states: { node: NodeId; status: NodeStatus }[] = [];
@@ -107,5 +107,41 @@ describe("runPipeline reporting", () => {
     expect(tn).toContain("Acme: Tailoring CV and writing cover letter…");
     expect(lines).toContain("[Acme] Tailoring CV and writing cover letter…");
     expect(errors.filter((e) => e.node === "tailor_notify").map((e) => e.msg)).toContain("Acme: claude timed out");
+  });
+});
+
+describe("scoreJobs", () => {
+  const many = Array.from({ length: 200 }, (_, i) => job(i + 1));
+
+  it("stops the queue when the assistant is logged out, instead of failing 200 times", async () => {
+    m.listJobs.mockImplementation(async () => many);
+    m.scoreJob.mockRejectedValue(new Error("Codex error: your refresh token was revoked"));
+    const f = fakeReporter();
+    await expect(scoreJobs(() => {}, undefined, f.reporter)).rejects.toThrow(/Codex error: your refresh token was revoked/);
+    expect(m.scoreJob.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(f.last("rate")).toBe("failed");
+  });
+
+  it("keeps the scores from before the login expired and says how many are left", async () => {
+    m.listJobs.mockImplementation(async () => many);
+    m.scoreJob.mockImplementation(async (j: { id: number }) => {
+      if (j.id > 10) throw new Error("Claude error: Not logged in");
+      return { score: 50 };
+    });
+    const notes: (string | undefined)[] = [];
+    const f = fakeReporter();
+    const reporter: Reporter = { ...f.reporter, node: (id) => ({ ...f.reporter.node(id), state: (_s, note) => notes.push(note) }) };
+    const res = await scoreJobs(() => {}, undefined, reporter);
+    expect(res.scored).toBe(10);
+    expect(res.failed).toBeLessThanOrEqual(3);
+    expect(notes.at(-1)).toMatch(/scoring calls failed, 18\d not tried: Claude error: Not logged in/);
+  });
+
+  it("goes on after a failure that concerns one job", async () => {
+    m.scoreJob.mockImplementation(async (j: { id: number }) => {
+      if (j.id === 1) throw new Error("Claude CLI timed out after 120s");
+      return { score: 50 };
+    });
+    expect(await scoreJobs(() => {})).toMatchObject({ scored: 1, failed: 1 });
   });
 });

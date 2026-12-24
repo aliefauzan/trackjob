@@ -16,13 +16,12 @@ import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, runCli, type Assistan
 
 export class ClaudeError extends AssistantError {}
 
-const SCRATCH_DIR = path.join(DATA_DIR, "llm-cwd");
-
 export async function runClaude<T extends z.ZodType>(
   call: AssistantCall<T>,
   o: { bin: string; model: string; ignoreUserSettings: boolean },
 ): Promise<z.infer<T>> {
-  fs.mkdirSync(SCRATCH_DIR, { recursive: true });
+  const cwd = path.join(DATA_DIR, "llm-cwd");
+  fs.mkdirSync(cwd, { recursive: true });
 
   // The CLI's validator only knows draft-07; drop the $schema marker entirely.
   const jsonSchema: Record<string, unknown> = z.toJSONSchema(call.schema, { io: "output", target: "draft-7" });
@@ -57,7 +56,7 @@ export async function runClaude<T extends z.ZodType>(
     bin: o.bin,
     args,
     stdin: call.prompt,
-    cwd: SCRATCH_DIR,
+    cwd,
     env: sanitizedEnv(),
     timeoutMs: call.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     installHint: `Install Claude Code (${ASSISTANTS.claude.installHint}), then run \`${ASSISTANTS.claude.loginCommand}\`.`,
@@ -95,7 +94,7 @@ export async function runClaude<T extends z.ZodType>(
  * session instead of with your normal login, so strip them.
  * Set TRACKJOB_KEEP_CLAUDE_ENV=1 to opt out.
  */
-function sanitizedEnv(): NodeJS.ProcessEnv {
+export function sanitizedEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   if (!env.CLAUDECODE || env.TRACKJOB_KEEP_CLAUDE_ENV === "1") {
     delete env.CLAUDECODE;
