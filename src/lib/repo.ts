@@ -46,7 +46,20 @@ export interface NewJob {
   source_node?: string | null;
 }
 
-export async function insertJob(job: NewJob): Promise<number | null> {
+/**
+ * Text from a job site without control characters: printed in a terminal by `pnpm hunt` and `pnpm tj`, an escape code in a
+ * job title could rewrite the screen or the clipboard. Tabs and line ends stay.
+ */
+export function withoutControls<T extends object>(row: T): T {
+  // eslint-disable-next-line no-control-regex
+  const clean = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u009b\u009d]/g, "") : v);
+  return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, clean(v)])) as T;
+}
+
+export async function insertJob(input: NewJob): Promise<number | null> {
+  const job = withoutControls(input);
+  // The link becomes a button, and the worker opens it: a web address or nothing.
+  if (!/^https?:\/\//i.test(job.url)) job.url = "";
   const owner_id = await currentOwnerId();
   const sql = getDb();
   const [inserted] = await sql<Pick<JobRow, "id">[]>`
@@ -142,6 +155,7 @@ export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
 }
 
 export async function updateJob(id: number, patch: Partial<Omit<JobRow, "id">>): Promise<void> {
+  patch = withoutControls(patch);
   if (patch.description_html) patch = { ...patch, description_html: sanitizeJobHtml(patch.description_html) };
   const ownerId = await currentOwnerId();
   const keys = Object.keys(patch).filter((key) => key !== "owner_id") as (keyof typeof patch)[];

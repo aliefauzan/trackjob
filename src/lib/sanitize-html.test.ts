@@ -40,6 +40,14 @@ describe("sanitizeJobHtml", () => {
     }
   });
 
+  it("reads an ad that is made to be slow or broken", () => {
+    const start = performance.now();
+    expect(sanitizeJobHtml(`<p>Role</p>${"<div>".repeat(200_000)}`)).toContain("<p>Role</p>");
+    expect(performance.now() - start).toBeLessThan(8_000);
+    // Half an emoji at the start of a text made the parser throw, and the job was lost.
+    expect(sanitizeJobHtml(`<p>${"\udc00".repeat(3)}Role</p>`)).toContain("Role");
+  });
+
   it("handles empty input", () => {
     expect(sanitizeJobHtml(null)).toBe("");
     expect(sanitizeJobHtml("")).toBe("");

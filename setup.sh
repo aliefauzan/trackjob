@@ -185,6 +185,9 @@ TRACKJOB_LOCAL_AUTO_LOGIN=true
 EOF
   info "Account created and .env.local written."
 fi
+# Passwords, your CVs and the signed-in browser profile: for this Mac account only.
+mkdir -p data && chmod 700 data
+chmod 600 .env.local
 
 # --- 5. AI assistant ----------------------------------------------------------
 step "5/7 AI assistant (rates jobs against your CV and reads your CV)"
