@@ -20,6 +20,7 @@ const KNOWN: [RegExp, string][] = [
   [/no master cv yet|add your (master )?cv/i, "CV utama lo belum ada. Tambahin dulu di Profil."],
   [/^job \d+ not found/i, "Lokernya sudah dihapus."],
   [/^CV text is empty|that (cv )?file has no text/i, "Nggak ada teks di file itu. Kalau CV lo hasil scan atau gambar, tempel isinya sebagai teks di Profil."],
+  [/found no CV in that text/i, "AI nggak nemu isi CV di situ, jadi CV lo yang sekarang nggak diubah. Cek file atau teksnya, lalu coba lagi."],
   [/no password given|PasswordException/i, "PDF-nya dikunci kata sandi. Simpan ulang tanpa kata sandi, lalu upload lagi."],
   [/invalid pdf/i, "File PDF-nya rusak atau bukan PDF. Simpan ulang sebagai PDF, lalu upload lagi."],
   [/still not signed in/i, "Login-nya belum selesai."],

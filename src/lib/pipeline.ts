@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { extractText, getDocumentProxy } from "unpdf";
+import { extractLinks, extractText, getDocumentProxy } from "unpdf";
 import { BOARD_LABEL, EXTRA_SOURCE_LABEL, type SearchConfig } from "./config";
 import { ageDays, expireStaleJobs, filterReason, looksRemote, onsiteIsFine } from "./filters";
 import { checkCv2, cv2Schema, isCv2, readCv2Report, renderCv2Html, type CheckResult, type Cv2Report } from "./cv/cv2";
@@ -803,10 +803,15 @@ export async function importCv(payload: { rawText?: string; pdfPath?: string }, 
   await setProfile({ cv, rawText: text });
   return { name: cv.name, experience: cv.experience.length };
 }
+    // A CV says "LinkedIn | GitHub": the addresses behind the words are not in its text.
+    const { links } = await extractLinks(pdf);
+    if (text.trim() && links.length) text += `\n\nLinks in the file:\n${[...new Set(links)].join("\n")}`;
 
 // ---------------------------------------------------------------------------
 // Messages
 // ---------------------------------------------------------------------------
+  // An empty answer has the right form. Storing it would wipe the CV you have now.
+  if (!cv.experience.length && !cv.projects.length && !cv.education.length && !cv.skills.length) throw new Error("The AI found no CV in that text.");
 
 export async function message(jobId: number, kind: MessageKind, context: string) {
   const cv = await requireCv();
