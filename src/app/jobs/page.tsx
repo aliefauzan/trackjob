@@ -61,7 +61,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const { key: sortKey, dir, then } = readSort(sp, "score");
   const page = Math.max(1, Number.parseInt(String(sp.page ?? "1"), 10) || 1);
   const [listed, matches, allMatches, counts, unscoredJobs, fit, applied, twins, lastRating] = await Promise.all([
-    tab.key === "matches" ? Promise.resolve([]) : repo.listJobs({ stages: tab.stages, starredOnly: tab.key === "saved", q: q || undefined, sort: "score", limit: 10_000 }),
+    tab.key === "matches" ? Promise.resolve([]) : repo.listJobs({ stages: tab.stages, starredOnly: tab.key === "saved", q: q || undefined, sort: "score", limit: null }),
     // No argument without a search: cache() then shares the work with the layout.
     q ? bestMatches(q) : bestMatches(),
     bestMatches(),

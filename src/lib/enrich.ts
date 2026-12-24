@@ -26,7 +26,7 @@ export async function enrichLinkedin(opts: { all: boolean }, progress: Progress,
   const node = reporter.node("enrich");
   node.state("running");
   const { all } = opts;
-  const jobs = (await repo.listJobs({ stages: ["new", "shortlisted", "ready"], limit: 2000 }))
+  const jobs = (await repo.listJobs({ stages: ["new", "shortlisted", "ready"], limit: null }))
     .filter((j) => j.source === "linkedin" && /^\d+$/.test(j.external_id))
     .filter((j) => all || !j.description_text || !j.posted_at);
   progress(`${jobs.length} LinkedIn job(s) to check.`);

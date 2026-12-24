@@ -107,10 +107,10 @@ export function filterReason(
 
 /**
  * Run the current filters over jobs still in "new" (scraped before the rule existed).
- * Never touches jobs you've moved yourself. dryRun = only count.
+ * Never touches jobs you've moved yourself, also not one you took back from Skipped. dryRun = only count.
  */
 export async function refilterJobs(dryRun: boolean): Promise<{ skipped: number; examples: string[] }> {
-  const [cfg, jobs] = await Promise.all([getConfig("search"), repo.listJobs({ stages: ["new"], limit: 2000 })]);
+  const [cfg, jobs] = await Promise.all([getConfig("search"), repo.listJobs({ stages: ["new"], notTakenBack: true, limit: null })]);
   const hits = jobs
     .map((j) => ({ j, reason: addedByHand(j) ? null : filterReason(j, cfg) }))
     .filter((x): x is { j: JobRow; reason: string } => !!x.reason);
@@ -143,11 +143,11 @@ export function ageDays(job: { posted_at: string | null; scraped_at: string }): 
   return Number.isNaN(t) ? 0 : (Date.now() - t) / 86_400_000;
 }
 
-/** Older than maxJobAgeDays, or no longer open by its own words → Skipped. Only New/Shortlisted; anything you've moved further stays. */
+/** Older than maxJobAgeDays, or no longer open by its own words → Skipped. Only New/Shortlisted; anything you've moved further, or took back from Skipped, stays. */
 export async function expireStaleJobs(): Promise<number> {
   const days = (await getConfig("search")).maxJobAgeDays;
   let moved = 0;
-  for (const j of await repo.listJobs({ stages: ["new", "shortlisted"], limit: 5000 })) {
+  for (const j of await repo.listJobs({ stages: ["new", "shortlisted"], notTakenBack: true, limit: null })) {
     if (addedByHand(j)) continue;
     // Posted dates are day-precision, so allow the rest of the last day.
     const reason = notOpenReason(j) ?? (days && !j.starred && ageDays(j) > days + 1 ? `posted more than ${days} days ago` : null);
