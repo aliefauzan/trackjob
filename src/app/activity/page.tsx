@@ -1,12 +1,12 @@
 import { Clock } from "lucide-react";
 import Link from "next/link";
-import { TaskButton } from "@/components/client";
 import { Chip, EmptyState, fmtDateTime, PageHead, Tabs, type Tone } from "@/components/ui";
 import * as repo from "@/lib/repo";
 import { failureReason } from "@/lib/task-failure";
 import { settingsTabs } from "../settings/sections";
-import { canRetry, taskJobId, taskName, taskPayload, taskResult, taskState, type TaskState } from "./describe";
+import { canRetry, taskJobId, taskName, taskResult, taskState, type TaskState } from "./describe";
 import { RefreshButton } from "./refresh-button";
+import { RetryButton } from "./retry-button";
 
 export const metadata = { title: "Aktivitas" };
 
@@ -78,7 +78,7 @@ export default async function ActivityPage() {
                       )}
                     </td>
                     <td data-actions className="text-right max-[1099px]:text-left max-[1099px]:empty:hidden">
-                      {canRetry(t, tasks.slice(0, i)) ? <TaskButton type={t.type} payload={taskPayload(t)} label={`Coba lagi: ${name}`}>Coba lagi</TaskButton> : null}
+                      {canRetry(t, tasks.slice(0, i)) ? <RetryButton taskId={t.id} label={`Coba lagi: ${name}`} /> : null}
                     </td>
                   </tr>
                 );
