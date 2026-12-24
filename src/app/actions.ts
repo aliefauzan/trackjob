@@ -206,7 +206,8 @@ export async function setCvDoc(jobId: number, formData: FormData) {
     refresh();
     return { ok: true as const };
   }
-  const url = normalizeCvDocUrl(raw, docHome((await getConfig("tailoring")).cvDocUrl));
+  // "Sudah gw kirim" also takes a Drive link. Left as it was, it must not block a new name.
+  const url = raw === before.cv_doc_url ? raw : normalizeCvDocUrl(raw, docHome((await getConfig("tailoring")).cvDocUrl));
   if (!url) return { ok: false as const, error: "Tempel link Google Docs atau id tab, contohnya t.abc123." };
   await repo.updateJob(jobId, { cv_doc_url: url, cv_doc_label: label });
   if (before.cv_doc_url !== url) await repo.addEvent(jobId, "system", `CV linked: ${label ?? url}`);

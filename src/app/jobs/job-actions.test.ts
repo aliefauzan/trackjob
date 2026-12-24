@@ -48,6 +48,14 @@ describe("setCvDoc", () => {
     await setCvDoc(7, form({ cv_doc_url: "", cv_doc_label: "CV - Contoh" }));
     expect(repo.updateJob).toHaveBeenLastCalledWith(7, { cv_doc_url: null, cv_doc_label: null });
   });
+
+  it("renames a CV whose Drive link stays the same", async () => {
+    const url = "https://drive.google.com/file/d/x/view";
+    repo.getJob.mockResolvedValue({ id: 7, cv_doc_url: url });
+    expect(await setCvDoc(7, form({ cv_doc_url: url, cv_doc_label: "CV - Baru" }))).toEqual({ ok: true });
+    expect(repo.updateJob).toHaveBeenLastCalledWith(7, { cv_doc_url: url, cv_doc_label: "CV - Baru" });
+    expect(await setCvDoc(7, form({ cv_doc_url: "https://example.com/cv", cv_doc_label: "" }))).toMatchObject({ ok: false });
+  });
 });
 
 describe("runTask", () => {
