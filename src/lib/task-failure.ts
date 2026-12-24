@@ -12,12 +12,29 @@ export function taskFailed(task: Pick<TaskRow, "status" | "result">): boolean {
   }
 }
 
+/** Errors we know, in the user's words. The first match wins. */
+const KNOWN: [RegExp, string][] = [
+  [/another hunt is running/i, "Ada pencarian lain yang lagi jalan. Tunggu sampai selesai."],
+  [/no enabled search quer/i, "Belum ada kata kunci atau situs yang nyala. Nyalain dulu di Pengaturan."],
+  [/no master cv yet|add your (master )?cv/i, "CV utama lo belum ada. Tambahin dulu di Profil."],
+  [/^job \d+ not found/i, "Lokernya sudah dihapus."],
+  [/still not signed in/i, "Login-nya belum selesai."],
+  [/\b429\b|rate.?limit/i, "Situsnya lagi membatasi pencarian. Coba lagi nanti."],
+  [/usage limit|quota|credit balance/i, "Jatah asisten lo lagi habis. Coba lagi nanti."],
+  [/timed? ?out|ETIMEDOUT/i, "Kelamaan nggak ada jawaban, jadi dihentikan."],
+  [/ECONNREFUSED|ENOTFOUND|fetch failed|ECONNRESET/i, "Koneksinya putus. Cek internet dan database lo."],
+];
+
 /** A plain-language reason for a failed task, with the fix when we know it. */
 export function failureReason(error: string | null | undefined): string {
   const e = (error ?? "").replace(/Claude error \(success\)/g, "Claude error");
-  if (/401|authenticat|not logged in|loggedIn/i.test(e)) {
-    return "the Claude CLI is not logged in. Run `claude auth login` in a terminal, then try again.";
+  if (/\b401\b|authenticat|not logged in|loggedIn/i.test(e)) {
+    return /codex/i.test(e)
+      ? "Asisten belum login. Jalanin `codex login` di terminal, lalu coba lagi."
+      : "Asisten belum login. Jalanin `claude auth login` di terminal, lalu coba lagi.";
   }
-  if (/ENOENT|not found/i.test(e) && /claude/i.test(e)) return "the Claude CLI was not found. Install it, or set its path in Settings → AI models.";
-  return e ? e.slice(0, 300) : "no reason was recorded. See Activity.";
+  if (/ENOENT|not found/i.test(e) && /claude|codex|agy/i.test(e)) return "Program asistennya nggak ketemu. Pasang dulu, atau isi alamatnya di Pengaturan, Asisten AI.";
+  const known = KNOWN.find(([re]) => re.test(e));
+  if (known) return known[1];
+  return e ? e.slice(0, 300) : "Alasannya nggak kecatat.";
 }
