@@ -56,6 +56,7 @@ const FIT: Rule[] = [
   [/^job-board re-listing$/, "Dari situs kumpulan loker, bukan perusahaannya"],
   [/^other region only$/, "Remote khusus wilayah lain"],
   [/^onsite abroad/, "Di luar negeri dan harus ke kantor"],
+  [/^another language$/, "Iklannya bukan bahasa Indonesia atau Inggris"],
   [/^over a month old$/, "Udah lebih dari sebulan"],
   [/^post date unknown$/, "Tanggal posting nggak ketauan"],
 ];
