@@ -11,10 +11,10 @@ import type { ApplyRun } from "@/lib/types";
 const refresh = () => revalidatePath("/", "layout");
 
 /** What the "Lamar" dialog needs, read when it opens. */
-export async function applyOptions(jobId: number): Promise<{ cvHome: "docs" | "pdf"; running: ApplyRun["assistant"] | null }> {
-  const [{ cvHome }, runs] = await Promise.all([getConfig("tailoring"), latestApplyRuns([jobId])]);
+export async function applyOptions(jobId: number): Promise<{ assistant: ApplyRun["assistant"]; cvHome: "docs" | "pdf"; running: ApplyRun["assistant"] | null }> {
+  const [{ assistant }, { cvHome }, runs] = await Promise.all([getConfig("llm"), getConfig("tailoring"), latestApplyRuns([jobId])]);
   const run = runs.get(jobId);
-  return { cvHome, running: run && isOpen(run.status) ? run.assistant : null };
+  return { assistant, cvHome, running: run && isOpen(run.status) ? run.assistant : null };
 }
 
 export interface SentDefaults {
