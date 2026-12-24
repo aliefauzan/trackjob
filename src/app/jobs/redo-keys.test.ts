@@ -1,0 +1,55 @@
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { expect, it, vi } from "vitest";
+import type { ContactRow, DocumentRow, JobRow, PrepRow } from "@/lib/types";
+
+/**
+ * Editors, tick boxes and selects keep their state in the browser. When the AI makes a new version while the
+ * page is open, only a new key makes them start from that version.
+ */
+const m = vi.hoisted(() => ({ doc: undefined as unknown }));
+const act = async () => {};
+vi.mock("@/app/actions", () => ({ addContact: act, logContactMessage: act, removeContact: act, runTask: act, saveDocument: act, setChecklist: act, undoContactMessage: act, updateContactDetails: act }));
+vi.mock("@/lib/repo", () => ({ latestDocument: async () => m.doc, getMatch: () => ({ language: "id" }) }));
+vi.mock("@/lib/settings", async () => {
+  const { readConfig } = await vi.importActual<typeof import("@/lib/config")>("@/lib/config");
+  return { getConfig: async (key: "llm") => readConfig(key, {}), safeJson: (s: string) => JSON.parse(s) };
+});
+
+const { Documents } = await import("./[id]/documents");
+const { People } = await import("./[id]/people");
+const { PrepView } = await import("@/components/prep-view");
+const { Checklist, CvEditor } = await import("@/components/cv-editor");
+
+type El = ReactElement<Record<string, unknown> & { children?: ReactNode }>;
+/** The first element that fits, also inside the page's own (server) components. */
+function find(node: unknown, fits: (e: El) => boolean): El | undefined {
+  if (Array.isArray(node)) return node.map((n) => find(n, fits)).find(Boolean);
+  if (!isValidElement(node)) return undefined;
+  const el = node as El;
+  if (fits(el)) return el;
+  const own = typeof el.type === "function" && ["MadeCv", "ContactCard", "Preview"].includes(el.type.name);
+  return find(own ? (el.type as (p: unknown) => unknown)(el.props) : Object.values(el.props), fits);
+}
+
+it("a new CV starts a new editor, and the preview has the headings of the PDF", async () => {
+  const page = async (id: number) => {
+    m.doc = { id, content: JSON.stringify({ name: "Budi", skills: [{ category: "A", items: ["Go"] }] }), changes_json: "[]", pdf_path: null } as DocumentRow;
+    return Documents({ job: { id: 1 } as JobRow, cvHome: "pdf", tailoring: false });
+  };
+  const key = async (id: number) => find(await page(id), (e) => e.type === CvEditor)?.key;
+  expect(await key(1)).not.toBe(await key(2));
+  expect(find(await page(1), (e) => e.type === "iframe")?.props.srcDoc).toContain("Keahlian Teknis");
+});
+
+it("ticks of the old interview pack do not move to the new one", () => {
+  const key = (id: number) => find(PrepView({ row: { id, content: JSON.stringify({ checklist: ["Cek kamera"] }), checklist_done: "[]" } as PrepRow }), (e) => e.type === Checklist)?.key;
+  expect(key(1)).not.toBe(key(2));
+});
+
+it("\"Saran buat\" moves on to the next step when a message is logged", () => {
+  const key = (thread: object[]) => {
+    const contact = { id: 1, name: "Rina", relation: "hr", thread_json: JSON.stringify(thread) } as ContactRow;
+    return find(People({ job: { id: 1, company: "Acme" } as JobRow, contacts: [contact], drafting: [] }), (e) => e.type === "select" && e.props.name === "step")?.key;
+  };
+  expect(key([])).not.toBe(key([{ from: "them", text: "Halo", at: "2026-12-01T00:00:00Z" }]));
+});

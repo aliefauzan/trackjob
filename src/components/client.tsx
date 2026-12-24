@@ -3,13 +3,13 @@
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ComponentProps, type ReactNode } from "react";
 import { cancelTask, runTask } from "@/app/actions";
 import { type TaskRow, type TaskType } from "@/lib/types";
 import { failureCard } from "@/lib/task-failure";
 import { reach, reachError } from "./offline";
 import { ageLabel, toDate } from "./ui";
-import { finishClock, formatDuration, progressText, STUCK_QUEUE_MS, taskProgress, toastCards } from "@/lib/task-progress";
+import { cardProgress, finishClock, formatDuration, progressText, STUCK_QUEUE_MS, toastCards } from "@/lib/task-progress";
 
 // ---------------------------------------------------------------------------
 // Sidebar nav link with active state
@@ -176,7 +176,7 @@ export function TaskWatcher() {
         );
       })}
       {cards.shown.map((t) => {
-        const view = taskProgress(t.progress, t.started_at, now);
+        const view = cardProgress(t, now);
         const queuedMs = Math.max(0, now - Date.parse(t.created_at));
         const anyRunning = active.some((a) => a.status === "running");
         return (
@@ -283,6 +283,20 @@ export function TaskButton({
       {error && <span role="alert" className="mt-1 max-w-xs text-[13px] text-destructive">{error}</span>}
       <span role="status" className="sr-only">{pending ? "Mulai…" : started ? "Sudah jalan. Lihat di Aktivitas." : ""}</span>
     </span>
+  );
+}
+
+/** A form that starts a background task: the task card shows at once, and a refusal is said instead of swallowed. */
+export function TaskForm({ action, ...rest }: { action: (fd: FormData) => Promise<{ ok: boolean; error?: string }> } & Omit<ComponentProps<"form">, "action">) {
+  return (
+    <form
+      {...rest}
+      action={async (fd) => {
+        const failed = reachError(await reach(action(fd)));
+        if (failed) tell(failed);
+        else dispatchEvent(new Event("trackjob:tasks"));
+      }}
+    />
   );
 }
 

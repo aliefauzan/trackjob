@@ -27,6 +27,13 @@ export function taskProgress(progress: string | null, startedAt: string | null, 
   return { done, total, percent, elapsedMs, etaMs };
 }
 
+/**
+ * `taskProgress` for the task cards. Only these tasks count all their work. In the others an "n/m" is one step
+ * of many ("page 2/3" of one keyword, "Fixing (1/3)" of one CV): a bar and a finish time made from it are wrong.
+ */
+export const cardProgress = (task: { type: string; progress: string | null; started_at: string | null }, now = Date.now()): TaskProgressView =>
+  taskProgress(["score", "enrich"].includes(task.type) ? task.progress : null, task.started_at, now);
+
 /** What a task says while it runs, in the user's words. The first match wins. */
 const DOING: [RegExp, string][] = [
   [/^Extracting text from PDF/, "Lagi baca file-nya"],
@@ -34,11 +41,17 @@ const DOING: [RegExp, string][] = [
   [/^Scoring first/, "Nilai lokernya dulu"],
   [/^(Tailoring CV|Mapping requirements)/, "AI lagi nulis CV dan surat lamaran, beberapa menit"],
   [/^(Re-)?rendering/i, "Lagi bikin PDF-nya"],
+  [/^Coverage/, "Ada syarat yang belum kejawab, AI lagi benerin CV-nya"],
   [/^Researching/, "AI lagi riset perusahaannya, beberapa menit"],
 ];
 
 /** The line under a running task, or null for text that only means something in the terminal. */
-export const progressText = (progress: string | null): string | null => DOING.find(([re]) => re.test(progress ?? ""))?.[1] ?? null;
+export function progressText(progress: string | null): string | null {
+  // The scheduled search puts the company in front of each step: "[Acme] Rendering PDFs…".
+  const [, company, text] = /^(?:\[(.*?)\] (?=[A-Z]))?([\s\S]*)$/.exec(progress ?? "") ?? [];
+  const doing = DOING.find(([re]) => re.test(text ?? ""))?.[1];
+  return doing ? `${company ? `${company}: ` : ""}${doing}` : null;
+}
 
 /** 75_000 -> "1m 15s"; 3_900_000 -> "1h 5m"; under a minute -> "45s". */
 export function formatDuration(ms: number): string {

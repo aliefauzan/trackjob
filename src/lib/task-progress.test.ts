@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration, progressText, taskProgress, toastCards } from "./task-progress";
+import { cardProgress, formatDuration, progressText, taskProgress, toastCards } from "./task-progress";
 
 const start = "2026-12-03T05:00:00.000Z";
 const at = (sec: number) => Date.parse(start) + sec * 1000;
@@ -45,4 +45,18 @@ it("says what a task does in plain Indonesian, and keeps terminal lines out", ()
   expect(progressText("Researching Contoh and building your prep pack (takes a few minutes)…")).toMatch(/riset/);
   expect(progressText("Remote board failed — HTTP 500")).toBeNull();
   expect(progressText(null)).toBeNull();
+});
+
+describe("cardProgress", () => {
+  it("has a bar and a finish time only when the count is the whole task", () => {
+    const card = (type: string, progress: string) => cardProgress({ type, progress, started_at: start }, at(60)).percent;
+    expect(card("score", "Scored 20/80")).toBe(25);
+    expect(card("tailor", "Coverage 5/7, 2 issue(s). Fixing (1/3)…")).toBeNull();
+    expect(card("pipeline", '"Go" in Bali — page 2/3')).toBeNull();
+  });
+
+  it("says what the AI does while it fixes a CV, also in the scheduled search", () => {
+    expect(progressText("Coverage 5/7, 2 issue(s). Fixing (1/3)…")).toMatch(/benerin CV/);
+    expect(progressText("[Acme [ID]] Rendering PDFs…")).toBe("Acme [ID]: Lagi bikin PDF-nya");
+  });
 });

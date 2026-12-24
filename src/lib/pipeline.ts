@@ -6,7 +6,7 @@ import { ageDays, expireStaleJobs, filterReason, looksRemote, onsiteIsFine } fro
 import { checkCv2, cv2Schema, isCv2, readCv2Report, renderCv2Html, type CheckResult, type Cv2Report } from "./cv/cv2";
 import { cvFileName, htmlToPdf, pdfPageCount } from "./cv/pdf";
 import { declaredSkills, loadPortfolio, portfolioEvidence, type PortfolioAssets } from "./cv/portfolio";
-import { renderCoverLetterHtml, renderCvHtml } from "./cv/render";
+import { cvLanguage, renderCoverLetterHtml, renderCvHtml } from "./cv/render";
 import { buildPrepPack, cvToText, parseCv, reviseCv2, scoreJob, tailorCv2, tailorForJob, writeMessage, writeOutreach, type MessageKind } from "./llm/prompts";
 import { asRelation, CONNECT_NOTE_MAX, nextStep, readThread, type OutreachStep, type StoredSuggestions } from "./outreach";
 import * as repo from "./repo";
@@ -667,13 +667,12 @@ export async function renderDocument(docId: number) {
     repo.getJob(doc.job_id), getConfig("llm"), getConfig("applicant"), getProfile(),
   ]);
   if (!job) throw new Error(`Job ${doc.job_id} not found`);
-  const lang = repo.getMatch(job)?.language === "id" && llm.documentLanguage !== "en" ? "id" : "en";
   const name = applicant.fullName || profile.cv?.name || "Candidate";
   let html: string;
   let file: string;
   if (doc.kind === "cv") {
     const cv = cvSchema.parse(safeJson(doc.content));
-    html = renderCvHtml(cv, llm.documentLanguage === "id" ? "id" : lang);
+    html = renderCvHtml(cv, cvLanguage(llm.documentLanguage, repo.getMatch(job)?.language));
     file = cvFileName(cv.name || name, job.company, job.id, "CV");
   } else {
     html = renderCoverLetterHtml(doc.content, (await cvLetterName(job.id)) ?? name);

@@ -227,6 +227,12 @@ function Field({
 
 export function TextDocEditor({ initial, onSave, label = "Isi surat" }: { initial: string; label?: string; onSave: (text: string) => Promise<{ ok: boolean; error?: string }> }) {
   const [text, setText] = useState(initial);
+  const [shown, setShown] = useState(initial);
+  // The AI fixed this document while the page was open: show that version, unless there are edits of your own.
+  if (shown !== initial) {
+    setShown(initial);
+    if (text === shown) setText(initial);
+  }
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
