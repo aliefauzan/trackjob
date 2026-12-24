@@ -151,8 +151,8 @@ export function taskResult(t: Pick<TaskRow, "type" | "status" | "result">): stri
 const REPEATABLE = new Set<TaskType>(["pipeline", "scrape", "score", "tailor", "render_cv", "prep", "message", "outreach", "hunt", "hunt_source", "refilter", "enrich"]);
 
 /** Whether to offer "Coba lagi". `newer` = tasks started after this one: if the same work ran again since, there is nothing to repeat. */
-export function canRetry(t: Pick<TaskRow, "type" | "status" | "result" | "payload">, newer: Pick<TaskRow, "type" | "payload">[]): boolean {
-  return taskState(t) === "failed" && REPEATABLE.has(t.type) && parse(t.payload) != null && !newer.some((n) => n.type === t.type && n.payload === t.payload);
+export function canRetry(t: Pick<TaskRow, "id" | "type" | "status" | "result" | "payload">, newer: Pick<TaskRow, "type" | "payload">[]): boolean {
+  return taskState(t) === "failed" && REPEATABLE.has(t.type) && parse(t.payload) != null && !newer.some((n) => n.type === t.type && (n.payload === t.payload || parse(n.payload)?.retryOf === t.id));
 }
 
 export const taskPayload = (t: Pick<TaskRow, "payload">): Obj => parse(t.payload) ?? {};

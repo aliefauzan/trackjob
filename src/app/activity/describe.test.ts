@@ -3,7 +3,7 @@ import type { TaskRow } from "@/lib/types";
 import { canRetry, taskName, taskResult, taskState } from "./describe";
 
 const task = (type: TaskRow["type"], result: unknown = null, payload: unknown = {}, status: TaskRow["status"] = "done") =>
-  ({ type, status, payload: JSON.stringify(payload), result: result == null ? null : typeof result === "string" ? result : JSON.stringify(result) });
+  ({ id: 1, type, status, payload: JSON.stringify(payload), result: result == null ? null : typeof result === "string" ? result : JSON.stringify(result) });
 
 describe("taskName", () => {
   it.each([

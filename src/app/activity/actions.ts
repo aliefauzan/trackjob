@@ -13,8 +13,10 @@ export async function retryTask(id: number) {
   if (tasks[i].type === "score" && Array.isArray(payload.jobIds)) {
     // A rating that stopped half way: the jobs it did rate keep their rating, and cost nothing a second time.
     const jobs = await Promise.all(payload.jobIds.map((jobId) => repo.getJob(Number(jobId))));
-    payload.jobIds = jobs.filter((j) => j && !(j.scored_at && j.scored_at >= tasks[i].created_at)).map((j) => j!.id);
-    if (!(payload.jobIds as number[]).length) return { ok: true as const };
+    const left = jobs.filter((j) => j && !(j.scored_at && j.scored_at >= tasks[i].created_at)).map((j) => j!.id);
+    if (!left.length) return { ok: true as const };
+    // The shorter list is no longer the same payload: `retryOf` says whose work it goes on with.
+    if (left.length < payload.jobIds.length) Object.assign(payload, { jobIds: left, retryOf: id });
   }
   return runTask(tasks[i].type, payload);
 }

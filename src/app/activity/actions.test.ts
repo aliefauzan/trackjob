@@ -31,5 +31,10 @@ it("goes on with the jobs that a stopped rating left, and pays for no job twice"
   m.tasks = [{ ...failed, payload: '{"jobIds":[4,5,6]}' }];
   Object.assign(m.jobs, { 5: { id: 5, scored_at: "2026-01-02T10:01:00.000Z" }, 6: { id: 6, scored_at: "2025-12-01T00:00:00.000Z" } });
   await retryTask(1);
-  expect(m.runTask).toHaveBeenCalledWith("score", { jobIds: [4, 6] });
+  expect(m.runTask).toHaveBeenCalledWith("score", { jobIds: [4, 6], retryOf: 1 });
+  // The button of the first one goes away: its work goes on in the second.
+  m.runTask.mockClear();
+  m.tasks = [{ ...failed, id: 2, status: "queued", payload: '{"jobIds":[4,6],"retryOf":1}' }, ...m.tasks];
+  await retryTask(1);
+  expect(m.runTask).not.toHaveBeenCalled();
 });
