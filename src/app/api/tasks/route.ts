@@ -9,5 +9,9 @@ export async function GET() {
     .filter((task) => task.status === "done" || task.status === "failed")
     .slice(0, 20)
     .map(({ id, type, status, error }) => ({ id, type, status, error }));
-  return Response.json({ active, recent });
+  // A failure card is out of date once the same work was started again. A newer rating covers every older one.
+  const redone = tasks
+    .filter((t, i) => t.status === "failed" && tasks.slice(0, i).some((n) => n.type === t.type && (t.type === "score" || n.payload === t.payload)))
+    .map((t) => t.id);
+  return Response.json({ active, recent, redone });
 }
