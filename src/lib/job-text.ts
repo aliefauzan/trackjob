@@ -87,7 +87,10 @@ const STAGE_EVENT: Rule[] = [
   [/^Skipped manually$/i, "Lo lewati"],
   [/^Restored$/i, "Lo balikin ke daftar"],
   [/^Applied manually$/i, "Lamaran terkirim"],
-  [/^Tailored CV \+ cover letter generated$/i, "CV dan surat jadi, siap dikirim"],
+  [/^Tailored CV\b.* \+ cover letter generated$/i, "CV dan surat jadi, siap dikirim"],
+  [/^Marked applied from the browser extension$/i, "Lamaran terkirim, dicatat dari ekstensi"],
+  [/^Closed on LinkedIn/i, "Dilewati: Lokernya udah tutup"],
+  [/^(not reviewed within \d+ days)$/i, (m) => `Dilewati: ${skipReason(m[1])}`],
   [/^(?:Re-filter|Expired): ([\s\S]+)$/i, (m) => `Dilewati: ${skipReason(m[1])}`],
 ];
 
