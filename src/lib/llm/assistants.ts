@@ -1,4 +1,3 @@
-import os from "node:os";
 import { z } from "zod";
 import { currentOwnerId } from "../auth";
 import type { AssistantId, LlmConfig } from "../config";
@@ -7,7 +6,7 @@ import { getConfig, safeJson } from "../settings";
 import { runAntigravity } from "./antigravity";
 import { ASSISTANTS } from "./assistant-info";
 import { runClaude, sanitizedEnv } from "./claude";
-import { AssistantError, isLoginError, runCli, type AssistantCall } from "./cli";
+import { AssistantError, runCli, withWorkDir, type AssistantCall, type AssistantErrorKind } from "./cli";
 import { runCodex } from "./codex";
 
 export { ASSISTANTS } from "./assistant-info";
@@ -58,7 +57,7 @@ async function callAssistant<T extends z.ZodType>(llm: LlmConfig, work: Work, ca
     case "codex":
       return runCodex(call, { bin: llm.codexCliPath, model });
     case "antigravity":
-      if (!antigravityAllowed()) throw new AssistantError(ANTIGRAVITY_OFF);
+      if (!antigravityAllowed()) throw new AssistantError(ANTIGRAVITY_OFF, "disabled");
       return runAntigravity(call, { bin: llm.antigravityCliPath, model });
   }
 }
@@ -66,7 +65,8 @@ async function callAssistant<T extends z.ZodType>(llm: LlmConfig, work: Work, ca
 // --- Connection state ----------------------------------------------------------
 
 export type AssistantState = "connected" | "login" | "missing" | "error";
-export type AssistantStatus = { state: AssistantState; detail: string; at: string };
+/** `kind` says why it is not connected. */
+export type AssistantStatus = { state: AssistantState; kind?: AssistantErrorKind; detail: string; at: string };
 
 /** One row for the web app, the worker and the terminal: they are separate processes. */
 const STATUS_SETTING = "assistant_status";
@@ -89,10 +89,10 @@ export async function probeAssistant(id: AssistantId, llm: LlmConfig): Promise<A
     antigravity: { bin: llm.antigravityCliPath, args: ["--version"], env: process.env },
   }[id];
   try {
-    const res = await runCli({ label: short, ...cli, cwd: os.tmpdir(), timeoutMs: 20_000, installHint });
+    const res = await withWorkDir((cwd) => runCli({ label: short, ...cli, cwd, timeoutMs: 20_000, installHint }));
     // "Logged out" can be trusted. "Logged in" cannot: Codex says it even after its token was revoked.
     if (id !== "antigravity" && (res.code !== 0 || /not logged in|logged out|"loggedIn":\s*false/i.test(res.stdout + res.stderr))) {
-      return { state: "login", detail: `${short} is not logged in. Run \`${loginCommand}\`.`, at: at() };
+      return { state: "login", kind: "login", detail: `${short} is not logged in. Run \`${loginCommand}\`.`, at: at() };
     }
     await callAssistant({ ...llm, assistant: id }, "light", {
       schema: z.object({ ok: z.boolean() }),
@@ -114,8 +114,8 @@ export async function lastAssistantStatus(id: AssistantId): Promise<AssistantSta
 }
 
 function failedStatus(e: unknown): Omit<AssistantStatus, "at"> {
-  const detail = e instanceof Error ? e.message : String(e);
-  return { state: /CLI not found/.test(detail) ? "missing" : isLoginError(detail) ? "login" : "error", detail };
+  const kind = e instanceof AssistantError ? e.kind : "other";
+  return { state: kind === "login" || kind === "missing" ? kind : "error", kind, detail: e instanceof Error ? e.message : String(e) };
 }
 
 /** Stores what a normal call found. Skips the write when nothing changed, and never fails the call itself. */

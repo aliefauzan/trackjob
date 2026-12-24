@@ -52,6 +52,16 @@ describe("runClaude", () => {
     await expect(p).rejects.toThrow(/^Claude error: Failed to authenticate.*claude auth login/);
     await expect(p).rejects.toBeInstanceOf(ClaudeError);
     await expect(p).rejects.toBeInstanceOf(AssistantError);
+    await expect(p).rejects.toMatchObject({ kind: "login" });
+  });
+
+  it("never takes words in an answer for a login problem", async () => {
+    const strict = { ...call, schema: z.object({ ok: z.literal("401 not logged in") }) };
+    const mismatch = runClaude(strict, opts(fakeClaude({ structured_output: { ok: "sign in again" } }).bin));
+    await expect(mismatch).rejects.toThrow(/401 not logged in/);
+    await expect(mismatch).rejects.toMatchObject({ kind: "other" });
+    await expect(runClaude(call, opts(fakeClaude("401 not logged in").bin))).rejects.toMatchObject({ kind: "other" });
+    await expect(runClaude(call, opts(fakeClaude({ is_error: true, result: "overloaded" }).bin))).rejects.toMatchObject({ kind: "other" });
   });
 
   it("starts every error with the name of the assistant", async () => {

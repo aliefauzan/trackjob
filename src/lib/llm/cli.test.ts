@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AssistantError, blocksEveryCall, isLoginError, runCli } from "./cli";
+import { AssistantError, blocksEveryCall, isLoginError, runCli, withWorkDir } from "./cli";
 
 let dir: string;
 const script = (name: string, body: string) => {
@@ -21,10 +21,13 @@ describe("runCli", () => {
     const p = run({ label: "Antigravity", bin: "/tidak/ada/agy", installHint: "pasang agy" });
     await expect(p).rejects.toThrow('Antigravity CLI not found ("/tidak/ada/agy"). pasang agy');
     await expect(p).rejects.toBeInstanceOf(AssistantError);
+    await expect(p).rejects.toMatchObject({ kind: "missing" });
   });
 
   it("stops a CLI that takes too long", async () => {
-    await expect(run({ bin: script("sleep", "exec sleep 5"), timeoutMs: 200 })).rejects.toThrow(/^Codex CLI timed out/);
+    const p = run({ bin: script("sleep", "exec sleep 5"), timeoutMs: 200 });
+    await expect(p).rejects.toThrow(/^Codex CLI timed out/);
+    await expect(p).rejects.toMatchObject({ kind: "timeout" });
   });
 
   it("returns the exit code and both streams, and sends stdin whole", async () => {
@@ -52,10 +55,28 @@ describe("error kinds", () => {
     expect(isLoginError("Codex CLI timed out after 120s")).toBe(false);
   });
 
-  it("knows which errors every next call would hit too", () => {
-    expect(blocksEveryCall("Claude error: Not logged in")).toBe(true);
-    expect(blocksEveryCall('Codex CLI not found ("codex"). …')).toBe(true);
-    expect(blocksEveryCall("Antigravity error: not enabled for background work until …")).toBe(true);
-    expect(blocksEveryCall("Claude CLI timed out after 120s")).toBe(false);
+  it("stops a queue only for a kind every next call would hit, whatever the text says", () => {
+    for (const kind of ["login", "missing", "disabled"] as const) expect(blocksEveryCall(new AssistantError("x", kind))).toBe(true);
+    for (const kind of ["timeout", "other"] as const) expect(blocksEveryCall(new AssistantError("401 not logged in", kind))).toBe(false);
+    expect(blocksEveryCall(new AssistantError("401 not logged in"))).toBe(false);
+    expect(blocksEveryCall(new Error("Claude error: Not logged in"))).toBe(false);
+  });
+});
+
+describe("withWorkDir", () => {
+  it("gives a new, empty, private folder and removes it, also after a failure", async () => {
+    const seen: string[] = [];
+    const use = (fail: boolean) =>
+      withWorkDir(async (cwd) => {
+        seen.push(cwd);
+        expect(fs.readdirSync(cwd)).toEqual([]);
+        expect(fs.statSync(cwd).mode & 0o077).toBe(0);
+        fs.writeFileSync(path.join(cwd, "x"), "");
+        if (fail) throw new Error("boom");
+      });
+    await use(false);
+    await expect(use(true)).rejects.toThrow("boom");
+    expect(new Set(seen).size).toBe(2);
+    expect(seen.some((d) => fs.existsSync(d))).toBe(false);
   });
 });

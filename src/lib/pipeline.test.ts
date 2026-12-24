@@ -42,6 +42,7 @@ vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, portfolioEvi
 vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv", tailorForJob: m.tailorForJob }));
 vi.mock("./notify", () => ({ notifyQueue: async () => {} }));
 
+import { AssistantError } from "./llm/cli";
 import { runPipeline, scoreJobs } from "./pipeline";
 
 function fakeReporter() {
@@ -115,7 +116,7 @@ describe("scoreJobs", () => {
 
   it("stops the queue when the assistant is logged out, instead of failing 200 times", async () => {
     m.listJobs.mockImplementation(async () => many);
-    m.scoreJob.mockRejectedValue(new Error("Codex error: your refresh token was revoked"));
+    m.scoreJob.mockRejectedValue(new AssistantError("Codex error: your refresh token was revoked", "login"));
     const f = fakeReporter();
     await expect(scoreJobs(() => {}, undefined, f.reporter)).rejects.toThrow(/Codex error: your refresh token was revoked/);
     expect(m.scoreJob.mock.calls.length).toBeLessThanOrEqual(3);
@@ -125,7 +126,7 @@ describe("scoreJobs", () => {
   it("keeps the scores from before the login expired and says how many are left", async () => {
     m.listJobs.mockImplementation(async () => many);
     m.scoreJob.mockImplementation(async (j: { id: number }) => {
-      if (j.id > 10) throw new Error("Claude error: Not logged in");
+      if (j.id > 10) throw new AssistantError("Claude error: Not logged in", "login");
       return { score: 50 };
     });
     const notes: (string | undefined)[] = [];
@@ -135,6 +136,15 @@ describe("scoreJobs", () => {
     expect(res.scored).toBe(10);
     expect(res.failed).toBeLessThanOrEqual(3);
     expect(notes.at(-1)).toMatch(/scoring calls failed, 18\d not tried: Claude error: Not logged in/);
+  });
+
+  it("a job ad that quotes a login error does not stop the queue", async () => {
+    m.listJobs.mockImplementation(async () => many);
+    m.scoreJob.mockImplementation(async (j: { id: number }) => {
+      if (j.id === 1) throw new AssistantError("Codex returned data that doesn't match the schema: 401 not logged in, sign in again");
+      return { score: 50 };
+    });
+    expect(await scoreJobs(() => {})).toMatchObject({ scored: 199, failed: 1 });
   });
 
   it("goes on after a failure that concerns one job", async () => {

@@ -65,7 +65,9 @@ describe("runAntigravity", () => {
   it("says how to sign in when the login is missing", async () => {
     for (const exit of [0, 1]) {
       const cli = fakeAgy({ status: "ERROR", error: "authentication required" }, exit);
-      await expect(runAntigravity(call, { bin: cli.bin, model: "" })).rejects.toThrow(/^Antigravity error: authentication required.*`agy`/);
+      const p = runAntigravity(call, { bin: cli.bin, model: "" });
+      await expect(p).rejects.toThrow(/^Antigravity error: authentication required.*`agy`/);
+      await expect(p).rejects.toMatchObject({ kind: "login" });
     }
   });
 
@@ -75,6 +77,7 @@ describe("runAntigravity", () => {
     await expect(run(fakeAgy("not json"))).rejects.toThrow(/^Antigravity gave unexpected output: not json/);
     await expect(run(fakeAgy("", 2))).rejects.toThrow(/^Antigravity CLI exited 2/);
     await expect(run(fakeAgy({ status: "SUCCESS", structured_output: { ok: 1 } }))).rejects.toThrow(/^Antigravity returned data that doesn't match/);
+    await expect(run(fakeAgy({ status: "SUCCESS", response: "401 not logged in" }))).rejects.toMatchObject({ kind: "other" });
     await expect(run({ bin: "/tidak/ada/agy" })).rejects.toThrow(/^Antigravity CLI not found/);
   });
 });

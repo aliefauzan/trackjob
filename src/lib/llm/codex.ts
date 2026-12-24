@@ -1,9 +1,8 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { ASSISTANTS } from "./assistant-info";
-import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, runCli, type AssistantCall } from "./cli";
+import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, runCli, withWorkDir, type AssistantCall } from "./cli";
 import { withLocalContext } from "./local-context";
 import { dropNulls, toStrictSchema } from "./strict-schema";
 
@@ -24,16 +23,17 @@ const LOCKED_DOWN = [
   "features.computer_use=false",
   "features.hooks=false",
   "skills.include_instructions=false",
+  "project_doc_max_bytes=0",
 ].flatMap((setting) => ["-c", setting]);
 
 export async function runCodex<T extends z.ZodType>(call: AssistantCall<T>, o: { bin: string; model: string }): Promise<z.infer<T>> {
   const { short, loginCommand, installHint } = ASSISTANTS.codex;
   const jsonSchema: Record<string, unknown> = z.toJSONSchema(call.schema, { io: "output", target: "draft-7" });
   const web = (call.tools ?? []).some((tool) => tool === "WebSearch" || tool === "WebFetch");
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "trackjob-codex-"));
-  const schemaFile = path.join(cwd, "schema.json");
-  const answerFile = path.join(cwd, "answer.json");
-  try {
+  const stdin = `${call.system}\n\n${withLocalContext(call.prompt, call.addDirs)}`;
+  return withWorkDir(async (cwd) => {
+    const schemaFile = path.join(cwd, "schema.json");
+    const answerFile = path.join(cwd, "answer.json");
     fs.writeFileSync(schemaFile, JSON.stringify(toStrictSchema(jsonSchema)));
     const args = ["exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "-s", "read-only", ...LOCKED_DOWN];
     args.push("-c", `web_search="${web ? "live" : "disabled"}"`);
@@ -44,15 +44,16 @@ export async function runCodex<T extends z.ZodType>(call: AssistantCall<T>, o: {
       label: short,
       bin: o.bin,
       args,
-      stdin: `${call.system}\n\n${withLocalContext(call.prompt, call.addDirs)}`,
+      stdin,
       cwd,
       timeoutMs: call.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       installHint: `Install it (${installHint}), then run \`${loginCommand}\`.`,
     });
     const answer = fs.existsSync(answerFile) ? fs.readFileSync(answerFile, "utf8").trim() : "";
     if (code !== 0 || !answer) {
-      const msg = lastError(stderr);
-      throw new AssistantError(`${short} error: ${msg}${isLoginError(msg) ? ` — run \`${loginCommand}\` in a terminal.` : ""}`);
+      const { text, own } = lastError(stderr, stdin);
+      const login = code !== 0 && own && isLoginError(text);
+      throw new AssistantError(`${short} error: ${text}${login ? ` — run \`${loginCommand}\` in a terminal.` : ""}`, login ? "login" : "other");
     }
 
     let raw: unknown;
@@ -64,14 +65,14 @@ export async function runCodex<T extends z.ZodType>(call: AssistantCall<T>, o: {
     const parsed = call.schema.safeParse(dropNulls(raw, jsonSchema));
     if (!parsed.success) throw new AssistantError(`${short} returned data that doesn't match the schema: ${parsed.error.message.slice(0, 800)}`);
     return parsed.data;
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
-  }
+  });
 }
 
-/** Codex repeats the whole prompt on stderr, so only its last error line says what went wrong. */
-function lastError(stderr: string): string {
-  const lines = stderr.split("\n").map((l) => l.trim()).filter(Boolean);
-  const line = lines.findLast((l) => /^error:/i.test(l)) ?? lines.at(-1) ?? "no answer";
-  return line.replace(/^error:\s*/i, "").slice(0, 1000);
+/**
+ * Codex repeats the whole prompt on stderr and ends a failed run with its own "ERROR: …" line.
+ * `own` is true only for that line: without it, the text may come from the prompt.
+ */
+function lastError(stderr: string, prompt: string): { text: string; own: boolean } {
+  const line = stderr.replace(prompt.trim(), () => "").trimEnd().split("\n").at(-1)?.trim() || "no answer";
+  return { text: line.replace(/^error:\s*/i, "").slice(0, 1000), own: /^error:/i.test(line) };
 }

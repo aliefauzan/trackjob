@@ -10,7 +10,6 @@ import { getDb } from "../db";
 import { enrichAds, enrichLinkedin } from "../enrich";
 import { ASSISTANTS } from "../llm/assistant-info";
 import { activeAssistant, checkAssistant } from "../llm/assistants";
-import { blocksEveryCall } from "../llm/cli";
 import { scoreJobs, scrape, type ScrapeStats } from "../pipeline";
 import { refilterJobs } from "../refilter";
 import { formatDuration, taskProgress } from "../task-progress";
@@ -201,13 +200,13 @@ async function rateStep(opts: HuntOptions, progress: Progress, t: TrackedReporte
     return null;
   }
   if (assistant) {
-    const { state, detail } = await checkAssistant(assistant);
+    const { state, kind, detail } = await checkAssistant(assistant);
     if (state === "login") {
       progress(`Skipped: ${name} is not logged in. Run \`${ASSISTANTS[assistant].loginCommand}\`, then press Rate in the app.`);
       node.state("skipped", `${name} CLI is logged out`);
       return null;
     }
-    if (state !== "connected" && blocksEveryCall(detail)) {
+    if (kind === "missing" || kind === "disabled") {
       progress(`Skipped: ${detail}`);
       node.state("skipped", detail.slice(0, 200));
       return null;

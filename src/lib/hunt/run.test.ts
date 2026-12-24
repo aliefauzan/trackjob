@@ -11,7 +11,7 @@ const m = vi.hoisted(() => ({
   finishRun: vi.fn(async () => {}),
   resolveScrapeOverrides: vi.fn(async () => ({})),
   activeAssistant: vi.fn(async (): Promise<string | null> => "claude"),
-  checkAssistant: vi.fn(async () => ({ state: "connected", detail: "", at: "" })),
+  checkAssistant: vi.fn(async (): Promise<{ state: string; kind?: string; detail: string; at: string }> => ({ state: "connected", detail: "", at: "" })),
   query: vi.fn((text: string): unknown[] => {
     void text;
     return [];
@@ -166,7 +166,7 @@ describe("runHunt", () => {
   });
 
   it("rate is skipped when the Claude CLI is logged out", async () => {
-    m.checkAssistant.mockResolvedValue({ state: "login", detail: "", at: "" });
+    m.checkAssistant.mockResolvedValue({ state: "login", kind: "login", detail: "", at: "" });
     const f = fakeReporter();
     await runHunt(opts(), () => {}, f.reporter);
     expect(f.states.filter((s) => s.node === "rate").at(-1)).toMatchObject({ status: "skipped", note: "Claude CLI is logged out" });
@@ -175,7 +175,7 @@ describe("runHunt", () => {
 
   it("rate names the chosen assistant when it is logged out", async () => {
     m.activeAssistant.mockResolvedValue("codex");
-    m.checkAssistant.mockResolvedValue({ state: "login", detail: "", at: "" });
+    m.checkAssistant.mockResolvedValue({ state: "login", kind: "login", detail: "", at: "" });
     const f = fakeReporter();
     const lines: string[] = [];
     await runHunt(opts(), (l) => lines.push(l), f.reporter);
@@ -186,13 +186,14 @@ describe("runHunt", () => {
 
   it("rate is skipped when every call would fail, but not after a passing problem", async () => {
     m.activeAssistant.mockResolvedValue("antigravity");
-    for (const [state, detail, runs] of [
-      ["missing", 'Antigravity CLI not found ("agy"). Install it', 0],
-      ["error", "Antigravity error: not enabled for background work until …", 0],
-      ["error", "Antigravity CLI timed out after 60s", 1],
+    for (const [state, kind, detail, runs] of [
+      ["missing", "missing", 'Antigravity CLI not found ("agy"). Install it', 0],
+      ["error", "disabled", "Antigravity error: not enabled for background work until …", 0],
+      ["error", "timeout", "Antigravity CLI timed out after 60s", 1],
+      ["error", "other", "Antigravity returned data that doesn't match the schema: 401 not logged in", 1],
     ] as const) {
       m.scoreJobs.mockClear();
-      m.checkAssistant.mockResolvedValue({ state, detail, at: "" });
+      m.checkAssistant.mockResolvedValue({ state, kind, detail, at: "" });
       const lines: string[] = [];
       await runHunt(opts(), (l) => lines.push(l), fakeReporter().reporter);
       expect(m.scoreJobs).toHaveBeenCalledTimes(runs);

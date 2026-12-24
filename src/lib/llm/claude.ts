@@ -61,7 +61,7 @@ export async function runClaude<T extends z.ZodType>(
     timeoutMs: call.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     installHint: `Install Claude Code (${ASSISTANTS.claude.installHint}), then run \`${ASSISTANTS.claude.loginCommand}\`.`,
   });
-  if (code !== 0 && !stdout.trim()) throw new ClaudeError(`Claude CLI exited ${code}: ${stderr.slice(0, 1000)}`);
+  if (code !== 0 && !stdout.trim()) throw new ClaudeError(`Claude CLI exited ${code}: ${stderr.slice(0, 1000)}`, isLoginError(stderr) ? "login" : "other");
 
   let envelope: { is_error?: boolean; result?: string; structured_output?: unknown; subtype?: string };
   try {
@@ -71,12 +71,13 @@ export async function runClaude<T extends z.ZodType>(
   }
   if (envelope.is_error) {
     const msg = String(envelope.result ?? "");
-    const hint = isLoginError(msg)
+    const login = isLoginError(msg);
+    const hint = login
       ? ` — run \`${ASSISTANTS.claude.loginCommand}\` in a terminal (or check Settings → AI → 'Ignore ~/.claude/settings.json').`
       : "";
     // The CLI reports subtype "success" even for API errors such as an expired login.
     const kind = envelope.subtype && envelope.subtype !== "success" ? ` (${envelope.subtype})` : "";
-    throw new ClaudeError(`Claude error${kind}: ${msg.slice(0, 1000)}${hint}`);
+    throw new ClaudeError(`Claude error${kind}: ${msg.slice(0, 1000)}${hint}`, login ? "login" : "other");
   }
 
   const raw = envelope.structured_output ?? extractJson(envelope.result ?? "");

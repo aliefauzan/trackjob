@@ -501,7 +501,7 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
         failed++;
         lastError = (e as Error).message;
         node.error(`${job.company} · ${job.title}: ${lastError.slice(0, 200)}`);
-        if (blocksEveryCall(lastError)) queue.length = 0;
+        if (blocksEveryCall(e)) queue.length = 0;
         await repo.addEvent(job.id, "system", `Scoring failed: ${lastError.slice(0, 300)}`);
       }
       progress(`Scored ${++done}/${jobs.length}`);

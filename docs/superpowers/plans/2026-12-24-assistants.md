@@ -136,7 +136,9 @@ codex exec --skip-git-repo-check --ephemeral --ignore-user-config -s read-only
 ```
 
 - `features.view_image=false` wajib. Tanpa itu Codex 0.172 masih punya alat `view_image`, yang membaca file lokal mana pun walau shell sudah mati. Dibuktikan 24 Desember dengan server model palsu. `hooks` dan `skills` dimatikan supaya setelan pribadi user tidak ikut membentuk CV.
+- `project_doc_max_bytes=0` mencegah Codex membaca `AGENTS.md` dari folder di atas folder kerja sementara.
 - Codex mengulang seluruh prompt di stderr. Karena itu hanya baris `ERROR:` terakhir yang dibaca, supaya kata "authentication" di isi loker tidak dianggap login gagal.
+- `AssistantError.kind` (`login`, `missing`, `disabled`, `timeout`, `other`) menentukan apakah antrean berhenti dan status apa yang disimpan. Nilainya hanya diisi dari sinyal CLI sendiri, tidak pernah dari jawaban AI atau isi prompt. Mencocokkan teks (`isLoginError`) hanya boleh untuk menyusun pesan.
 - `web_search="live"` hanya kalau `call.tools` berisi `WebSearch` atau `WebFetch`.
 - Isi stdin: `call.system`, baris kosong, lalu `call.prompt`.
 - Folder di `call.addDirs` dibaca dengan `collectLocalContext` dan ditempel ke prompt.

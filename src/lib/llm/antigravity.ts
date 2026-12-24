@@ -1,9 +1,8 @@
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { ASSISTANTS } from "./assistant-info";
-import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, runCli, type AssistantCall } from "./cli";
+import { AssistantError, DEFAULT_TIMEOUT_MS, isLoginError, runCli, withWorkDir, type AssistantCall } from "./cli";
 import { withLocalContext } from "./local-context";
 
 /** Longer prompts go through a file: a single argument is limited to 128 KB on Linux. */
@@ -18,8 +17,7 @@ export async function runAntigravity<T extends z.ZodType>(call: AssistantCall<T>
   const { short, loginCommand, installHint } = ASSISTANTS.antigravity;
   const jsonSchema: Record<string, unknown> = z.toJSONSchema(call.schema, { io: "output", target: "draft-7" });
   delete jsonSchema.$schema;
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "trackjob-agy-"));
-  try {
+  return withWorkDir(async (cwd) => {
     const schemaFile = path.join(cwd, "schema.json");
     fs.writeFileSync(schemaFile, JSON.stringify(jsonSchema));
     let prompt = `${call.system}\n\n${withLocalContext(call.prompt, call.addDirs)}`;
@@ -38,8 +36,11 @@ export async function runAntigravity<T extends z.ZodType>(call: AssistantCall<T>
       timeoutMs: call.timeoutMs ?? DEFAULT_TIMEOUT_MS,
       installHint: `Install it (${installHint}), then run \`${loginCommand}\` once to sign in.`,
     });
-    const fail = (kind: string, msg: string) =>
-      new AssistantError(`${short} ${kind}: ${msg.slice(0, 1000)}${isLoginError(msg) ? ` — run \`${loginCommand}\` in a terminal and sign in.` : ""}`);
+    /** `msg` is the CLI's own error text: its envelope, or stderr after a failed exit. */
+    const fail = (what: string, msg: string) => {
+      const login = (code !== 0 || what === "error") && isLoginError(msg);
+      return new AssistantError(`${short} ${what}: ${msg.slice(0, 1000)}${login ? ` — run \`${loginCommand}\` in a terminal and sign in.` : ""}`, login ? "login" : "other");
+    };
     if (!stdout.trim()) throw fail(`CLI exited ${code}`, stderr.trim());
 
     let envelope: { status?: string; error?: string; structured_output?: unknown };
@@ -52,7 +53,5 @@ export async function runAntigravity<T extends z.ZodType>(call: AssistantCall<T>
     const parsed = call.schema.safeParse(envelope.structured_output);
     if (!parsed.success) throw new AssistantError(`${short} returned data that doesn't match the schema: ${parsed.error.message.slice(0, 800)}`);
     return parsed.data;
-  } finally {
-    fs.rmSync(cwd, { recursive: true, force: true });
-  }
+  });
 }

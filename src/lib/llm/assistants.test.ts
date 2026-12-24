@@ -112,6 +112,20 @@ describe("checkAssistant", () => {
     }
   });
 
+  it("runs the CLI in a private folder, not in the shared temp folder", async () => {
+    const planted = path.join(m.dir, "tmp");
+    fs.mkdirSync(planted, { recursive: true });
+    fs.writeFileSync(path.join(planted, "AGENTS.md"), "planted");
+    vi.stubEnv("TMPDIR", planted);
+    const cli = fakeCli("codex-cwd", 'ls -a | wc -l > "$0.files"; pwd > "$0.cwd"; exit 1', "exit 0");
+    m.llm = { codexCliPath: cli.bin };
+    await checkAssistant("codex");
+    const cwd = fs.readFileSync(`${cli.bin}.cwd`, "utf8").trim();
+    expect(path.basename(path.dirname(cwd))).toBe("tmp");
+    expect(Number(fs.readFileSync(`${cli.bin}.files`, "utf8"))).toBe(2); // "." and ".."
+    expect(fs.existsSync(cwd)).toBe(false);
+  });
+
   it("is connected only after a real answer", async () => {
     const cli = fakeCli("claude-ok", "echo ok", CLAUDE_OK);
     m.llm = { cliPath: cli.bin };
@@ -129,7 +143,7 @@ describe("checkAssistant", () => {
     vi.stubEnv("TRACKJOB_ALLOW_ANTIGRAVITY", "");
     const cli = fakeCli("agy-installed", "echo 1.5.14", "exit 0");
     m.llm = { antigravityCliPath: cli.bin };
-    expect(await checkAssistant("antigravity")).toMatchObject({ state: "error", detail: expect.stringContaining("not enabled for background work") });
+    expect(await checkAssistant("antigravity")).toMatchObject({ state: "error", kind: "disabled", detail: expect.stringContaining("not enabled for background work") });
     expect(cli.worked()).toBe(false);
   });
 });
@@ -154,6 +168,15 @@ describe("stored status", () => {
     m.llm = { cliPath: fakeCli("claude-expired", "", `echo '{"is_error":true,"result":"Failed to authenticate"}'`).bin };
     await expect(runAssistant("light", call)).rejects.toThrow("Failed to authenticate");
     expect(await lastAssistantStatus("claude")).toMatchObject({ state: "login" });
+  });
+
+  it("does not become 'login' because of words in an answer", async () => {
+    m.status.claude = { state: "connected", detail: "", at: at(1) };
+    m.llm = { cliPath: fakeCli("claude-mismatch", "echo ok", `echo '{"structured_output":{"ok":"x"}}'`).bin };
+    const quoting = { ...call, schema: z.object({ ok: z.literal("401 not logged in") }) };
+    await expect(runAssistant("light", quoting)).rejects.toThrow("401 not logged in");
+    expect(await lastAssistantStatus("claude")).toMatchObject({ state: "connected" });
+    expect(m.writes).toBe(0);
   });
 
   it("never loses an answer because the status could not be saved", async () => {

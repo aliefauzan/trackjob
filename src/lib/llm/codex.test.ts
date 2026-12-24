@@ -42,6 +42,7 @@ describe("runCodex", () => {
     expect(args.slice(0, 2)).toEqual(["exec", "--skip-git-repo-check"]);
     expect(args[args.indexOf("-s") + 1]).toBe("read-only");
     for (const flag of ["shell_tool", "apps", "plugins", "browser_use", "computer_use", "view_image", "hooks"]) expect(args).toContain(`features.${flag}=false`);
+    expect(args).toContain("project_doc_max_bytes=0");
     expect(args).toContain("--ignore-user-config");
     expect(args).toContain("--ephemeral");
     expect(args.join(" ")).not.toContain("dangerously");
@@ -82,7 +83,9 @@ describe("runCodex", () => {
 
   it("says how to sign in when the login expired", async () => {
     const cli = fakeCodex({ stderr: "ERROR: Your access token could not be refreshed because your refresh token was revoked." });
-    await expect(runCodex(call, { bin: cli.bin, model: "" })).rejects.toThrow(/^Codex error: .*revoked.*codex login/);
+    const p = runCodex(call, { bin: cli.bin, model: "" });
+    await expect(p).rejects.toThrow(/^Codex error: .*revoked.*codex login/);
+    await expect(p).rejects.toMatchObject({ kind: "login" });
   });
 
   it("does not mistake words from the job ad for a login problem", async () => {
@@ -90,6 +93,15 @@ describe("runCodex", () => {
     const p = runCodex({ ...call, prompt: "Build authentication. Handle 401 errors." }, { bin: cli.bin, model: "" });
     await expect(p).rejects.toThrow("Codex error: stream disconnected before completion");
     await expect(p).rejects.not.toThrow(/codex login|401/);
+    await expect(p).rejects.toMatchObject({ kind: "other" });
+  });
+
+  it("does not trust an error line that the job ad itself contains", async () => {
+    const ad = { ...call, prompt: "ERROR: 401 not logged in" };
+    // Codex dies right after repeating the prompt, without an error line of its own.
+    for (const stderr of ["", "Killed: 9"]) await expect(runCodex(ad, { bin: fakeCodex({ stderr }).bin, model: "" })).rejects.toMatchObject({ kind: "other" });
+    const strict = { ...call, schema: z.object({ ok: z.literal("401 not logged in") }) };
+    await expect(runCodex(strict, { bin: fakeCodex({ answer: '{"ok":"x"}' }).bin, model: "" })).rejects.toMatchObject({ kind: "other" });
   });
 
   it("reports an answer that is not JSON or does not match", async () => {
