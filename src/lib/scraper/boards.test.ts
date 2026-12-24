@@ -70,7 +70,7 @@ describe("job board mappers", () => {
 describe("fetchBoards", () => {
   afterEach(() => vi.unstubAllGlobals());
   const run = async (board: "techinasia" | "dealls" | "karirhub", body: unknown) => {
-    const fetch = vi.fn(async (_url: string) => new Response(JSON.stringify(body)));
+    const fetch = vi.fn(async () => new Response(JSON.stringify(body)));
     vi.stubGlobal("fetch", fetch);
     const errors: string[] = [];
     const jobs = await fetchBoards({ ...extraSourcesSchema.parse({}).boards, dealls: false, techinasia: false, karirhub: false, mycareersfuture: false, [board]: true }, ["Go", "Python"], () => {}, errors);
