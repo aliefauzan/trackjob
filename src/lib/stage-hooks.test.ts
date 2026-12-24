@@ -47,6 +47,15 @@ it("keeps what the undo takes off on the timeline, also next to a note", async (
   expect(m.setStage).toHaveBeenCalledWith(1, "ready", expect.stringMatching(/^Salah geser\. Batal terkirim.*14 Des 2026, interview 29 Des 2026.*Baca materi$/));
 });
 
+it("keeps the task and the last day of a test on the timeline when the job goes on, and no plain follow-up", async () => {
+  m.job = { id: 1, stage: "assessment", applied_at: "2026-12-14T04:00:00Z", todo: "Kerjain tes", next_action_at: "2027-01-08T04:00:00Z", next_action_note: null };
+  await changeStage(1, "offer");
+  expect(m.setStage).toHaveBeenLastCalledWith(1, "offer", "Tadinya dicatat langkah: Kerjain tes, tanggal 8 Jan 2027");
+  m.job = { id: 1, stage: "applied", applied_at: "2026-12-14T04:00:00Z", next_action_at: "2027-01-08T04:00:00Z", next_action_note: "Follow-up kalau belum dibalas" };
+  await changeStage(1, "assessment");
+  expect(m.setStage).toHaveBeenLastCalledWith(1, "assessment", undefined);
+});
+
 it("does nothing for a deleted job, and no second prep when the stage stays the same", async () => {
   m.job = undefined;
   await changeStage(1, "interview_hr");

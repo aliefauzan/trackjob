@@ -1,4 +1,4 @@
-import { closeApplyRun, FOLLOW_UP_NOTE, reopenSentRun, runStatusForStage, stagePatch } from "./apply-runs";
+import { closeApplyRun, FOLLOW_UP_NOTE, isFollowUpNote, reopenSentRun, runStatusForStage, stagePatch } from "./apply-runs";
 import { cancelQueuedForJob, enqueueTask, getJob, setStage, updateJob, waitingVacancies } from "./repo";
 import { copiesOf } from "./same-vacancy";
 import { getConfig, getProfile } from "./settings";
@@ -11,13 +11,19 @@ export async function changeStage(jobId: number, stage: Stage, message?: string)
   if (!before) return undefined;
   const patch = stagePatch(before, stage);
   const unsent = "applied_at" in patch;
+  const date = (iso: string) => new Date(iso).toLocaleDateString("id-ID", { dateStyle: "medium" });
+  // A task and its last day also go when a test turns into an interview or an offer.
+  const step = [
+    before.todo && patch.todo === null && `langkah: ${before.todo}`,
+    before.next_action_at && patch.next_action_at === null && !isFollowUpNote(before.next_action_note) && `tanggal ${date(before.next_action_at)}`,
+  ];
   // These go off the job, so the timeline keeps them: a card dropped in the wrong column can be put right.
   const lost = [
-    before.applied_at && `terkirim ${new Date(before.applied_at).toLocaleDateString("id-ID", { dateStyle: "medium" })}`,
-    before.interview_at && `interview ${new Date(before.interview_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`,
-    before.todo && `langkah: ${before.todo}`,
+    before.applied_at && unsent && `terkirim ${date(before.applied_at)}`,
+    before.interview_at && unsent && `interview ${new Date(before.interview_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`,
+    ...step,
   ].filter(Boolean).join(", ");
-  const undone = unsent && lost ? `Batal terkirim. Tadinya dicatat ${lost}` : null;
+  const undone = lost ? `${unsent ? "Batal terkirim. " : ""}Tadinya dicatat ${lost}` : null;
   const after = await setStage(jobId, stage, [message, undone].filter(Boolean).join(". ") || undefined);
   if (Object.keys(patch).length) await updateJob(jobId, patch);
   const runStatus = runStatusForStage(stage);
