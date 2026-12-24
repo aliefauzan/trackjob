@@ -8,7 +8,8 @@ describe("isCourse", () => {
   it("is a page that sells lessons, not work at a school and not an internship", () => {
     expect(isCourse("IT Bootcamp Software Developer", "")).toBe(true);
     expect(isCourse("Golang Backend Engineer", "Program Backend Golang membekali kamu pemahaman backend.")).toBe(true);
-    expect(isCourse("Bootcamp Instructor Web Development", "")).toBe(false);
+    for (const t of ["Bootcamp Digital Marketing", "Digital Marketing Bootcamp Batch 12", "Bootcamp Product Manager", "Kursus Admin Perkantoran"]) expect(isCourse(t, "")).toBe(true);
+    for (const t of ["Bootcamp Instructor Web Development", "Bootcamp Manager", "Admin Bootcamp"]) expect(isCourse(t, "")).toBe(false);
     expect(isCourse("Backend Developer Intern", "Program ini membekali kamu dengan pengalaman kerja.")).toBe(false);
     expect(isCourse("Software Engineer", "Program magang ini akan membekali peserta dengan pengalaman kerja nyata.")).toBe(false);
   });

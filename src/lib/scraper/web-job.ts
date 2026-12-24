@@ -27,8 +27,11 @@ export function isListPage(title: string): boolean {
   );
 }
 
-/** Work at a school, or work where you learn: "Bootcamp Instructor", "Program magang ini membekali kamu …". */
-const COURSE_WORK = /\b(instructor|instruktur|mentor|teacher|pengajar|tutor|trainer|manager|coordinator|koordinator|staff|admin|sales|marketing|magang|intern(?:ship)?|trainee|apprentice(?:ship)?)\b/i;
+/**
+ * Work at a school, or work where you learn: "Bootcamp Instructor", "Program magang ini membekali kamu …".
+ * Not "marketing", "admin" or "product manager" alone: "Bootcamp Digital Marketing" teaches those.
+ */
+const COURSE_WORK = /\b(instructor|instruktur|mentor|teacher|pengajar|tutor|trainer|coordinator|koordinator|staff|executive|magang|intern(?:ship)?|trainee|apprentice(?:ship)?)\b|\bbootcamp (?:program )?(?:manager|admin)\b|\badmin bootcamp$/i;
 
 /** Sells or gives lessons instead of a job: "Bootcamp Data", "Program Backend Golang membekali kamu …". */
 export function isCourse(title: string, text: string): boolean {
