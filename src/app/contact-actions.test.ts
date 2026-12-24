@@ -1,11 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ job: {} as Record<string, unknown>, updateJob: vi.fn(async () => {}), addContact: vi.fn(async () => 3) }));
+const m = vi.hoisted(() => ({ others: [] as { name: string }[], job: {} as Record<string, unknown>, updateJob: vi.fn(async () => {}), addContact: vi.fn(async () => 3) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/db", () => ({ getDb: vi.fn(), UPLOAD_DIR: "/tmp", CV_DIR: "/tmp", DATA_DIR: "/tmp", BROWSER_PROFILE_DIR: "/tmp" }));
-vi.mock("@/lib/repo", () => ({ getJob: async () => m.job, updateJob: m.updateJob, addContact: m.addContact, getContact: async () => ({ id: 3, job_id: 7, name: "Rina" }), deleteContact: async () => {} }));
+vi.mock("@/lib/repo", () => ({ getJob: async () => m.job, updateJob: m.updateJob, addContact: m.addContact, getContact: async () => ({ id: 3, job_id: 7, name: "Rina" }), deleteContact: async () => {}, updateContact: async () => {}, listContacts: async () => m.others }));
 
-const { addContact, removeContact } = await import("./actions");
+const { addContact, removeContact, updateContactDetails } = await import("./actions");
 const rina = () => {
   const f = new FormData();
   f.set("name", "Rina");
@@ -13,6 +13,7 @@ const rina = () => {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  m.others = [];
   m.job = { id: 7, contact_name: null, contact_email: null };
 });
 
@@ -29,6 +30,24 @@ it("keeps a contact that is there, and takes off only its own", async () => {
   m.job.contact_name = "Rina";
   await removeContact(3);
   expect(m.updateJob).toHaveBeenCalledWith(7, { contact_name: null });
+});
+
+it("a corrected name also changes in Info, unless Info names someone else", async () => {
+  const f = new FormData();
+  f.set("name", "Rina Contoh");
+  m.job.contact_name = "Budi";
+  await updateContactDetails(3, f);
+  expect(m.updateJob).not.toHaveBeenCalled();
+  m.job.contact_name = "Rina";
+  await updateContactDetails(3, f);
+  expect(m.updateJob).toHaveBeenCalledWith(7, { contact_name: "Rina Contoh" });
+});
+
+it("with someone else still in Kontak, the follow-up goes to them", async () => {
+  m.job.contact_name = "Rina";
+  m.others = [{ name: "Citra" }];
+  await removeContact(3);
+  expect(m.updateJob).toHaveBeenCalledWith(7, { contact_name: "Citra" });
 });
 
 it("says that a LinkedIn link is wrong instead of leaving it out", async () => {

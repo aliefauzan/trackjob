@@ -427,7 +427,11 @@ export async function updateContactDetails(contactId: number, formData: FormData
   const fields = contactFields(formData);
   const error = contactProblem(fields, formData);
   if (error) return { ok: false as const, error };
+  const before = await repo.getContact(contactId);
   await repo.updateContact(contactId, fields);
+  // The name that addContact put on the job goes along, or Info and Hari ini keep the old one, also after "Hapus orang ini".
+  const job = before && before.name !== fields.name && (await repo.getJob(before.job_id));
+  if (job && job.contact_name === before.name) await repo.updateJob(job.id, { contact_name: fields.name });
   refresh();
 }
 
@@ -451,7 +455,8 @@ export async function removeContact(contactId: number) {
   const contact = await repo.getContact(contactId);
   await repo.deleteContact(contactId);
   const job = contact && (await repo.getJob(contact.job_id));
-  if (job && !job.contact_email && job.contact_name === contact.name) await repo.updateJob(job.id, { contact_name: null });
+  // Someone else is still there to write to: without a name the follow-up would leave Hari ini.
+  if (job && !job.contact_email && job.contact_name === contact.name) await repo.updateJob(job.id, { contact_name: (await repo.listContacts(job.id))[0]?.name ?? null });
   refresh();
 }
 
