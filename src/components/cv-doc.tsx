@@ -1,10 +1,10 @@
 "use client";
 
-import { ExternalLink, Loader2 } from "lucide-react";
+import { ExternalLink, FileText, Link2, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { setCvDoc } from "@/app/actions";
 
-/** The CV actually sent for a job: a tab in the CV Google Doc. Link it here so Apply and Track can open it. */
+/** The CV actually sent for a job: a tab in the CV Google Doc. Link it here so Lamaran can open the right one. */
 export function CvDocForm({ jobId, url, label, docUrl }: { jobId: number; url: string | null; label: string | null; docUrl: string }) {
   const [editing, setEditing] = useState(!url);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -12,68 +12,57 @@ export function CvDocForm({ jobId, url, label, docUrl }: { jobId: number; url: s
 
   if (url && !editing) {
     return (
-      <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span>
-          CV sent: <strong>{label || "CV tab"}</strong>
-        </span>
-        <a href={url} target="_blank" rel="noreferrer" className="btn btn-sm btn-primary">
-          <ExternalLink aria-hidden className="size-3" /> Open in Google Docs
-        </a>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditing(true)}>
-          Change
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
+        <span aria-hidden className="flex size-[38px] shrink-0 items-center justify-center rounded-[10px] border border-border"><FileText className="size-[18px]" strokeWidth={1.8} /></span>
+        <p className="min-w-[min(100%,12rem)] flex-1 text-[15px] leading-[21px] font-semibold [overflow-wrap:anywhere]">{label || "Tab CV"}</p>
+        <button type="button" className="btn" onClick={() => setEditing(true)}>
+          <Link2 aria-hidden className="size-3.5" /> Ganti tab
         </button>
-        <span role="status" className="text-xs text-emerald-700">{msg?.ok ? msg.text : ""}</span>
+        <a href={url} target="_blank" rel="noreferrer" className="btn btn-primary">
+          <ExternalLink aria-hidden className="size-3.5" /> Buka di Google Docs
+        </a>
+        <span role="status" className="sr-only">{msg?.ok ? msg.text : ""}</span>
       </div>
     );
   }
 
   return (
     <form
-      action={(fd) =>
+      // onSubmit, not action: a form action clears what you typed when the server rejects it.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
         start(async () => {
           const res = await setCvDoc(jobId, fd);
           if (res.ok) {
-            setMsg({ ok: true, text: "Saved." });
+            setMsg({ ok: true, text: "Tersimpan." });
             setEditing(false);
           } else setMsg({ ok: false, text: res.error });
-        })
-      }
-      className="space-y-2"
+        });
+      }}
+      className="space-y-3"
     >
-      <p className="text-[13px] text-muted-foreground">
-        The CV you send lives as a tab in your{" "}
-        {docUrl ? (
-          <a href={docUrl} target="_blank" rel="noreferrer" className="link">
-            CV Google Doc
-          </a>
-        ) : (
-          "CV Google Doc"
-        )}
-        . Paste that tab&apos;s link (or its id, like t.ur9lqrsawbby) so Apply and Track open the right CV.
+      <p className="text-[14px] leading-5 text-muted-foreground">
+        Tempel link tab CV yang lo kirim dari{" "}
+        {docUrl ? <a href={docUrl} target="_blank" rel="noreferrer" className="link">Google Docs CV lo</a> : "Google Docs CV lo"}, biar gampang dicari lagi.
       </p>
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="min-w-0 flex-1 basis-64">
-          <label htmlFor={`cv-doc-url-${jobId}`} className="label">
-            CV tab link
-          </label>
-          <input id={`cv-doc-url-${jobId}`} name="cv_doc_url" type="text" inputMode="url" defaultValue={url ?? ""} placeholder="https://docs.google.com/document/d/…?tab=t.…" className="input" />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor={`cv-doc-url-${jobId}`} className="label">Link tab CV</label>
+          <input id={`cv-doc-url-${jobId}`} name="cv_doc_url" type="text" inputMode="url" defaultValue={url ?? ""} placeholder="https://docs.google.com/…?tab=t.…" className="input" />
         </div>
-        <div className="min-w-0 basis-56">
-          <label htmlFor={`cv-doc-label-${jobId}`} className="label">
-            Tab name
-          </label>
-          <input id={`cv-doc-label-${jobId}`} name="cv_doc_label" defaultValue={label ?? ""} placeholder="e.g. CV - NGH AI Automation" className="input" />
+        <div>
+          <label htmlFor={`cv-doc-label-${jobId}`} className="label">Nama tab</label>
+          <input id={`cv-doc-label-${jobId}`} name="cv_doc_label" defaultValue={label ?? ""} placeholder="Misalnya CV - Acme Backend" className="input" />
         </div>
-        <button className="btn btn-primary" disabled={pending}>
-          {pending && <Loader2 className="size-3.5 animate-spin" />} Save CV link
-        </button>
-        {url && (
-          <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>
-            Cancel
-          </button>
-        )}
       </div>
-      <span role="status" className={`text-xs ${msg?.ok ? "text-emerald-700" : "text-red-700"}`}>{msg?.text}</span>
+      {msg && !msg.ok && <p role="alert" className="text-[14px] text-destructive">{msg.text}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        {url && <button type="button" className="btn" onClick={() => setEditing(false)}>Batal</button>}
+        <button className="btn btn-primary" disabled={pending}>
+          {pending && <Loader2 aria-hidden className="size-3.5 animate-spin" />} Simpan link
+        </button>
+      </div>
     </form>
   );
 }
