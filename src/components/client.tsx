@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useTransition, type ComponentProps, type R
 import { cancelTask, runTask } from "@/app/actions";
 import { type TaskRow, type TaskType } from "@/lib/types";
 import { failureCard } from "@/lib/task-failure";
+import { laterRefresh } from "./later-refresh";
 import { reach, reachError, sentToLogin } from "./offline";
 import { ageLabel, toDate } from "./ui";
 import { cardProgress, finishClock, formatDuration, progressText, STUCK_QUEUE_MS, toastCards } from "@/lib/task-progress";
@@ -93,6 +94,7 @@ export function TaskWatcher() {
 
   useEffect(() => {
     let stop = false;
+    const page = laterRefresh(() => router.refresh());
     const poll = async (): Promise<boolean> => {
       try {
         const res = await fetch("/api/tasks", { cache: "no-store" });
@@ -107,13 +109,15 @@ export function TaskWatcher() {
         // Only after an answer, because a refresh without a server replaces the page with an error.
         if (wasHidden.current && document.visibilityState === "visible") {
           wasHidden.current = false;
-          router.refresh();
+          page.want();
         }
+        // A refresh that waited for a dialog: closing one asks for a poll (see Modal).
+        page.flush();
         setActive(data.active);
         setNow(Date.now());
         const fresh = seen.current ? data.recent.filter((r) => !seen.current!.has(r.id)) : [];
         if (fresh.length) {
-          router.refresh();
+          page.want();
           const newFailures = fresh.filter((r) => r.status === "failed").map((r) => ({ id: r.id, type: r.type, error: r.error }));
           // Keep failures you have not dismissed yet; add the new ones.
           if (newFailures.length) setFailed((x) => [...x.filter((f) => !newFailures.some((n) => n.id === f.id)), ...newFailures]);
