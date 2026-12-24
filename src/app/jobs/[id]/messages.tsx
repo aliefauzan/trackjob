@@ -1,5 +1,6 @@
 import { Loader2, Mail } from "lucide-react";
 import { runTask } from "@/app/actions";
+import { TaskForm } from "@/components/client";
 import { CopyButton } from "@/components/cv-editor";
 import { SectionHead, timeAgo } from "@/components/ui";
 import { messageKind, messageTitle } from "@/lib/job-text";
@@ -14,11 +15,11 @@ export async function Messages({ job, writing, drafts }: { job: JobRow; writing:
   const messages = (await repo.listDocuments(job.id)).filter((d) => d.kind === "message");
   return (
     <div className="min-w-0 space-y-3.5">
-      <form
+      <TaskForm
         className="card card-pad"
         action={async (fd: FormData) => {
           "use server";
-          await runTask("message", { jobId: job.id, kind: String(fd.get("kind")), context: String(fd.get("context") ?? "") });
+          return runTask("message", { jobId: job.id, kind: String(fd.get("kind")), context: String(fd.get("context") ?? "") });
         }}
       >
         <fieldset>
@@ -39,7 +40,7 @@ export async function Messages({ job, writing, drafts }: { job: JobRow; writing:
             {writing && <Loader2 aria-hidden className="size-3.5 animate-spin" />} {writing ? "Lagi ditulis…" : "Buatin pesan"}
           </button>
         </div>
-      </form>
+      </TaskForm>
 
       {drafts.map((d) => (
         <section key={d.id} className="card card-pad flex flex-wrap items-center justify-between gap-3">

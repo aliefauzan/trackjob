@@ -479,7 +479,7 @@ export async function activeTasksForJob(jobId: number): Promise<TaskRow[]> {
   const ownerId = await currentOwnerId();
   return getDb()<TaskRow[]>`
     select * from tasks where owner_id = ${ownerId} and status in ('queued', 'running')
-    and (payload::jsonb ->> 'jobId')::integer = ${jobId} order by id
+    and ((payload::jsonb ->> 'jobId')::integer = ${jobId} or payload::jsonb -> 'jobIds' @> to_jsonb(${jobId}::integer)) order by id
   `;
 }
 

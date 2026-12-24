@@ -68,6 +68,7 @@ export function PrepView({ row }: { row: PrepRow }) {
           <section className="rounded-[14px] bg-muted p-[18px] max-md:[&_label]:min-h-10 max-md:[&_label]:items-center">
             <h3 className="mb-2 text-[15px] leading-[21px] font-semibold text-[#45413f]">Cek sebelum mulai</h3>
             <Checklist
+              key={row.id}
               items={p.checklist}
               done={done}
               onChange={async (d) => {

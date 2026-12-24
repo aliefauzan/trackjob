@@ -33,6 +33,9 @@ const HEADINGS = {
   },
 };
 
+/** Language of the headings of a master-CV document: the preview and the PDF must agree. */
+export const cvLanguage = (setting: "auto" | "en" | "id", posting: "en" | "id" | undefined): "en" | "id" => (setting === "auto" ? (posting ?? "en") : setting);
+
 /** "Label: rest" / "Title – rest" → bold label, plain rest. */
 function leadBold(text: string): string {
   const m = /^(.{2,80}?)(:\s|\s[–—-]\s)([\s\S]+)$/.exec(text);

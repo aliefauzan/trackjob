@@ -30,4 +30,20 @@ describe.skipIf(!enabled)("queryStats against the local database", () => {
     const stats = await runAsOwner(owner.id, () => queryStats(60));
     expect(stats.filter((s) => s.query.startsWith(KEY))).toMatchObject([{ query: KEY, jobs: 3 }]);
   });
+
+  it("finds the rating of a job, alone or in a batch", async () => {
+    const { getDb } = await import("./db");
+    const { runAsOwner } = await import("./auth");
+    const { activeTasksForJob } = await import("./repo");
+    const sql = getDb();
+    const [owner] = await sql<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
+    // Stays "running" so that no worker picks it up. The ids belong to no job.
+    const [task] = await sql<{ id: number }[]>`insert into tasks (owner_id, type, payload, status) values (${owner.id}, 'score', '{"jobIds":[2000000001,2000000002]}', 'running') returning id`;
+    try {
+      const ids = (job: number) => runAsOwner(owner.id, async () => (await activeTasksForJob(job)).map((t) => t.id));
+      expect([await ids(2000000002), await ids(2000000003)]).toEqual([[task.id], []]);
+    } finally {
+      await sql`delete from tasks where id = ${task.id}`;
+    }
+  });
 });

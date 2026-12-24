@@ -263,7 +263,8 @@ function OtherRun({ run, graph }: { run: HuntRun; graph: RunState["graph"] }) {
             ["Jenis", KIND_NAME[run.kind]],
             ["Mulai dari", ORIGIN_NAME[run.origin]],
             ["Sampai mana", p?.total ? `${num(p.done!)} dari ${num(p.total)} loker` : null],
-            ["Dicek", node?.counts.seen ? `${num(node.counts.seen)} loker` : null],
+            // A rating counts its whole list as "seen" at the start: "Sampai mana" says how far it came.
+            ["Dicek", id !== "rate" && node?.counts.seen ? `${num(node.counts.seen)} loker` : null],
             ["Dibuang", node?.counts.filtered ? `${num(node.counts.filtered)} loker` : null],
             ["Gagal dicek", node?.counts.errors ? `${num(node.counts.errors)} loker` : null],
             ["Pesan error", typeof run.totals?.error === "string" ? run.totals.error : null],

@@ -106,6 +106,14 @@ describe("runSteps", () => {
     expect(runSteps(view(events, { run: run({ status: "done" }) }))[0].state).toBe("done");
   });
 
+  it("an automatic search says that it makes CVs, how many, and what failed", () => {
+    const rated = [ev("rate", "job", { jobId: 1 }), ev("rate", "error", { msg: "overloaded" }), state("rate", "warn"), ev("shortlist", "job", { jobId: 1 }), state("shortlist", "done"), state("tailor_notify", "running")];
+    const auto = (events: HuntEvent[], status: HuntRun["status"]) => runSteps(view(events, { run: run({ kind: "pipeline", status }) })).slice(3).map((s) => [s.state, s.text]);
+    expect(auto(rated, "running")).toEqual([["done", "1 dinilai, 1 gagal"], ["active", "Lagi bikin CV"]]);
+    const made = [...rated, ev("tailor_notify", "job", { jobId: 1 }), ev("tailor_notify", "error", { msg: "timeout" }), state("tailor_notify", "warn")];
+    expect(auto(made, "done")[1]).toEqual(["done", "1 terbaik dipilih, 1 CV jadi, 1 gagal"]);
+  });
+
   it("no steps for a run that does one thing", () => {
     expect(runSteps(view([], { run: run({ kind: "refilter" }) }))).toEqual([]);
   });

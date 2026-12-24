@@ -1,6 +1,6 @@
 import { Check, ExternalLink, Loader2, Plus, Search, Undo2, X } from "lucide-react";
 import { addContact, logContactMessage, removeContact, runTask, undoContactMessage, updateContactDetails } from "@/app/actions";
-import { ActionButton } from "@/components/client";
+import { ActionButton, TaskForm } from "@/components/client";
 import { CopyButton } from "@/components/cv-editor";
 import { CompanyLogo, SectionHead, Steps, timeAgo } from "@/components/ui";
 import { asRelation, asStep, CONNECT_NOTE_MAX, nextStep, OUTREACH_STEPS, peopleSearchLinks, readSuggestions, readThread, RELATIONS, type OutreachStep, type Relation } from "@/lib/outreach";
@@ -74,7 +74,7 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
   const id = `contact-${contact.id}`;
   const ask = async (fd: FormData) => {
     "use server";
-    await runTask("outreach", { jobId: job.id, contactId: contact.id, step: asStep(fd.get("step")), context: String(fd.get("context") ?? "") });
+    return runTask("outreach", { jobId: job.id, contactId: contact.id, step: asStep(fd.get("step")), context: String(fd.get("context") ?? "") });
   };
 
   return (
@@ -138,10 +138,10 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
       )}
       {!drafting && suggestions?.tip && <p className="mt-2 text-[13px] text-muted-foreground">Berikutnya: {suggestions.tip}</p>}
 
-      <form action={ask} className="mt-5 flex flex-wrap items-end gap-2 border-t border-border pt-4">
+      <TaskForm action={ask} className="mt-5 flex flex-wrap items-end gap-2 border-t border-border pt-4">
         <div className="max-md:w-full">
           <label className="label" htmlFor={`${id}-step`}>Saran buat</label>
-          <select id={`${id}-step`} name="step" defaultValue={suggested} className="input md:w-44">
+          <select key={suggested} id={`${id}-step`} name="step" defaultValue={suggested} className="input md:w-44">
             {STEP_KEYS.map((k) => <option key={k} value={k}>{STEP[k]}{k === suggested ? " (berikutnya)" : ""}</option>)}
           </select>
         </div>
@@ -150,7 +150,7 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
           <input id={`${id}-context`} name="context" placeholder="Yang mau disebut atau dihindari" className="input" />
         </div>
         <button className="btn btn-lg" disabled={drafting}>{suggestions ? "Buat saran lain" : "Buat saran"}</button>
-      </form>
+      </TaskForm>
 
       <form className="mt-4">
         <label className="label" htmlFor={`${id}-text`}>Catat pesan</label>

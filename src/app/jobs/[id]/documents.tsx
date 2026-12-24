@@ -10,7 +10,7 @@ import { cv2Schema, docChanges, isCv2, readCv2Report, renderCv2Html } from "@/li
 import { fileHref } from "@/lib/cv/files";
 import { docHome } from "@/lib/cv/doc-home";
 import { getConfig } from "@/lib/settings";
-import { renderCvHtml } from "@/lib/cv/render";
+import { cvLanguage, renderCvHtml } from "@/lib/cv/render";
 import * as repo from "@/lib/repo";
 import { safeJson } from "@/lib/settings";
 import { cvSchema, type DocumentRow, type JobRow } from "@/lib/types";
@@ -18,13 +18,14 @@ import { cvSchema, type DocumentRow, type JobRow } from "@/lib/types";
 /** CV dan surat: the CV in Google Docs and the one TrackJob makes, the user's own kind first. */
 export async function Documents({ job, cvHome, tailoring }: { job: JobRow; cvHome: TailoringConfig["cvHome"]; tailoring: boolean }) {
   const [cvDoc, letter] = await Promise.all([repo.latestDocument(job.id, "cv"), repo.latestDocument(job.id, "cover_letter")]);
+  const lang = cvLanguage((await getConfig("llm")).documentLanguage, repo.getMatch(job)?.language);
   const docs = (
     <section key="docs" className="card card-pad">
       <SectionHead title={cvHome === "docs" ? "CV yang dikirim" : "CV di Google Docs"} sub={job.cv_doc_url ? "Tab sendiri di Google Docs. Tab lama nggak ditimpa." : undefined} />
       <div className="mt-4"><CvDocForm jobId={job.id} url={job.cv_doc_url} label={job.cv_doc_label} docUrl={docHome((await getConfig("tailoring")).cvDocUrl)?.url ?? ""} /></div>
     </section>
   );
-  const made = <MadeCv key="made" jobId={job.id} doc={cvDoc} tailoring={tailoring} second={cvHome === "docs"} />;
+  const made = <MadeCv key="made" jobId={job.id} doc={cvDoc} tailoring={tailoring} second={cvHome === "docs"} lang={lang} />;
   return (
     <div className="min-w-0 space-y-3.5">
       {cvHome === "docs" ? [docs, made] : [made, docs]}
@@ -38,7 +39,7 @@ const PdfLink = ({ doc }: { doc: DocumentRow }) => {
   return href ? <a className="btn" href={href}><Download aria-hidden className="size-3.5" /> Unduh PDF</a> : null;
 };
 
-function MadeCv({ jobId, doc, tailoring, second }: { jobId: number; doc?: DocumentRow; tailoring: boolean; second: boolean }) {
+function MadeCv({ jobId, doc, tailoring, second, lang }: { jobId: number; doc?: DocumentRow; tailoring: boolean; second: boolean; lang: "en" | "id" }) {
   if (!doc) {
     return (
       <section className="card card-pad">
@@ -84,11 +85,11 @@ function MadeCv({ jobId, doc, tailoring, second }: { jobId: number; doc?: Docume
       )}
       {cv?.success && (
         <>
-          <Preview html={renderCvHtml(cv.data)} />
+          <Preview html={renderCvHtml(cv.data, lang)} />
           <details>
             <summary className="cursor-pointer text-[14px] font-medium">Ubah CV ini</summary>
             <div className="mt-3">
-              <CvEditor initial={cv.data} saveLabel="Simpan dan bikin PDF" onSave={save} />
+              <CvEditor key={doc.id} initial={cv.data} saveLabel="Simpan dan bikin PDF" onSave={save} />
               <p className="mt-2 text-[13px] text-muted-foreground">Nemu kalimat yang lebih bagus dari CV utama lo? Salin juga ke Profil, biar CV berikutnya ikut pakai.</p>
             </div>
           </details>

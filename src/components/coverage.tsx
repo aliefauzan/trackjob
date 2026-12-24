@@ -1,4 +1,4 @@
-import { quantifiedBullets, type Cv2, type Cv2Report } from "@/lib/cv/cv2";
+import { failureText, quantifiedBullets, type Cv2, type Cv2Report } from "@/lib/cv/cv2";
 
 type Quant = NonNullable<NonNullable<Cv2Report["check"]>["quantified"]>;
 
@@ -65,7 +65,7 @@ export function CoverageReport({ report, cv }: { report: Cv2Report; cv?: Cv2 | n
           <div className="label text-destructive">Masih kurang. Ubah CV-nya di bawah, atau bikin ulang</div>
           <ul className="list-disc space-y-0.5 pl-5">
             {c.failures.map((f, i) => (
-              <li key={i}>{f}</li>
+              <li key={i}>{failureText(f)}</li>
             ))}
           </ul>
         </div>
