@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 import { setJobStage } from "@/app/actions";
 import { NOT_SAVED, SentDialog, type ApplyJob } from "@/components/apply-button";
+import { reachError } from "@/components/offline";
 import type { Stage } from "@/lib/types";
 import { StagePicker } from "./stage-picker";
 
@@ -27,7 +28,7 @@ export function ListStage({ job, stage }: { job: ApplyJob; stage: Stage }) {
           start(async () => {
             setShown(to);
             try {
-              await setJobStage(job.id, to);
+              setProblem(reachError(await setJobStage(job.id, to, undefined, stage)) ?? "");
             } catch (e) {
               unstable_rethrow(e);
               setProblem(NOT_SAVED);

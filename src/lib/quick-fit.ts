@@ -8,6 +8,9 @@ import type { JobRow } from "./types";
  */
 export type QuickFit = { score: number; matched: string[]; gaps: string[] };
 
+/** For a job that has an AI rating: its estimate is never shown. */
+export const NO_FIT: QuickFit = { score: 0, matched: [], gaps: [] };
+
 export type QuickFitContext = {
   /** Role phrases the user searches for ("Backend Engineer", "DevOps"). */
   roles: string[];

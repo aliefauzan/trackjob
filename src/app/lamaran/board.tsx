@@ -6,6 +6,7 @@ import { useOptimistic, useState, useTransition } from "react";
 import { setJobStage } from "@/app/actions";
 import { NOT_SAVED, SentDialog, type ApplyJob } from "@/components/apply-button";
 import { Modal } from "@/components/modal";
+import { reachError } from "@/components/offline";
 import { CompanyLogo, num } from "@/components/ui";
 import { columnOf, COLUMNS, type ColumnKey } from "@/lib/applications";
 import { INTERVIEW_STAGES, STAGE_LABEL, type Stage } from "@/lib/types";
@@ -39,7 +40,8 @@ export function Board({ cards, searching = false }: { cards: BoardCard[]; search
     start(async () => {
       move({ id: card.id, stage });
       try {
-        await setJobStage(card.id, stage);
+        const failed = reachError(await setJobStage(card.id, stage, undefined, card.stage));
+        if (failed) return setProblem(`${card.company}: ${failed}`);
         setSaid(`${card.company} pindah ke ${STAGE_LABEL[stage]}`);
       } catch (e) {
         unstable_rethrow(e);

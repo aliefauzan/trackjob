@@ -209,7 +209,7 @@ async function Detail({ job, run, group, lost, waiting }: { job: JobRow; run: Ap
           {group === "working" && <ActionButton action={stopRun.bind(null, job.id)} className="btn btn-danger">Berhenti</ActionButton>}
           {!waiting && (
             <span aria-label={`Nggak jadi lamar ${job.title} di ${job.company}`} role="group">
-              <ActionButton action={setJobStage.bind(null, job.id, "skipped", "Nggak jadi dilamar")}>Nggak jadi</ActionButton>
+              <ActionButton action={setJobStage.bind(null, job.id, "skipped", "Nggak jadi dilamar", job.stage)}>Nggak jadi</ActionButton>
             </span>
           )}
         </div>

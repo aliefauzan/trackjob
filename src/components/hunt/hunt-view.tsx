@@ -70,7 +70,8 @@ export function HuntView({ initialRuns, initialActive, initialState, runId, node
       )}
     </>
   ) : (
-    `${search ? "Pencarian" : KIND_NAME[run.kind]} ${startedLabel(run.started_at, now)}, ${outcome === "done" ? "selesai dalam" : "berhenti setelah"} ${elapsed}`
+    // The browser can be in another time zone than the server (a trip, a tunnel).
+    <span suppressHydrationWarning>{`${search ? "Pencarian" : KIND_NAME[run.kind]} ${startedLabel(run.started_at, now)}, ${outcome === "done" ? "selesai dalam" : "berhenti setelah"} ${elapsed}`}</span>
   );
 
   const stopButton = (className: string) => (
@@ -110,7 +111,7 @@ export function HuntView({ initialRuns, initialActive, initialState, runId, node
 
         {(outcome === "lost" || outcome === "failed") && (
           <Banner tone="red" title={outcome === "lost" ? "Prosesnya mati di tengah jalan" : "Ada yang gagal di tengah jalan"}>
-            {outcome === "lost" ? `Terakhir ada kabar ${startedLabel(run.last_event_at, now)}. ` : ""}{search ? "Loker yang sudah ketemu tetap kesimpan." : "Kalau masih perlu, jalankan ulang dari grafik."}
+            {outcome === "lost" && <span suppressHydrationWarning>{`Terakhir ada kabar ${startedLabel(run.last_event_at, now)}. `}</span>}{search ? "Loker yang sudah ketemu tetap kesimpan." : "Kalau masih perlu, jalankan ulang dari grafik."}
           </Banner>
         )}
 
