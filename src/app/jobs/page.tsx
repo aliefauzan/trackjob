@@ -7,7 +7,7 @@ import { ActionButton, TaskButton } from "@/components/client";
 import { Popover, POPOVER_ITEM } from "@/components/popover";
 import { Banner, CompanyLogo, EmptyState, num, PageHead, Score, StageBadge, Tabs } from "@/components/ui";
 import { appliedRoleKeys, bestMatches, fitFor, roleKey } from "@/lib/best-matches";
-import { FIRST_DIR, readSort, SORT_KEYS, sortJobs, type SortKey } from "@/lib/job-sort";
+import { FIRST_DIR, readQuery, readSort, SORT_KEYS, sortJobs, type SortKey } from "@/lib/job-sort";
 import { pay, place, skipReason } from "@/lib/job-text";
 import type { QuickFit } from "@/lib/quick-fit";
 import * as repo from "@/lib/repo";
@@ -51,14 +51,15 @@ type Row = JobRow & { fit: QuickFit; rank: number; repost?: boolean };
 export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const sp = await searchParams;
   const tab = TABS.find((t) => t.key === sp.tab) ?? TABS[0];
-  const q = typeof sp.q === "string" ? sp.q : "";
+  const q = readQuery(sp.q);
   // A chosen sort runs in memory; with none, keep the default order (saved first, then best match).
   const sorted = typeof sp.sort === "string" && (SORT_KEYS as readonly string[]).includes(sp.sort);
   const { key: sortKey, dir, then } = readSort(sp, "score");
   const page = Math.max(1, Number.parseInt(String(sp.page ?? "1"), 10) || 1);
   const [listed, matches, allMatches, counts, unscoredJobs, fit, applied, lastRating] = await Promise.all([
     tab.key === "matches" ? Promise.resolve([]) : repo.listJobs({ stages: tab.stages, starredOnly: tab.key === "saved", q: q || undefined, sort: "score", limit: 10_000 }),
-    bestMatches(q || undefined),
+    // No argument without a search: cache() then shares the work with the layout.
+    q ? bestMatches(q) : bestMatches(),
     bestMatches(),
     repo.stageCounts(),
     repo.listJobs({ stages: ["new"], unscoredOnly: true, limit: 1000 }),

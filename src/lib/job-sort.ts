@@ -19,6 +19,9 @@ export const FIRST_DIR: Record<SortKey, SortDir> = {
   next: "asc",
 };
 
+/** The `q` parameter as text to look for: no spaces around it, no NUL (Postgres refuses it), not endless. */
+export const readQuery = (q: string | string[] | undefined): string => (typeof q === "string" ? q.replaceAll("\0", "").trim().slice(0, 200) : "");
+
 export type SortBy = { key: SortKey; dir: SortDir };
 
 export function readSort(params: Record<string, string | string[] | undefined>, fallback: SortKey): SortBy & { then: SortBy | null } {
