@@ -20,6 +20,8 @@ export function Modal({ open, onClose, title, sub, children, footer, width = 540
     if (open && !d.open) {
       typed.current = false;
       d.showModal();
+      // The browser starts at the close button, and typing went nowhere. Not on a phone: the keyboard would cover the dialog.
+      if (matchMedia("(pointer: fine)").matches) d.querySelector<HTMLElement>("input:not([type=hidden], [type=radio], [type=checkbox]), textarea")?.focus();
     }
     if (!open && d.open) d.close();
   }, [open]);
