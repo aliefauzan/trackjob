@@ -126,7 +126,7 @@ flowchart LR
 Requirements: Node 22+, pnpm, a Supabase project, and one of: [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex/cli) logged in, or an API key for an OpenAI-compatible provider. See [Choose an assistant](docs/CLI.md#choose-an-assistant).
 
 ```bash
-git clone https://github.com/umarmuhdhor/trackjob.git
+git clone https://github.com/aliefauzan/trackjob.git
 cd trackjob
 pnpm install
 pnpm exec playwright install chromium

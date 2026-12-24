@@ -10,7 +10,7 @@ import { llmConfigSchema } from "../lib/config";
 import { closeDb, getDb } from "../lib/db";
 import { ASSISTANTS } from "../lib/llm/assistant-info";
 import { checkAssistant, probeAssistant, type AssistantStatus } from "../lib/llm/assistants";
-import { appUp, dbUp, dockerUp, has, localDir } from "../lib/local-stack";
+import { appUp, dbUp, dockerUp, has, localAppUrl, localDir, pendingMigrations } from "../lib/local-stack";
 import { readSessionStatus } from "../lib/session-status";
 import { getConfig } from "../lib/settings";
 
@@ -48,7 +48,9 @@ async function main() {
   if (db) {
     const sql = getDb();
     const [tables] = await sql<{ n: number }[]>`select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_name in ('jobs','settings','answers','tasks')`;
-    line(tables.n === 4, "Database tables", `Migrations are not applied: cd ${dir} && supabase db reset   (this erases local data)`);
+    line(tables.n === 4, "Database tables", `Add them: cd ${dir} && supabase migration up --local`);
+    const pending = await pendingMigrations();
+    if (tables.n === 4) line(!pending.length, "Database is up to date", `${pending.length} update(s) missing. Run: pnpm launch   (your data stays)`);
     const [owner] = await sql<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
     line(!!owner, "Local account", "Run ./setup.sh: it creates the account");
     if (owner && tables.n === 4) {
@@ -64,7 +66,7 @@ async function main() {
   if (usesAssistant()) {
     const { label, loginCommand, installHint } = ASSISTANTS[llm.assistant];
     const { state, detail } = ai ?? (await probeAssistant(llm.assistant, llm));
-    const fix = { connected: "", login: `Run: ${loginCommand}`, missing: `Install it: ${installHint}   (or pick another assistant or an API key in Settings → AI models)`, error: detail }[state];
+    const fix = { connected: "", login: `Run: ${loginCommand}`, missing: `Install it: ${installHint}   (or pick another assistant or an API key in Pengaturan → Asisten AI)`, error: detail }[state];
     line(state === "connected", `AI assistant answers: ${label}`, fix);
   }
   line(fs.existsSync("/Applications/Google Chrome.app") ? true : "warn", "Google Chrome (Glints and JobStreet scraping)", "brew install --cask google-chrome");
@@ -73,7 +75,7 @@ async function main() {
   for (const site of ["threads", "linkedin"] as const) {
     line(session[site]?.signedInAt ? true : "warn", `Scraper login: ${site}`, `Only needed when ${site} blocks the free search: pnpm signin ${site}`);
   }
-  const url = (process.env.TRACKJOB_APP_URL_LOCAL || process.env.TRACKJOB_APP_URL || "http://127.0.0.1:3000").replace(/\/$/, "");
+  const url = localAppUrl();
   line((await appUp(url)) ? true : "warn", `App is running at ${url}`, "Start it: pnpm launch");
 
   console.log(failed ? `\n${failed} required item(s) need attention.` : "\nAll required parts are in place.");

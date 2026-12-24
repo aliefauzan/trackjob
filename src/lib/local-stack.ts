@@ -82,6 +82,74 @@ export async function ensureDatabase(log: (m: string) => void): Promise<boolean>
   return false;
 }
 
+/**
+ * Bring a database from an earlier version up to date. `supabase start` applies migrations only when
+ * it creates the database, so after a `git pull` the new tables would be missing. Data is kept.
+ */
+export function applyMigrations(): { ok: boolean; error: string } {
+  const dir = localDir();
+  // No local stack (for example a hosted Supabase project): nothing to do here.
+  if (!has("supabase") || !fs.existsSync(path.join(dir, "supabase", "config.toml"))) return { ok: true, error: "" };
+  const res = spawnSync("supabase", ["migration", "up", "--local"], { cwd: dir, encoding: "utf8", timeout: 120_000 });
+  return { ok: res.status === 0, error: res.status === 0 ? "" : (res.stderr || res.error?.message || "").trim().slice(0, 500) };
+}
+
+/** Migration files that the database has not run yet. Empty when that cannot be read. */
+export async function pendingMigrations(): Promise<string[]> {
+  const { getDb } = await import("./db");
+  const dir = path.join(process.cwd(), "supabase", "migrations");
+  if (!fs.existsSync(dir)) return [];
+  try {
+    const rows = await getDb()<{ version: string }[]>`select version from supabase_migrations.schema_migrations`;
+    const done = new Set(rows.map((r) => r.version));
+    return fs.readdirSync(dir).filter((f) => /^\d+_.*\.sql$/.test(f) && !done.has(f.split("_")[0])).sort();
+  } catch {
+    return [];
+  }
+}
+
+const urlFile = () => path.join(process.env.TRACKJOB_DATA_DIR || path.join(process.cwd(), "data"), "app-url");
+
+/** Remember where `pnpm launch` started the app, so links printed by other commands are right. */
+export function saveLocalAppUrl(url: string): void {
+  fs.mkdirSync(path.dirname(urlFile()), { recursive: true });
+  fs.writeFileSync(urlFile(), url);
+}
+
+/** Address of the app on this computer, for links in terminal output. */
+export function localAppUrl(): string {
+  const fixed = process.env.TRACKJOB_APP_URL_LOCAL?.trim();
+  if (fixed) return fixed.replace(/\/$/, "");
+  try {
+    const saved = fs.readFileSync(urlFile(), "utf8").trim();
+    if (/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(saved)) return saved;
+  } catch {}
+  return "http://127.0.0.1:3000";
+}
+
+export type PortOwner = "free" | "this-app" | "other";
+
+/** Who listens on this port: nobody, the app started from `appDir`, or another program. */
+export function portOwner(port: number, appDir = process.cwd()): PortOwner {
+  const pids = spawnSync("lsof", ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"], { encoding: "utf8" }).stdout?.split("\n").filter(Boolean) ?? [];
+  if (!pids.length) return "free";
+  const dirs = pids.map((pid) => spawnSync("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"], { encoding: "utf8" }).stdout ?? "");
+  const real = fs.realpathSync(appDir);
+  return dirs.some((d) => d.split("\n").includes(`n${real}`)) ? "this-app" : "other";
+}
+
+/**
+ * The port to use: the wanted one, or the next one that is free or already runs this app.
+ * Another project often sits on 3000.
+ */
+export function choosePort(wanted: number, owner: (port: number) => PortOwner = portOwner): { port: number; running: boolean } | null {
+  for (let port = wanted; port < wanted + 20; port++) {
+    const who = owner(port);
+    if (who !== "other") return { port, running: who === "this-app" };
+  }
+  return null;
+}
+
 export async function appUp(url: string): Promise<boolean> {
   try {
     const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(4000) });

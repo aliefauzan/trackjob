@@ -9,6 +9,7 @@ import { currentOwnerId } from "../auth";
 import { getDb } from "../db";
 import { enrichAds, enrichLinkedin } from "../enrich";
 import { ASSISTANTS } from "../llm/assistant-info";
+import { localAppUrl } from "../local-stack";
 import { activeAssistant, checkAssistant } from "../llm/assistants";
 import { scoreJobs, scrape, type ScrapeStats } from "../pipeline";
 import { refilterJobs } from "../refilter";
@@ -247,7 +248,7 @@ async function whatsNew(opts: HuntOptions, progress: Progress, owner: string, si
     order by score desc nulls last, posted_at desc nulls last limit ${opts.top}`;
   if (best.length) {
     progress(best.some((b) => b.score !== null) ? "\nBest matches:" : "\nNewest (not rated yet):");
-    const appUrl = process.env.TRACKJOB_APP_URL_LOCAL || "http://127.0.0.1:3000";
+    const appUrl = localAppUrl();
     for (const b of best) {
       progress(`  ${b.score !== null ? String(b.score).padStart(3) : "  –"}  ${b.title} — ${b.company} · ${b.location} [${b.source}]  ${appUrl}/jobs/${b.id}`);
     }
