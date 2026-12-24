@@ -46,14 +46,19 @@ export interface NewJob {
   source_node?: string | null;
 }
 
+const ONE_LINE = new Set(["title", "company", "location", "salary"]);
+
 /**
  * Text from a job site without control characters: printed in a terminal by `pnpm hunt` and `pnpm tj`, an escape code in a
- * job title could rewrite the screen or the clipboard. Tabs and line ends stay.
+ * job title could rewrite the screen or the clipboard. Tabs and line ends stay, except in fields of one line.
  */
 export function withoutControls<T extends object>(row: T): T {
-  // eslint-disable-next-line no-control-regex
-  const clean = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u009b\u009d]/g, "") : v);
-  return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, clean(v)])) as T;
+  const clean = (key: string, v: unknown) => {
+    if (typeof v !== "string") return v;
+    const text = v.replace(/\r\n/g, "\n");
+    return (ONE_LINE.has(key) ? text.replace(/[\n\t]+/g, " ") : text).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+  };
+  return Object.fromEntries(Object.entries(row).map(([k, v]) => [k, clean(k, v)])) as T;
 }
 
 export async function insertJob(input: NewJob): Promise<number | null> {

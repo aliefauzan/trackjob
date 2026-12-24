@@ -40,12 +40,34 @@ describe("sanitizeJobHtml", () => {
     }
   });
 
-  it("reads an ad that is made to be slow or broken", () => {
-    const start = performance.now();
-    expect(sanitizeJobHtml(`<p>Role</p>${"<div>".repeat(200_000)}`)).toContain("<p>Role</p>");
-    expect(performance.now() - start).toBeLessThan(8_000);
-    // Half an emoji at the start of a text made the parser throw, and the job was lost.
+  it("reads an ad that is made to be slow", () => {
+    const many = (n: number, part: (i: number) => string) => Array.from({ length: n }, (_, i) => part(i)).join("");
+    for (const [name, html] of [
+      ["open tags", "<div>".repeat(200_000)],
+      ["open formatting tags, each different, then paragraphs", many(4_000, (i) => `<b x=${i}>`) + "<p>x".repeat(4_000)],
+      ["one tag with 200,000 attributes", `<p ${many(200_000, (i) => `a${i}=1 `)}>x</p>`],
+      ["nested lists", "<ul><li>x".repeat(50_000)],
+      ["links in links", '<a href="https://ex.com/">x'.repeat(20_000)],
+    ]) {
+      const start = performance.now();
+      const out = sanitizeJobHtml(`<p>Role</p>${html}`);
+      expect(performance.now() - start, name).toBeLessThan(3_000);
+      expect(out, name).toContain("<p>Role</p>");
+      expect(out.length, name).toBeLessThan(3_000_000);
+    }
+  });
+
+  it("keeps a long real ad whole, and reads half an emoji", () => {
+    const ad = "<p>Requirement</p>".repeat(5_000);
+    expect(sanitizeJobHtml(ad)).toBe(ad);
     expect(sanitizeJobHtml(`<p>${"\udc00".repeat(3)}Role</p>`)).toContain("Role");
+  });
+
+  it("closes what a sloppy ad leaves open, and lets no text become a tag", () => {
+    expect(sanitizeJobHtml("<p>One<p>Two<ul><li>A<li>B</ul>")).toBe("<p>One</p><p>Two</p><ul><li>A</li><li>B</li></ul>");
+    for (const html of ["<textarea></textarea><img src=x onerror=a()>", "<style><img src=x onerror=a()></style>", "<!--><img src=x onerror=a()>-->", "<svg><style><img src=x onerror=a()>", "<noscript><p title='</noscript><script>a()</script>'>", "<![CDATA[<script>a()</script>]]>", "&lt;script&gt;a()", "<p>&amp;lt;img&amp;gt;</p>", "<scr<script>ipt>a()</script>"]) {
+      expect(sanitizeJobHtml(html), html).not.toMatch(/<(?!\/?(?:p|br|ul|ol|li|strong|em|u|h3|h4|blockquote|pre|code|a)\b)|<[^>]*\son\w+=/i);
+    }
   });
 
   it("handles empty input", () => {

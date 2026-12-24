@@ -79,22 +79,15 @@ function render(nodes: Node[], depth = 0): string {
   return out;
 }
 
-/** Real ads have a few hundred tags. Tags that are never closed take quadratic time: 100,000 of them kept the app busy for 30 seconds. */
-const MAX_TAGS = 8_000;
-
-function firstTags(html: string): string {
-  let at = -1;
-  for (let n = 0; n <= MAX_TAGS; n++) {
-    at = html.indexOf("<", at + 1);
-    if (at < 0) return html;
-  }
-  return html.slice(0, at);
-}
+/** The longest real ad is about 45,000 characters. */
+const MAX_LENGTH = 300_000;
 
 /** Third-party HTML -> safe HTML for a job description. */
 export function sanitizeJobHtml(html: string | null | undefined): string {
   if (!html) return "";
   const mark = FULL_AD_MARK.exec(html)?.[0] ?? "";
-  const $ = load(firstTags(html.slice(mark.length)).toWellFormed(), null, false);
+  // htmlparser2, not the parser of a browser: that one repeats open tags and compares every attribute with every other, so a
+  // small ad could keep the app busy for minutes. What comes out is built from the lists above, whatever the parser made of it.
+  const $ = load(html.slice(mark.length, MAX_LENGTH).toWellFormed(), { xml: { xmlMode: false, decodeEntities: true } }, false);
   return mark + render($.root().contents().toArray() as unknown as Node[]);
 }

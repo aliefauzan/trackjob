@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ spawn: vi.fn(() => { throw new Error("started"); }), execFile: vi.fn((..._: unknown[]) => { throw new Error("started"); }) }));
+const m = vi.hoisted(() => ({ spawn: vi.fn(() => { throw new Error("started"); }), execFile: vi.fn(() => { throw new Error("started"); }) }));
 vi.mock("node:child_process", async (real) => ({ ...(await real<typeof import("node:child_process")>()), spawn: m.spawn, execFile: m.execFile }));
 vi.mock("../db", async (real) => ({ ...(await real<typeof import("../db")>()), getDb: () => async (text: TemplateStringsArray) => (text.join("").includes("auth.users") ? [{ id: "owner" }] : []) }));
 vi.mock("./store", async (real) => ({ ...(await real<typeof import("./store")>()), listRuns: async () => [] }));
