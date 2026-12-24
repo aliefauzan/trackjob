@@ -25,6 +25,14 @@ describe("eventLine", () => {
     expect(eventLine({ type: "stage", to_stage: "shortlisted", message: "Match score 85" })).toEqual({ text: "Dinilai AI, 85% cocok" });
     expect(eventLine({ type: "stage", to_stage: "interview_hr", message: null })).toEqual({ text: "Pindah ke Interview HR" });
     expect(eventLine({ type: "stage", to_stage: "rejected", message: "Gmail 18 Des" })).toEqual({ text: "Pindah ke Ditolak. Gmail 18 Des" });
+    // Lines TrackJob writes itself, so never in terminal English.
+    for (const [message, text] of [
+      ["Marked applied from the browser extension", "Lamaran terkirim, dicatat dari ekstensi"],
+      ["Tailored CV (coverage 12/14, 1 gap(s)) + cover letter generated", "CV dan surat jadi, siap dikirim"],
+      ["Expired: LinkedIn: no longer accepting applications", "Dilewati: Lokernya udah tutup"],
+      ["Closed on LinkedIn (no longer accepting applications)", "Dilewati: Lokernya udah tutup"],
+      ["not reviewed within 14 days", "Dilewati: Nggak lo cek selama 14 hari"],
+    ]) expect(eventLine({ type: "stage", to_stage: "skipped", message })).toEqual({ text });
     expect(eventLine({ type: "stage", to_stage: null, message: "Rejected (email)" })).toEqual({ text: "Rejected (email)" });
     expect(eventLine({ type: "system", to_stage: null, message: "Found via jobstreet" })).toEqual({ text: "Ketemu di JobStreet" });
     expect(eventLine({ type: "system", to_stage: null, message: 'Auto-skipped: title contains "Lead"' })).toEqual({ text: "Dilewati: Judul ada kata Lead" });

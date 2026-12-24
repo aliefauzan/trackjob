@@ -60,6 +60,7 @@ describe("enrichLinkedin", () => {
     h.fetchDetail.mockResolvedValue({ closed: true, applyType: "unknown" });
     await enrichLinkedin({ all: false }, () => {}, mkReporter().reporter);
     expect(h.changeStage).not.toHaveBeenCalled();
+    expect(h.updateJob).not.toHaveBeenCalledWith(2, expect.objectContaining({ filter_reason: expect.anything() }));
   });
 
   it("lets StopRequested propagate and sets no final state", async () => {

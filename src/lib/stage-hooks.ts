@@ -24,11 +24,14 @@ export async function changeStage(jobId: number, stage: Stage, message?: string)
   return after;
 }
 
-/** Sent without the "Sudah terkirim?" dialog ("Ganti tahap", `tj add`): the follow-up gets the usual number of days. */
+/**
+ * Sent without the "Sudah terkirim?" dialog ("Ganti tahap", `tj add`): the follow-up gets the usual number of days.
+ * A date from before it was sent was about sending it ("closes on Friday"), so it does not count as one.
+ */
 export async function markSent(jobId: number, message?: string) {
   const before = await getJob(jobId);
   await changeStage(jobId, "applied", message);
-  if (!before || before.next_action_at) return;
+  if (!before || (before.next_action_at && !["new", "shortlisted", "ready", "skipped"].includes(before.stage))) return;
   const { followUpAfterDays } = await getConfig("automation");
   await updateJob(jobId, { next_action_at: addWorkingDays(new Date(), followUpAfterDays).toISOString(), next_action_note: before.next_action_note || FOLLOW_UP_NOTE });
 }

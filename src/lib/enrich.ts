@@ -1,3 +1,4 @@
+import { currentOwnerId } from "./auth";
 import { getDb } from "./db";
 import { noopReporter, type Reporter } from "./hunt/reporter";
 import * as repo from "./repo";
@@ -80,10 +81,13 @@ export async function enrichLinkedin(opts: { all: boolean }, progress: Progress,
     if (detail.closed) {
       closed++;
       node.sub("linkedin", "closed");
-      await repo.updateJob(job.id, { filter_reason: "LinkedIn: no longer accepting applications" });
       // The job was read minutes ago: one that was sent meanwhile keeps its stage.
       const now = await repo.getJob(job.id);
-      if (now && ["new", "shortlisted", "ready"].includes(now.stage)) await changeStage(job.id, "skipped", "Closed on LinkedIn (no longer accepting applications)");
+      if (now && ["new", "shortlisted", "ready"].includes(now.stage)) {
+        const reason = "LinkedIn: no longer accepting applications";
+        await changeStage(job.id, "skipped", `Expired: ${reason}`);
+        await repo.updateJob(job.id, { filter_reason: reason });
+      }
     }
     updated++;
     node.sub("linkedin", "updated");
@@ -123,11 +127,10 @@ export async function enrichAds(opts: EnrichAdsOptions, progress: Progress, repo
   const { limit, all = false, onlyId = null } = opts;
   const sources = opts.sources ?? [...FULL_AD_SOURCES];
   const db = getDb();
-  const [owner] = await db<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
-  if (!owner) throw new Error("No user found. Sign in once first.");
+  const ownerId = await currentOwnerId();
   const jobs = await db<FullAdJob[]>`
     select id, source, stage, external_id, url, employment_type, salary, job_function from jobs
-    where owner_id = ${owner.id} and source = any(${sources})
+    where owner_id = ${ownerId} and source = any(${sources})
       and (${onlyId}::int is not null and id = ${onlyId}
            or ${onlyId}::int is null and coalesce(description_html, '') not like ${FULL_AD_LIKE}
               and (${all} or stage <> 'skipped'))

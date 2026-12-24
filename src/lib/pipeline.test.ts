@@ -4,6 +4,8 @@ import type { NodeId, NodeStatus } from "./hunt/types";
 
 const m = vi.hoisted(() => ({
   autoScore: true,
+  sessionLinkedin: true,
+  searchPage: vi.fn(async () => []),
   fetchExtraSources: vi.fn(async () => {}),
   listJobs: vi.fn(async (): Promise<unknown[]> => []),
   getJob: vi.fn(),
@@ -22,7 +24,7 @@ vi.mock("./settings", async () => {
   return {
     getConfig: async (key: keyof typeof configSchemas) => {
       const cfg = configSchemas[key].parse({}) as Record<string, unknown>;
-      if (key === "search") return { ...cfg, queries: [{ keywords: "Go", location: "Indonesia", enabled: true, remoteOnly: false }], maxPagesPerQuery: 1, remoteBoards: { ...(cfg.remoteBoards as object), enabled: false } };
+      if (key === "search") return { ...cfg, queries: [{ keywords: "Go", location: "Indonesia", enabled: true, remoteOnly: false }], maxPagesPerQuery: 1, extraSources: { ...(cfg.extraSources as object), kalibrr: true, sessionFallback: { threads: false, linkedin: m.sessionLinkedin, maxSearches: 1 } }, remoteBoards: { ...(cfg.remoteBoards as object), enabled: false } };
       if (key === "automation") return { ...cfg, autoScore: m.autoScore, shortlistMinScore: 70, requestDelayMs: 0 };
       return cfg;
     },
@@ -37,13 +39,14 @@ vi.mock("./repo", () => ({
   listJobs: m.listJobs, getJob: m.getJob, saveMatch: m.saveMatch, setStage: m.setStage, addEvent: m.addEvent, latestDocument: m.latestDocument,
   jobExists: vi.fn(), findDuplicate: vi.fn(), insertJob: vi.fn(),
 }));
-vi.mock("./scraper/linkedin", () => ({ searchPage: async () => [], fetchDetail: vi.fn(), politeDelay: async () => {}, RateLimitedError: class extends Error {} }));
+vi.mock("./scraper/linkedin", () => ({ searchPage: m.searchPage, fetchDetail: vi.fn(), politeDelay: async () => {}, RateLimitedError: class extends Error {} }));
 vi.mock("./scraper/sources", () => ({ fetchExtraSources: m.fetchExtraSources }));
 vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, declaredSkills: async () => "<declared_skills>Terraform</declared_skills>", portfolioEvidence: vi.fn() }));
 vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv", tailorForJob: m.tailorForJob }));
 
 import { AssistantError } from "./llm/cli";
 import { runPipeline, scoreJobs, scrape } from "./pipeline";
+import { RateLimitedError } from "./scraper/linkedin";
 
 function fakeReporter() {
   const states: { node: NodeId; status: NodeStatus }[] = [];
@@ -64,11 +67,25 @@ const job = (id: number) => ({ id, stage: "new", title: "Backend", company: "Acm
 
 beforeEach(() => {
   m.autoScore = true;
+  m.sessionLinkedin = true;
+  m.searchPage.mockResolvedValue([]);
   m.listJobs.mockImplementation(async () => [job(1), job(2)]);
   m.getJob.mockImplementation(async (id: number) => job(id));
   m.scoreJob.mockImplementation(async (j: { id: number }) => ({ score: j.id === 1 ? 90 : 40 }));
   m.latestDocument.mockResolvedValue({ id: 1 });
   m.addEvent.mockResolvedValue(undefined);
+});
+
+describe("scheduled search", () => {
+  it("goes on with the other sites and the rating when LinkedIn refuses and your login may not be used", async () => {
+    m.sessionLinkedin = false;
+    m.searchPage.mockRejectedValue(new RateLimitedError());
+    m.fetchExtraSources.mockClear();
+    const { reporter, last } = fakeReporter();
+    await runPipeline(() => {}, reporter);
+    expect(m.fetchExtraSources).toHaveBeenCalledTimes(1);
+    expect([last("linkedin_guest"), last("rate")]).toEqual(["rate_limited", "done"]);
+  });
 });
 
 describe("scrape", () => {

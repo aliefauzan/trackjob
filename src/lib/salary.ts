@@ -15,6 +15,12 @@ const USD_PER: Record<string, number> = {
   AUD: 0.66,
   CAD: 0.73,
   MYR: 0.22,
+  CHF: 1.12,
+  CNY: 0.14,
+  HKD: 0.128,
+  INR: 1 / 84,
+  MXN: 1 / 18,
+  NZD: 0.6,
 };
 
 /** Currencies named by code or a prefixed sign. A plain "$" alone means USD (see SYMBOL). */
@@ -28,6 +34,12 @@ const CURRENCY: [RegExp, string][] = [
   [/\b(gbp)\b|£/, "GBP"],
   [/\b(jpy|yen)\b|¥/, "JPY"],
   [/\b(myr|rm)\b/, "MYR"],
+  [/\bchf\b/, "CHF"],
+  [/\b(cny|rmb)\b|cn¥/, "CNY"],
+  [/\bhkd\b|hk\$/, "HKD"],
+  [/\binr\b|₹/, "INR"],
+  [/\bmxn\b/, "MXN"],
+  [/\bnzd\b|nz\$/, "NZD"],
 ];
 const SYMBOL: [RegExp, string][] = [[/\$/, "USD"]];
 
@@ -114,7 +126,9 @@ function payClause(line: string, money: RegExp): string {
   let clause = sentences.find((x) => PAY_WORD.test(x) && money.test(x)) ?? sentences.find((x) => money.test(x)) ?? line;
   const start = clause.search(PAY_WORD);
   const figure = clause.search(money);
-  if (start > 0 && start < figure) clause = clause.slice(start);
+  // A long lead-in ("…the base compensation range for this role is") would be cut in the middle of the figure: "USD 214,…".
+  if (figure - Math.max(0, start) > 60) clause = clause.slice(figure);
+  else if (start > 0 && start < figure) clause = clause.slice(start);
   clause = clause.charAt(0).toUpperCase() + clause.slice(1);
   return clause.length > 100 ? `${clause.slice(0, 99).trimEnd()}…` : clause;
 }

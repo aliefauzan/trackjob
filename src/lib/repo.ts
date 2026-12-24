@@ -189,6 +189,24 @@ export async function setStage(id: number, stage: Stage, message?: string): Prom
   });
 }
 
+/**
+ * TrackJob takes a job off the to-review list by itself: too old, closed, or caught by a filter. The checks that decide
+ * this read the jobs minutes earlier, so a job that was sent, or got its CV, meanwhile stays. True when it moved.
+ */
+export async function skipJob(id: number, reason: string, message: string): Promise<boolean> {
+  const ownerId = await currentOwnerId();
+  const done = await getDb()`
+    with old as (
+      select id, stage from jobs where owner_id = ${ownerId} and id = ${id} and stage in ('new', 'shortlisted') for update
+    ), moved as (
+      update jobs set stage = 'skipped', stage_updated_at = now(), filter_reason = ${reason}
+      from old where jobs.id = old.id returning jobs.id, old.stage as was
+    )
+    insert into events (owner_id, job_id, type, from_stage, to_stage, message)
+    select ${ownerId}, id, 'stage', was, 'skipped', ${message} from moved returning id`;
+  return done.length > 0;
+}
+
 export async function saveMatch(id: number, match: Match): Promise<void> {
   await updateJob(id, { score: match.score, match_json: JSON.stringify(match), scored_at: new Date().toISOString() });
 }

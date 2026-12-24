@@ -46,9 +46,9 @@ export function requiredYears(text: string): { years: number; snippet: string } 
   return best;
 }
 
-/** `tj add` stores this in `search_query`: the user chose the job, so the filters leave it alone. */
+/** `tj add` stores this in `search_query`, the form in the app the source "manual": the user chose the job, so the filters and the age limit leave it alone. */
 export const ADDED_BY_HAND = "Added by hand";
-export const addedByHand = (job: { search_query?: string | null }) => !!job.search_query?.startsWith(ADDED_BY_HAND);
+export const addedByHand = (job: { source?: string; search_query?: string | null }) => job.source === "manual" || !!job.search_query?.startsWith(ADDED_BY_HAND);
 
 /** In Indonesia "Staff IT" or "Fullstack Developer Staff" is a plain employee, not the level above senior ("Staff Engineer"). */
 const PLAIN_STAFF = /\bstaff\s+(?:it|web|programmer)\b|\b(?:it|web|programmer|developer|engineer)\s+staff\b(?!\s+(?:\w+\s+)?(?:engineer|developer)\b)/i;
@@ -87,10 +87,7 @@ export async function refilterJobs(dryRun: boolean): Promise<{ skipped: number; 
     .map((j) => ({ j, reason: addedByHand(j) ? null : filterReason(j, cfg) }))
     .filter((x): x is { j: JobRow; reason: string } => !!x.reason);
   if (!dryRun) {
-    for (const { j, reason } of hits) {
-      await repo.updateJob(j.id, { filter_reason: reason });
-      await repo.setStage(j.id, "skipped", `Re-filter: ${reason}`);
-    }
+    for (const { j, reason } of hits) await repo.skipJob(j.id, reason, `Re-filter: ${reason}`);
   }
   return { skipped: hits.length, examples: hits.slice(0, 5).map(({ j, reason }) => `${j.title} @ ${j.company}: ${reason}`) };
 }
@@ -123,11 +120,9 @@ export async function expireStaleJobs(): Promise<number> {
   const days = (await getConfig("search")).maxJobAgeDays;
   if (!days) return 0;
   // Posted dates are day-precision, so allow the rest of the last day.
-  const stale = (await repo.listJobs({ stages: ["new", "shortlisted"], limit: 5000 })).filter((j) => !j.starred && ageDays(j) > days + 1);
-  for (const j of stale) {
-    const reason = `posted more than ${days} days ago`;
-    await repo.updateJob(j.id, { filter_reason: reason });
-    await repo.setStage(j.id, "skipped", `Expired: ${reason}`);
-  }
-  return stale.length;
+  const stale = (await repo.listJobs({ stages: ["new", "shortlisted"], limit: 5000 })).filter((j) => !j.starred && !addedByHand(j) && ageDays(j) > days + 1);
+  const reason = `posted more than ${days} days ago`;
+  let moved = 0;
+  for (const j of stale) if (await repo.skipJob(j.id, reason, `Expired: ${reason}`)) moved++;
+  return moved;
 }

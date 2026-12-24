@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const repo = vi.hoisted(() => ({ getJob: vi.fn(), updateJob: vi.fn(), addEvent: vi.fn(), insertJob: vi.fn(), enqueueTask: vi.fn() }));
+const hooks = vi.hoisted(() => ({ changeStage: vi.fn(), markSent: vi.fn() }));
 vi.mock("@/lib/repo", () => repo);
+vi.mock("@/lib/stage-hooks", () => hooks);
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/lib/settings", () => ({ getProfile: async () => ({ cv: {} }), getConfig: async () => ({}), safeJson: JSON.parse }));
 
-import { addManualJob, updateJobDetails } from "@/app/actions";
+import { addManualJob, runTask, updateJobDetails } from "@/app/actions";
 
 const form = (o: Record<string, string>) => {
   const fd = new FormData();
@@ -38,6 +40,13 @@ describe("updateJobDetails", () => {
   });
 });
 
+describe("runTask", () => {
+  it("does not let a page name a file for the worker to open", async () => {
+    expect(await runTask("parse_cv", { pdfPath: "/etc/private.pdf" })).toMatchObject({ ok: false });
+    expect(repo.enqueueTask).not.toHaveBeenCalled();
+  });
+});
+
 describe("addManualJob", () => {
   it("returns a message instead of throwing", async () => {
     expect(await addManualJob(form({ title: "Backend Engineer" }))).toMatchObject({ ok: false });
@@ -51,5 +60,14 @@ describe("addManualJob", () => {
     expect(repo.enqueueTask).not.toHaveBeenCalled();
     await addManualJob(form({ title: "A", company: "B", score: "on" }));
     expect(repo.enqueueTask).toHaveBeenCalledWith("score", { jobIds: [9] });
+    expect(hooks.changeStage).not.toHaveBeenCalled();
+  });
+
+  it("an application you already sent gets its date and follow-up, like on every other way in", async () => {
+    await addManualJob(form({ title: "A", company: "B", stage: "applied" }));
+    expect(repo.insertJob.mock.calls[0][0]).not.toHaveProperty("stage");
+    expect(hooks.markSent).toHaveBeenCalledWith(9);
+    await addManualJob(form({ title: "A", company: "B", stage: "interview_hr" }));
+    expect(hooks.changeStage).toHaveBeenCalledWith(9, "interview_hr");
   });
 });

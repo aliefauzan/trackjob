@@ -26,6 +26,6 @@ export async function skipStaleJobs(days = STALE_DAYS): Promise<number> {
       where ${stale(sql, ownerId, days)} returning id
     )
     insert into events (owner_id, job_id, type, from_stage, to_stage, message)
-    select ${ownerId}, id, 'stage', 'new', 'skipped', ${reason} from moved returning id`;
+    select ${ownerId}, id, 'stage', 'new', 'skipped', ${`Expired: ${reason}`} from moved returning id`;
   return rows.length;
 }

@@ -207,7 +207,10 @@ async function rateStep(opts: HuntOptions, progress: Progress, t: TrackedReporte
     return null;
   }
   step(4, `Rate ${newIds.length} new jobs with ${name}`);
-  const [busy] = await sql<{ id: number }[]>`select id from tasks where type in ('score','pipeline') and status in ('queued','running') limit 1`;
+  // Not a rating of jobs you picked ("Nilai"): that one never gets to the jobs of this run.
+  const [busy] = await sql<{ id: number }[]>`
+    select id from tasks where owner_id = ${owner} and type in ('score','pipeline') and status in ('queued','running')
+      and payload::jsonb -> 'jobIds' is null limit 1`;
   if (busy) {
     progress(`The worker is already rating (task #${busy.id}); it will pick these up. Progress shows in the app.`);
     node.state("skipped", `worker is already rating (task #${busy.id})`);
