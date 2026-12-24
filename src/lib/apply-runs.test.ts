@@ -112,6 +112,7 @@ describe("marking as sent, and undoing it", () => {
     expect(addWorkingDays(new Date(2027, 0, 2), 1)).toEqual(new Date(2027, 0, 4, 9));
   });
   it("reads a job number only when it can be one", () => {
+    expect(jobNumber("#199")).toBe(199);
     expect([jobNumber("12"), jobNumber("0"), jobNumber("-1"), jobNumber("1.5"), jobNumber("abc"), jobNumber("99999999999"), jobNumber(["1", "2"]), jobNumber(undefined)]).toEqual([12, null, null, null, null, null, null, null]);
   });
 });

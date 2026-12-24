@@ -7,6 +7,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Expected dates are written for Indonesia; GitHub runs in UTC.
+    env: { TZ: "Asia/Makassar" },
     include: ["src/**/*.test.ts"],
     clearMocks: true,
     restoreMocks: true,

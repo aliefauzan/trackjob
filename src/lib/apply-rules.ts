@@ -9,7 +9,9 @@ const PRE_APPLY: Stage[] = ["new", "shortlisted", "ready"];
 
 /** A job number from an address or the command line; null for anything that cannot be one. */
 export function jobNumber(value: unknown): number | null {
-  const n = typeof value === "string" && /^\d{1,10}$/.test(value.trim()) ? Number(value) : null;
+  // "#199" is how `pnpm tj` prints it.
+  const typed = typeof value === "string" ? value.trim().replace(/^#/, "") : "";
+  const n = /^\d{1,10}$/.test(typed) ? Number(typed) : null;
   return n && n <= 2_147_483_647 ? n : null;
 }
 
