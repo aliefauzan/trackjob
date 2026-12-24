@@ -10,8 +10,11 @@ import { STAGES, type JobRow, type Stage } from "./types";
 const INDONESIA_PLACES = [
   "indonesia", "jakarta", "bali", "denpasar", "badung", "bandung", "surabaya", "yogyakarta", "jogja", "sleman",
   "semarang", "solo", "surakarta", "malang", "medan", "makassar", "tangerang", "bekasi", "depok", "bogor",
-  "batam", "balikpapan", "banten", "jawa", "java", "sumatra", "sulawesi", "kalimantan", "riau",
+  "batam", "balikpapan", "banten", "jawa", "java", "sumatra", "sumatera", "sulawesi", "kalimantan", "riau",
+  "aceh", "jambi", "bengkulu", "lampung", "bangka", "belitung", "nusa tenggara", "lombok", "maluku", "papua", "gorontalo",
+  "palembang", "cikarang",
 ];
+const IN_INDONESIA = new RegExp(`\\b(?:${INDONESIA_PLACES.join("|")})\\b`, "i");
 
 export async function fitContext(): Promise<QuickFitContext> {
   const [search, { cv }, { city }] = await Promise.all([getConfig("search"), getProfile(), getConfig("applicant")]);
@@ -33,9 +36,10 @@ export async function fitContext(): Promise<QuickFitContext> {
   const home = new Set<string>();
   const targets = new Set<string>();
   for (const parts of places) for (const p of parts) (parts.at(-1) === homeCountry ? home : targets).add(p);
-  for (const at of [cv?.contact.location, city]) if (at) home.add(at.toLowerCase().split(",")[0].trim());
-  // "Jakarta" alone names the country too: a job in Bandung is not abroad.
-  if (INDONESIA_PLACES.some((p) => home.has(p))) INDONESIA_PLACES.forEach((p) => home.add(p));
+  const lives = [cv?.contact.location, city].filter((at) => !!at?.trim()) as string[];
+  for (const at of lives) home.add(at.toLowerCase().split(",")[0].trim());
+  // "Jakarta Selatan" or "Kuta, Bali" names the country too: a job in Bandung is not abroad.
+  if ([...home, ...lives].some((p) => IN_INDONESIA.test(p))) INDONESIA_PLACES.forEach((p) => home.add(p));
   return {
     roles,
     skills,

@@ -29,4 +29,11 @@ it("a search or a home in one Indonesian city makes the whole country home", asy
   expect((await fitContext()).home).toEqual([]);
   m.city = "Surabaya";
   expect((await fitContext()).home).toEqual(expect.arrayContaining(["surabaya", "indonesia"]));
+  // Districts and addresses are how people write it.
+  for (const city of ["Jakarta Selatan", "Kuta, Bali"]) {
+    m.city = city;
+    expect((await fitContext()).home).toEqual(expect.arrayContaining(["bandung", "lampung", "sumatera"]));
+  }
+  m.city = "Solothurn, Switzerland";
+  expect((await fitContext()).home).toEqual(["solothurn"]);
 });
