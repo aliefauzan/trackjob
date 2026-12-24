@@ -735,6 +735,7 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
   let scored: { scored: number; failed: number; shortlisted?: number[]; untried?: number; error?: string } = { scored: 0, failed: 0 };
   const tailored: number[] = [];
   let tailorFailed = 0;
+  let tailorError = "";
   const tn = reporter.node("tailor_notify");
   const sl = reporter.node("shortlist");
   if (auto.autoScore && (profile.cv || tailoring.portfolioDir.trim())) {
@@ -762,6 +763,7 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
         tn.job(j.id);
       } catch (e) {
         tailorFailed++;
+        tailorError = (e as Error).message.slice(0, 300);
         tn.error(`${j.company}: ${(e as Error).message.slice(0, 200)}`);
         await repo.addEvent(j.id, "system", `Tailoring failed: ${(e as Error).message.slice(0, 300)}`).catch(() => {});
         if (blocksEveryCall(e)) break;
@@ -773,7 +775,7 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
     tn.state("running");
   }
   tn.state(tailorFailed ? "warn" : "done", tailorFailed ? `${tailorFailed} tailoring runs failed` : undefined, { tailored: tailored.length });
-  return { expired, scraped, scored, tailored: tailored.length };
+  return { expired, scraped, scored, tailored: tailored.length, ...(tailorFailed ? { tailorFailed, tailorError } : {}) };
 }
 
 // ---------------------------------------------------------------------------
