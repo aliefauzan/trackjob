@@ -15,7 +15,7 @@ import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
-import { readFlags } from "../lib/cli-flags";
+import { errorText, readFlags } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { filterReason } from "../lib/filters";
 import * as repo from "../lib/repo";
@@ -156,6 +156,6 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main()
-    .catch((e) => { console.error(e instanceof Error ? e.message : e); process.exitCode = 1; })
+    .catch((e) => { console.error(errorText(e)); process.exitCode = 1; })
     .finally(() => closeDb());
 }

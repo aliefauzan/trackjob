@@ -40,6 +40,7 @@ import fs from "node:fs";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
 import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } from "../lib/config";
+import { errorText } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { docHome } from "../lib/cv/doc-home";
 import { ADDED_BY_HAND, filterReason } from "../lib/filters";
@@ -554,7 +555,7 @@ async function main() {
 if (process.argv[1]?.endsWith("tj.ts"))
   main()
     .catch((e) => {
-      console.error(e instanceof Error ? e.message : e);
+      console.error(errorText(e));
       process.exitCode = 1;
     })
     .finally(() => closeDb());

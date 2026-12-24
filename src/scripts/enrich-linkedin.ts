@@ -12,7 +12,7 @@
  */
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
-import { readFlags } from "../lib/cli-flags";
+import { errorText, readFlags } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { enrichLinkedin } from "../lib/enrich";
 import { busyMessage, runIdFromEnv, withRun } from "../lib/hunt/lifecycle";
@@ -34,7 +34,7 @@ async function main() {
 main()
   .catch((error) => {
     if (error instanceof RunBusyError) console.log(busyMessage(error.run));
-    else console.error(error instanceof Error ? error.message : error);
+    else console.error(errorText(error));
     process.exitCode = 1;
   })
   .finally(() => closeDb());

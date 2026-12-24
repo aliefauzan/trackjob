@@ -24,6 +24,7 @@
 import { pathToFileURL } from "node:url";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
+import { errorText } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { busyMessage, runIdFromEnv, withRun } from "../lib/hunt/lifecycle";
 import { parseArgs, resolveScrapeOverrides } from "../lib/hunt/scrape-args";
@@ -57,7 +58,7 @@ export async function scrapeAsRun(argv: string[], log: (m: string) => void, prin
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main()
   .catch((error) => {
     if (error instanceof RunBusyError) console.log(busyMessage(error.run));
-    else console.error(error instanceof Error ? error.message : error);
+    else console.error(errorText(error));
     process.exitCode = 1;
   })
   .finally(() => closeDb());

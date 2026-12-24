@@ -12,7 +12,7 @@
  * Usage: pnpm repair:text [--dry]
  */
 import nextEnv from "@next/env";
-import { readFlags } from "../lib/cli-flags";
+import { errorText, readFlags } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { htmlToText } from "../lib/scraper/linkedin";
 import { jobPostingFromText, postHeadline, postTitle } from "../lib/scraper/sources";
@@ -120,7 +120,7 @@ async function main() {
 
 main()
   .catch((e) => {
-    console.error(e instanceof Error ? e.message : e);
+    console.error(errorText(e));
     process.exitCode = 1;
   })
   .finally(() => closeDb());

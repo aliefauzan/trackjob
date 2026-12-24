@@ -11,7 +11,7 @@
  *   pnpm enrich:ads --id 3054         just this job
  */
 import nextEnv from "@next/env";
-import { readFlags, wholeNumber } from "../lib/cli-flags";
+import { errorText, readFlags, wholeNumber } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { runAsOwner } from "../lib/auth";
 import { enrichAds } from "../lib/enrich";
@@ -56,7 +56,7 @@ async function main() {
 main()
   .catch((e) => {
     if (e instanceof RunBusyError) console.log(busyMessage(e.run));
-    else console.error(e instanceof Error ? e.message : e);
+    else console.error(errorText(e));
     process.exitCode = 1;
   })
   .finally(() => closeDb());
