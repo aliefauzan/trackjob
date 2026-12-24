@@ -3,12 +3,13 @@
 import { docHome, docLink, parseDocHome } from "@/lib/cv/doc-home";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { type ConfigKey } from "@/lib/config";
-import { UPLOAD_DIR } from "@/lib/db";
+import { uploadDir } from "@/lib/upload-path";
 import * as repo from "@/lib/repo";
 import {
   getConfig,
@@ -287,8 +288,9 @@ export async function uploadCv(formData: FormData) {
       if (file.size > 15_000_000) return { ok: false as const, error: "File-nya lebih dari 15 MB." };
       const bytes = Buffer.from(await file.arrayBuffer());
       if (kind === "pdf") {
-        fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-        const dest = path.join(UPLOAD_DIR, `master-cv-${Date.now()}.pdf`);
+        const dir = uploadDir(await currentOwnerId());
+        fs.mkdirSync(dir, { recursive: true });
+        const dest = path.join(dir, `master-cv-${randomUUID()}.pdf`);
         fs.writeFileSync(dest, bytes);
         await repo.enqueueTask("parse_cv", { pdfPath: dest });
       } else if (kind === "docx" || kind === "text") {

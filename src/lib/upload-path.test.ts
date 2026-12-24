@@ -2,20 +2,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, expect, it } from "vitest";
-import { uploadedFile } from "./upload-path";
+import { uploadDir, uploadedFile } from "./upload-path";
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "tj-upload-"));
-const dir = path.join(root, "uploads");
-fs.mkdirSync(dir);
-fs.writeFileSync(path.join(dir, "cv.pdf"), "x");
-fs.writeFileSync(path.join(root, "secret.txt"), "x");
-fs.mkdirSync(path.join(root, "uploads-other"));
-fs.writeFileSync(path.join(root, "uploads-other", "cv.pdf"), "x");
-fs.symlinkSync(path.join(root, "secret.txt"), path.join(dir, "link.pdf"));
-afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+const top = fs.mkdtempSync(path.join(os.tmpdir(), "tj-upload-"));
+const root = path.join(top, "uploads");
+const mine = path.join(root, "me");
+const other = path.join(root, "other");
+for (const dir of [mine, other]) fs.mkdirSync(dir, { recursive: true });
+for (const file of [path.join(mine, "cv.pdf"), path.join(other, "cv.pdf"), path.join(root, "old.pdf"), path.join(top, "secret.txt")]) fs.writeFileSync(file, "x");
+fs.symlinkSync(path.join(top, "secret.txt"), path.join(mine, "link.pdf"));
+afterAll(() => fs.rmSync(top, { recursive: true, force: true }));
 
-it("accepts an uploaded file only", () => {
-  expect(uploadedFile(path.join(dir, "cv.pdf"), dir)).toBe(fs.realpathSync(path.join(dir, "cv.pdf")));
-  for (const bad of [path.join(root, "secret.txt"), `${dir}/../secret.txt`, path.join(dir, "link.pdf"), path.join(root, "uploads-other", "cv.pdf"), path.join(dir, "gone.pdf"), dir, [path.join(dir, "cv.pdf")], { toString: () => path.join(dir, "cv.pdf") }, null, undefined, 1])
-    expect(() => uploadedFile(bad, dir), String(bad)).toThrow();
+it("accepts a file that this account uploaded, and nothing else", () => {
+  const cv = path.join(mine, "cv.pdf");
+  expect(uploadedFile(cv, "me", root)).toBe(fs.realpathSync(cv));
+  for (const bad of [path.join(other, "cv.pdf"), `${mine}/../other/cv.pdf`, path.join(root, "old.pdf"), path.join(top, "secret.txt"), path.join(mine, "link.pdf"), path.join(mine, "gone.pdf"), mine, [cv], { toString: () => cv }, null, undefined, 1])
+    expect(() => uploadedFile(bad, "me", root), String(bad)).toThrow("gone");
+});
+
+it("never leaves the upload folder through an account id", () => {
+  for (const id of ["..", "", "a/b", "../me"]) expect(() => uploadDir(id, root)).toThrow();
 });

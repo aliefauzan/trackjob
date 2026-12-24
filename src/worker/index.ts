@@ -61,7 +61,7 @@ async function execute(task: TaskRow) {
     case "prep":
       return pipeline.prep(p.jobId, p.stage, progress);
     case "parse_cv":
-      return pipeline.importCv({ rawText: typeof p.rawText === "string" ? p.rawText : undefined, pdfPath: p.pdfPath == null ? undefined : uploadedFile(p.pdfPath) }, progress);
+      return pipeline.importCv({ rawText: typeof p.rawText === "string" ? p.rawText : undefined, pdfPath: p.pdfPath == null ? undefined : uploadedFile(p.pdfPath, task.owner_id) }, progress);
     case "message":
       return pipeline.message(p.jobId, p.kind as MessageKind, p.context ?? "");
     case "outreach":
