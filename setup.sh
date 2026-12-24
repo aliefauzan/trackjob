@@ -121,6 +121,8 @@ if [ ! -L "$LOCAL_DIR/supabase/migrations" ] || [ "$(readlink "$LOCAL_DIR/supaba
 fi
 info "Starting Supabase (the first start downloads images: 5 to 15 minutes)…"
 (cd "$LOCAL_DIR" && supabase start >/dev/null) || die "Supabase did not start. Run 'cd $LOCAL_DIR && supabase start' to see the error."
+# A new database gets every migration on its first start. One from an earlier version gets the missing ones here; the data stays.
+(cd "$LOCAL_DIR" && supabase migration up --local >/dev/null 2>&1) || die "could not update the database. Run 'cd $LOCAL_DIR && supabase migration up --local' to see the error."
 STATUS_JSON="$(cd "$LOCAL_DIR" && supabase status -o json 2>/dev/null)"
 field() { printf '%s' "$STATUS_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s.slice(s.indexOf("{")));process.stdout.write(String(j[process.argv[1]]??""))})' "$1"; }
 API_URL="$(field API_URL)"; DB_URL="$(field DB_URL)"; PUBLISHABLE_KEY="$(field PUBLISHABLE_KEY)"; SERVICE_KEY="$(field SERVICE_ROLE_KEY)"
@@ -199,11 +201,11 @@ case "$ASSISTANT" in
   antigravity) AI_NAME="Antigravity"; AI_BIN="agy" ;;
   *) die "TRACKJOB_ASSISTANT must be claude, codex or antigravity (it is \"$ASSISTANT\")." ;;
 esac
-pnpm -s tj assistant "$ASSISTANT" >/dev/null 2>&1 || info "Could not save the choice. Set it in the app: Settings → AI models."
+pnpm -s tj assistant "$ASSISTANT" >/dev/null 2>&1 || info "Could not save the choice. Set it in the app: Pengaturan → Asisten AI."
 if [ "$ASSISTANT" = "antigravity" ]; then
   have agy || info "Install the Antigravity CLI from https://antigravity.google/docs/cli, then run 'agy' once to sign in."
   info "TrackJob cannot let Antigravity rate jobs or write CVs by itself yet: it can read other files on this Mac."
-  info "Jobs will be found but not rated until you add an API key or pick Claude Code or Codex in Settings → AI models."
+  info "Jobs will be found but not rated until you add an API key or pick Claude Code or Codex in Pengaturan → Asisten AI."
 else
   if ! have "$AI_BIN"; then
     info "Installing $AI_NAME…"
@@ -226,8 +228,8 @@ if [ -z "$CV_PATH" ]; then
   # Finder drag-and-drop escapes spaces with a backslash.
   CV_PATH="${CV_PATH//\\ / }"; CV_PATH="${CV_PATH% }"
 fi
-if [ -n "$CV_PATH" ]; then pnpm -s firstrun --cv "$CV_PATH" || info "First-run setup had a problem. Open the app and finish the checklist on the Today page."
-else pnpm -s firstrun || info "First-run setup had a problem. Open the app and finish the checklist on the Today page."; fi
+if [ -n "$CV_PATH" ]; then pnpm -s firstrun --cv "$CV_PATH" || info "First-run setup had a problem. Open the app and finish the checklist on the Hari ini page."
+else pnpm -s firstrun || info "First-run setup had a problem. Open the app and finish the checklist on the Hari ini page."; fi
 
 # --- 7. Start -----------------------------------------------------------------
 step "7/7 Done"
@@ -238,7 +240,7 @@ cat <<EOF
    Find jobs:        cd $APP_DIR && pnpm hunt       search every source and rate the results
    Something wrong:  cd $APP_DIR && pnpm check      shows what is missing and how to fix it
 
-   The Today page in the app lists what is left to set up.
+   The Hari ini page in the app lists what is left to set up.
 EOF
 if [ "${TRACKJOB_NO_LAUNCH:-}" = "1" ]; then exit 0; fi
 info "Starting the app…"

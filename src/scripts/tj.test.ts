@@ -2,11 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/db", () => ({ getDb: vi.fn(), closeDb: vi.fn(), DATA_DIR: "/tmp", BROWSER_PROFILE_DIR: "/tmp" }));
 
+const job = vi.hoisted(() => ({ row: {} as Record<string, unknown>, changeStage: vi.fn(async () => undefined), updateJob: vi.fn(async () => {}) }));
+vi.mock("../lib/repo", () => ({ getJob: async () => job.row, updateJob: job.updateJob }));
+vi.mock("../lib/stage-hooks", () => ({ changeStage: job.changeStage }));
+
 const saved = vi.hoisted(() => ({ llm: {} as Record<string, unknown>, writes: 0 }));
 vi.mock("../lib/settings", async () => {
-  const { llmConfigSchema } = await vi.importActual<typeof import("../lib/config")>("../lib/config");
+  const { automationConfigSchema, llmConfigSchema } = await vi.importActual<typeof import("../lib/config")>("../lib/config");
   return {
-    getConfig: async () => llmConfigSchema.parse(saved.llm),
+    getConfig: async (key: string) => (key === "automation" ? automationConfigSchema.parse({ followUpAfterDays: 3 }) : llmConfigSchema.parse(saved.llm)),
     setConfig: async (_key: string, value: Record<string, unknown>) => {
       saved.writes++;
       saved.llm = value;
@@ -14,7 +18,7 @@ vi.mock("../lib/settings", async () => {
   };
 });
 
-const { assistant, addWorkingDays, cvUrl, localIso, parseArgs, parseContact, sentIso } = await import("./tj");
+const { assistant, addWorkingDays, cvUrl, localIso, parseArgs, parseContact, sentIso, stage } = await import("./tj");
 
 describe("tj helpers", () => {
   it("splits positionals, value flags and boolean flags", () => {
@@ -79,5 +83,29 @@ describe("tj assistant", () => {
   it("refuses an unknown name", async () => {
     await expect(run("gemini")).rejects.toThrow("claude, codex, antigravity");
     expect(saved.writes).toBe(0);
+  });
+});
+
+describe("tj stage", () => {
+  const run = (opt: Record<string, string>, ...pos: string[]) => stage({ ownerId: "o", pos: ["7", ...pos], opt, json: false });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    job.row = { id: 7, stage: "ready", title: "Dev", company: "Acme", notes: "Salary asked: 10", next_action_at: "2026-12-01T00:00:00.000Z", next_action_note: null };
+  });
+  it("moves nothing when one of the options is wrong", async () => {
+    for (const bad of [{ date: "kemarin" }, { date: "2099-01-01" }, { cv: "CV Backend" }, { interview: "soon" }, { next: "abc" }, { salry: "12" }] as Record<string, string>[]) {
+      await expect(run(bad, "applied")).rejects.toThrow();
+    }
+    expect(job.changeStage).not.toHaveBeenCalled();
+  });
+  it("counts the follow-up from the day it was sent, with the days from Pengaturan, over an older date", async () => {
+    // Thursday 17 December 2026 + 3 working days = Tuesday 22 December.
+    await run({ date: "2026-12-17", salary: "12" }, "applied");
+    expect(job.updateJob).toHaveBeenCalledWith(7, expect.objectContaining({ next_action_at: new Date(2026, 11, 22, 9).toISOString(), notes: "Salary asked: 12" }));
+  });
+  it("--next 0 means no follow-up", async () => {
+    await run({ next: "0" }, "applied");
+    expect(job.updateJob).toHaveBeenCalledWith(7, expect.objectContaining({ next_action_at: null }));
   });
 });

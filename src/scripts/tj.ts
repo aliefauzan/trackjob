@@ -41,6 +41,7 @@ import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } fro
 import { closeDb, getDb } from "../lib/db";
 import { filterReason } from "../lib/filters";
 import { TODO_MAX } from "../lib/job-fields";
+import { localAppUrl } from "../lib/local-stack";
 import * as repo from "../lib/repo";
 import { getConfig, setConfig } from "../lib/settings";
 import { changeStage } from "../lib/stage-hooks";
@@ -50,7 +51,7 @@ import { apply, docs, mail, tailor } from "./tj-apply";
 
 nextEnv.loadEnvConfig(process.cwd());
 
-const APP = process.env.TRACKJOB_APP_URL_LOCAL || "http://127.0.0.1:3000";
+const APP = localAppUrl();
 const CV_DOC = (process.env.CV_DOC_URL || "").replace(/\/edit.*$/, "").replace(/\/$/, "");
 
 // --- Arguments ---------------------------------------------------------------
@@ -173,7 +174,7 @@ async function show({ pos, json }: Ctx) {
 
 const STAGE_OPTIONS = ["note", "date", "cv", "cv-label", "salary", "contact", "next", "interview", "json"];
 
-async function stage({ pos, opt }: Ctx) {
+export async function stage({ pos, opt }: Ctx) {
   const target = pos[pos.length - 1] as Stage;
   const ids = pos.slice(0, -1).map(jobNumber);
   if (!STAGES.includes(target) || !ids.length || !ids.every((n) => n !== null)) throw new Error(`Usage: tj stage <id…> <stage>. Stages: ${STAGES.join(", ")}`);
