@@ -1,7 +1,7 @@
 import { interviewAhead } from "./turn";
 import type { JobRow } from "./types";
 
-export type PrepJob = Pick<JobRow, "stage" | "interview_at" | "next_action_at" | "todo">;
+export type PrepJob = Pick<JobRow, "stage" | "interview_at" | "next_action_at" | "todo"> & Partial<Pick<JobRow, "waiting_on">>;
 export interface PrepStatus {
   text: string;
   tone: "late" | "soon" | "plain";
@@ -27,7 +27,8 @@ export function prepStatus(job: PrepJob, now: Date): PrepStatus {
   if (job.todo) return { text: job.todo, tone: "plain" };
   // A date set for the interview itself is not a missed task once the interview is over.
   if (at != null && (!job.next_action_at || Date.parse(job.next_action_at) <= at)) return { text: `Interview terakhir ${new Date(at).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}`, tone: "plain" };
-  if (job.next_action_at) {
+  // Set to "their turn" by hand: nothing is late for the user, as on Hari ini.
+  if (job.next_action_at && job.waiting_on !== "them") {
     const late = -days(job.next_action_at);
     if (late > 0) return { text: `Telat ${late} hari`, tone: "late" };
     if (late === 0) return { text: "Jatuh tempo hari ini", tone: "soon" };

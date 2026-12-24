@@ -13,6 +13,7 @@ describe("prepStatus", () => {
     ["interview next week", { interview_at: at(30) }, "Interview 30 Des 10.04", "plain"],
     ["the task the user has", { todo: "Ikut tes AI", next_action_at: at(1) }, "Ikut tes AI", "plain"],
     ["late", { next_action_at: at(20) }, "Telat 4 hari", "late"],
+    ["their turn, set by hand", { next_action_at: at(20), waiting_on: "them" }, "Nunggu kabar", "plain"],
     ["due today", { next_action_at: at(24, 9) }, "Jatuh tempo hari ini", "soon"],
     ["interview over, date was the interview", { interview_at: at(18), next_action_at: at(18) }, "Interview terakhir 18 Des", "plain"],
     ["interview over, follow-up late", { interview_at: at(16), next_action_at: at(18) }, "Telat 6 hari", "late"],
