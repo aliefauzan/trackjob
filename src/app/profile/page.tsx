@@ -89,6 +89,9 @@ export default async function ProfilePage() {
 
 const summary = (cv: Cv) => [`${num(cv.experience.length)} pengalaman`, `${num(cv.projects.length)} proyek`, `${num(cv.skills.reduce((a, s) => a + s.items.length, 0))} skill`].join(", ");
 
+/** Every tab is called "CV - …": the prefix says nothing in a list of CVs. */
+const shortName = (tab: string) => tab.replace(/^CV\s*[-–]\s*/i, "");
+
 /** A card that opens and closes; its line under the title says what is inside. */
 function Fold({ title, sub, open, children }: { title: string; sub: string; open?: boolean; children: ReactNode }) {
   return (
@@ -151,13 +154,13 @@ function DocsHome({ docs, cv }: { docs: CvDocsConfig; cv: Cv | null }) {
                         <FileText aria-hidden className="size-[17px] shrink-0" strokeWidth={1.8} />
                         <span className="min-w-0 flex-1">
                           <span className="block text-[15px] leading-[21px] font-semibold">{g.name}</span>
-                          <span className="block truncate text-[14px] leading-5 text-muted-foreground group-open:hidden">{g.cvs.join(", ") || "Belum ada CV"}</span>
+                          <span className="block truncate text-[14px] leading-5 text-muted-foreground group-open:hidden">{g.cvs.map(shortName).join(", ") || "Belum ada CV"}</span>
                           <span className="hidden text-[14px] leading-5 text-muted-foreground group-open:block">{num(g.cvs.length)} CV</span>
                         </span>
                         <ChevronDown aria-hidden className="size-4 shrink-0 -rotate-90 text-muted-foreground transition-transform group-open:rotate-0" />
                       </summary>
                       <ul className="space-y-1.5 pb-3.5 pl-[29px] text-[14px] leading-5">
-                        {g.cvs.map((name) => <li key={name}>{name}</li>)}
+                        {g.cvs.map((name) => <li key={name} className="[overflow-wrap:anywhere]">{shortName(name)}</li>)}
                       </ul>
                     </details>
                   </li>
@@ -178,8 +181,8 @@ function DocsHome({ docs, cv }: { docs: CvDocsConfig; cv: Cv | null }) {
               <ul className="mt-3 space-y-2.5">
                 {docs.waiting.map((name) => (
                   <li key={name} className="flex items-center gap-3 text-[14px] leading-5 font-medium">
-                    <CompanyLogo src={null} name={name} size={34} />
-                    <span className="min-w-0 flex-1">{name}</span>
+                    <CompanyLogo src={null} name={shortName(name)} size={34} />
+                    <span className="min-w-0 flex-1">{shortName(name)}</span>
                     <Chip tone="amber">Nunggu</Chip>
                   </li>
                 ))}
