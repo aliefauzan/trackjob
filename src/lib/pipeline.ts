@@ -162,6 +162,19 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
   return stats;
 }
 
+/** Every source, also when LinkedIn stops answering and your login may not take over: the other sites still run. `pnpm hunt` does this itself. */
+export async function scrapeAll(progress: Progress, reporter: Reporter = noopReporter): Promise<ScrapeStats> {
+  const stats = emptyScrapeStats();
+  try {
+    return await scrape(progress, {}, reporter, stats);
+  } catch (e) {
+    if (!(e instanceof RateLimitedError)) throw e;
+    stats.errors++;
+    progress("LinkedIn rate limit (HTTP 429). Going on with the other sources…");
+    return scrape(progress, { skipLinkedin: true }, reporter, stats);
+  }
+}
+
 /** Counts one inserted LinkedIn or remote-board job; an insert that hit an existing row counts as already known. */
 function countInsert(stats: ScrapeStats, node: NodeReporter, id: number | null, reason: string | null) {
   if (!id) {
@@ -711,7 +724,7 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
   expire.count("filtered", expired, expired ? `older than ${search.maxJobAgeDays} days` : undefined);
   expire.state("done", expired ? `Moved ${expired} to Skipped` : undefined, { expired });
   await reporter.checkStop();
-  const scraped = await scrape(progress, {}, reporter);
+  const scraped = await scrapeAll(progress, reporter);
   reporter.node("refilter").state("skipped", "not part of the scheduled pipeline");
   reporter.node("enrich").state("skipped", "not part of the scheduled pipeline");
   let scored: { scored: number; failed: number; shortlisted?: number[] } = { scored: 0, failed: 0 };

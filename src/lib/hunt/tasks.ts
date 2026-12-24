@@ -5,7 +5,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { refilterJobs } from "../refilter";
-import { runPipeline, scoreJobs, scrape } from "../pipeline";
+import { runPipeline, scoreJobs, scrape, scrapeAll } from "../pipeline";
 import { busyMessage, withRun, type RunSpec } from "./lifecycle";
 import { pickHuntOptions, withinSchema } from "./options";
 import { dbReporter, noopReporter } from "./reporter";
@@ -106,7 +106,7 @@ export async function rateTask(taskId: number, payload: { jobIds?: number[] }, p
 
 /** `scrape` (Search now): every enabled source with the saved settings. Returns the scrape stats as before. */
 export async function scrapeTask(taskId: number, progress: Progress) {
-  const out = await locked(() => withRun({ kind: "scrape", origin: "button", taskId }, (r) => scrape(progress, {}, r), progress));
+  const out = await locked(() => withRun({ kind: "scrape", origin: "button", taskId }, (r) => scrapeAll(progress, r), progress));
   return out.result ?? { stopped: true, runId: out.runId };
 }
 
