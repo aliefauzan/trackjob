@@ -72,7 +72,7 @@ export async function runClaude<T extends z.ZodType>(
     const msg = String(envelope.result ?? "");
     const login = isLoginError(msg);
     const hint = login
-      ? ` — run \`${ASSISTANTS.claude.loginCommand}\` in a terminal (or check Settings → AI → 'Ignore ~/.claude/settings.json').`
+      ? ` — run \`${ASSISTANTS.claude.loginCommand}\` in a terminal (or check Pengaturan → Asisten AI → Lanjutan → 'Abaikan setelan Claude di laptop').`
       : "";
     // The CLI reports subtype "success" even for API errors such as an expired login.
     const kind = envelope.subtype && envelope.subtype !== "success" ? ` (${envelope.subtype})` : "";
