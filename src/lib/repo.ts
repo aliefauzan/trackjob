@@ -457,18 +457,24 @@ export async function stageCounts(): Promise<Record<Stage, number>> {
   return out;
 }
 
-export async function funnel() {
+/**
+ * The one place that counts applications, for Hari ini, Analitik and `tj stats`.
+ * Sent = has an applied date, or is at a stage you only reach by applying. A rejection counts as sent.
+ */
+export async function applicationTotals() {
   const ownerId = await currentOwnerId();
-  const rows = await getDb()<{ to_stage: string; job_id: number }[]>`
-    select distinct to_stage, job_id from events where owner_id = ${ownerId} and type = 'stage'
-  `;
-  const reached = (stages: string[]) => new Set(rows.filter((row) => stages.includes(row.to_stage)).map((row) => row.job_id)).size;
-  return {
-    applied: reached(["applied"]),
-    responded: reached(["screening", "assessment", "interview_hr", "interview_user", "interview_final", "offer", "rejected"]),
-    interview: reached(["interview_hr", "interview_user", "interview_final"]),
-    offer: reached(["offer", "accepted"]),
-  };
+  const [row] = await getDb()<{ sent: number; replied: number; advanced: number; interview: number; offer: number }[]>`
+    with sent as (
+      select stage from jobs where owner_id = ${ownerId} and (applied_at is not null
+        or stage in ('applied','screening','assessment','interview_hr','interview_user','interview_final','offer','accepted','rejected'))
+    )
+    select count(*)::int as sent,
+      count(*) filter (where stage in ('screening','assessment','interview_hr','interview_user','interview_final','offer','accepted','rejected'))::int as replied,
+      count(*) filter (where stage in ('screening','assessment','interview_hr','interview_user','interview_final','offer','accepted'))::int as advanced,
+      count(*) filter (where stage in ('interview_hr','interview_user','interview_final','offer','accepted'))::int as interview,
+      count(*) filter (where stage in ('offer','accepted'))::int as offer
+    from sent`;
+  return row;
 }
 
 export async function followUpsDue(days: number): Promise<JobRow[]> {

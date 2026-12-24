@@ -287,7 +287,23 @@ export const tailoringConfigSchema = z.object({
   extraSkills: z.array(z.string()).default([]),
   /** Fix-up rounds when the coverage check fails (missing keywords, over page limit). */
   maxRevisions: z.number().int().min(0).max(5).default(3),
+  /** Where the CV you send lives: a tab in your CV Google Doc (made by the assistant), or a PDF TrackJob makes. */
+  cvHome: z.enum(["docs", "pdf"]).default("pdf"),
 });
+
+/** What the assistant last saw in the CV Google Doc. TrackJob itself cannot open it. */
+export const cvDocsConfigSchema = z.object({
+  tabs: z.number().int().min(0).default(0),
+  /** Parent tabs, one per kind of role, with the CV tabs inside. */
+  groups: z.array(z.object({ name: z.string(), cvs: z.array(z.string()).default([]) })).default([]),
+  /** CVs that are written but do not fit in the doc yet. */
+  waiting: z.array(z.string()).default([]),
+  reportedAt: z.string().nullable().default(null),
+});
+export type CvDocsConfig = z.infer<typeof cvDocsConfigSchema>;
+/** Google Docs allows 100 tabs in one doc; warn a little earlier. */
+export const DOCS_TAB_LIMIT = 100;
+export const DOCS_TAB_WARN = 95;
 
 /** Telegram ping when the pipeline leaves new applications in the Approval Queue. */
 export const notifyConfigSchema = z.object({
@@ -301,6 +317,7 @@ export const notifyConfigSchema = z.object({
 });
 
 export const configSchemas = {
+  cv_docs: cvDocsConfigSchema,
   search: searchConfigSchema,
   automation: automationConfigSchema,
   llm: llmConfigSchema,

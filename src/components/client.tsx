@@ -13,31 +13,36 @@ import { finishClock, formatDuration, STUCK_QUEUE_MS, taskProgress } from "@/lib
 // Sidebar nav link with active state
 // ---------------------------------------------------------------------------
 
-export function NavLink({ href, children, count, variant = "side", live = false }: { href: string; children: ReactNode; count?: number; variant?: "side" | "menu" | "tab"; live?: boolean }) {
-  const path = usePathname();
-  // Job detail pages (/jobs/123) can belong to any step, so "/jobs" only matches its own list.
-  const active = href === "/" ? path === "/" : href === "/jobs" ? path === "/jobs" || path === "/jobs/new" : path === href || path.startsWith(`${href}/`);
-  const classes = {
-    side: `flex h-8 items-center gap-2 rounded-lg px-2 text-[14px] transition-colors ${active ? "bg-nav-active font-semibold text-foreground" : "text-foreground/80 hover:bg-hover hover:text-foreground"}`,
-    menu: `flex items-center gap-2 rounded-md px-2 py-1.5 text-[14px] transition-colors ${active ? "bg-nav-active font-semibold" : "text-foreground hover:bg-hover"}`,
-    tab: `relative flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-md py-1 text-[11px] font-medium ${active ? "text-foreground" : "text-muted-foreground"}`,
-  };
+/** Pages that have no menu entry of their own light up the one they belong to. */
+const OWNED: Record<string, RegExp> = {
+  "/": /^\/$/,
+  "/jobs": /^\/(jobs(\/new)?|hunt)$/,
+  "/lamaran": /^\/lamaran/,
+  "/profile": /^\/(profile|answers)/,
+  "/settings": /^\/(settings|activity)/,
+  "/menu": /^\/(menu|prep|analitik|profile|answers|settings|activity)/,
+};
 
+export function NavLink({ href, children, count, variant = "side", live = false }: { href: string; children: ReactNode; count?: number; variant?: "side" | "tab"; live?: boolean }) {
+  const path = usePathname();
+  const active = OWNED[href]?.test(path) ?? (path === href || path.startsWith(`${href}/`));
+  const classes = {
+    side: `flex h-[38px] items-center gap-2.5 rounded-[9px] px-2.5 text-[15px] leading-[21px] transition-colors ${active ? "bg-nav-active font-semibold text-foreground" : "text-[#45413f] hover:bg-white/45 hover:text-foreground"}`,
+    tab: `relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] py-1 text-[12px] leading-4 ${active ? "font-semibold text-foreground" : "text-muted-foreground"}`,
+  };
 
   return (
     <Link href={href} className={classes[variant]} aria-current={active ? "page" : undefined}>
       {children}
       {live ? (
-        // A hunt is running: a pulsing dot instead of a count.
-        <span className={variant === "tab" ? "absolute top-1 left-1/2 ml-2.5 flex size-2" : "ml-auto flex size-2"} title="A hunt is running">
-          <span className="absolute inline-flex size-2 animate-ping rounded-full bg-primary opacity-60" />
-          <span className="relative inline-flex size-2 rounded-full bg-primary" />
-          <span className="sr-only">(running)</span>
+        // A search is running: a pulsing dot instead of a count.
+        <span className={variant === "tab" ? "absolute top-1 left-1/2 ml-2.5 flex size-2" : "ml-auto flex size-2"} title="Lagi nyari loker">
+          <span className="absolute inline-flex size-2 animate-ping rounded-full bg-foreground opacity-50" />
+          <span className="relative inline-flex size-2 rounded-full bg-foreground" />
+          <span className="sr-only">(lagi jalan)</span>
         </span>
       ) : (
-        count != null && count > 0 && variant !== "tab" && (
-          <span className="ml-auto font-mono text-[12px] text-muted-foreground tabular-nums">{count}</span>
-        )
+        count != null && count > 0 && variant !== "tab" && <span className="ml-auto text-[13px] font-normal text-muted-foreground tabular-nums">{count.toLocaleString("id-ID")}</span>
       )}
     </Link>
   );
@@ -48,21 +53,21 @@ export function NavLink({ href, children, count, variant = "side", live = false 
 // ---------------------------------------------------------------------------
 
 const TASK_LABEL: Record<TaskType, string> = {
-  pipeline: "Full pipeline",
-  scrape: "Scraping LinkedIn",
-  score: "Scoring jobs",
-  tailor: "Tailoring CV",
-  render_cv: "Rendering PDF",
-  prep: "Interview prep",
-  apply: "Apply assistant",
-  parse_cv: "Reading your CV",
-  message: "Writing message",
-  outreach: "Drafting small talk",
-  hunt: "Job hunt",
-  hunt_source: "Scraping one source",
-  refilter: "Re-checking postings",
-  enrich: "Filling in descriptions",
-  signin: "Waiting for sign-in",
+  pipeline: "Cari, nilai, dan bikin CV",
+  scrape: "Ambil loker LinkedIn",
+  score: "Nilai loker",
+  tailor: "Bikin CV",
+  render_cv: "Bikin PDF",
+  prep: "Bahan interview",
+  apply: "Bantu isi form",
+  parse_cv: "Baca CV lo",
+  message: "Tulis pesan",
+  outreach: "Siapin sapaan",
+  hunt: "Cari loker",
+  hunt_source: "Cari di satu situs",
+  refilter: "Cek ulang loker",
+  enrich: "Lengkapi isi loker",
+  signin: "Nunggu login",
 };
 
 export function TaskWatcher() {
@@ -119,10 +124,10 @@ export function TaskWatcher() {
   return (
     <div className="space-y-2">
       {failed.map((f) => (
-        <div key={f.id} className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-800">
+        <div key={f.id} className="rounded-[14px] bg-tone-red p-3 text-[13px] text-destructive shadow-lg">
           <div className="flex justify-between font-medium">
-            {TASK_LABEL[f.type]} failed
-            <button aria-label="Dismiss error" onClick={() => setFailed((x) => x.filter((y) => y.id !== f.id))}>×</button>
+            {TASK_LABEL[f.type]} gagal
+            <button aria-label="Tutup pesan" onClick={() => setFailed((x) => x.filter((y) => y.id !== f.id))}>×</button>
           </div>
           <div className="mt-0.5 line-clamp-4 break-words">{f.error}</div>
         </div>
@@ -132,48 +137,48 @@ export function TaskWatcher() {
         const queuedMs = Math.max(0, now - Date.parse(t.created_at));
         const anyRunning = active.some((a) => a.status === "running");
         return (
-          <div key={t.id} className="rounded-lg border border-zinc-200 bg-white p-2 text-xs">
-            <div className="flex items-center justify-between gap-2 font-medium text-zinc-800">
+          <div key={t.id} className="rounded-[14px] border border-border bg-card p-3 text-[13px] shadow-lg">
+            <div className="flex items-center justify-between gap-2 font-medium text-foreground">
               <span className="flex items-center gap-1.5">
-                {t.status === "running" ? <Loader2 aria-hidden className="size-3 animate-spin" /> : <span aria-hidden className="size-1.5 rounded-full bg-zinc-300" />}
+                {t.status === "running" ? <Loader2 aria-hidden className="size-3 animate-spin" /> : <span aria-hidden className="size-1.5 rounded-full bg-border-strong" />}
                 {TASK_LABEL[t.type] ?? t.type}
               </span>
               {t.status === "queued" && (
-                <button className="text-zinc-500 hover:text-zinc-700" onClick={() => cancelTask(t.id)}>
-                  cancel
+                <button className="text-muted-foreground hover:text-foreground" onClick={() => cancelTask(t.id)}>
+                  batal
                 </button>
               )}
             </div>
             {t.status === "running" && view.percent !== null && (
               <div
                 role="progressbar"
-                aria-label={`${TASK_LABEL[t.type] ?? t.type} progress`}
+                aria-label={`${TASK_LABEL[t.type] ?? t.type} berjalan`}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={view.percent}
-                className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-100"
+                className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-recessed"
               >
-                <div className="h-full rounded-full bg-blue-600 transition-[width] duration-500" style={{ width: `${view.percent}%` }} />
+                <div className="h-full rounded-full bg-foreground transition-[width] duration-500" style={{ width: `${view.percent}%` }} />
               </div>
             )}
             {t.status === "running" && (
-              <div className="mt-1 flex flex-wrap justify-between gap-x-2 tabular-nums text-zinc-600">
-                <span>{view.total !== null ? `${view.done}/${view.total} · ${view.percent}%` : `Running ${formatDuration(view.elapsedMs)}`}</span>
+              <div className="mt-1 flex flex-wrap justify-between gap-x-2 tabular-nums text-muted-foreground">
+                <span>{view.total !== null ? `${view.done}/${view.total} · ${view.percent}%` : `Jalan ${formatDuration(view.elapsedMs)}`}</span>
                 {view.total !== null && (
-                  <span>{view.etaMs !== null ? `~${formatDuration(view.etaMs)} left · done ${finishClock(view.etaMs, now)}` : "Estimating…"}</span>
+                  <span>{view.etaMs !== null ? `sisa ~${formatDuration(view.etaMs)}, selesai ${finishClock(view.etaMs, now)}` : "Lagi dihitung…"}</span>
                 )}
               </div>
             )}
             {t.status === "queued" && (
-              <div className={`mt-0.5 ${!anyRunning && queuedMs > STUCK_QUEUE_MS ? "text-amber-700" : "text-zinc-500"}`}>
+              <div className={`mt-0.5 ${!anyRunning && queuedMs > STUCK_QUEUE_MS ? "text-warning" : "text-muted-foreground"}`}>
                 {anyRunning
-                  ? `Waiting for the task above to finish · ${formatDuration(queuedMs)}`
+                  ? `Nunggu tugas di atas selesai, ${formatDuration(queuedMs)}`
                   : queuedMs > STUCK_QUEUE_MS
-                    ? `Not started after ${formatDuration(queuedMs)}. The worker may be down: check Docker is running and restart pnpm dev.`
-                    : "Starting…"}
+                    ? `Belum mulai setelah ${formatDuration(queuedMs)}. Cek Docker, lalu jalankan ulang TrackJob.`
+                    : "Mulai…"}
               </div>
             )}
-            {t.progress && view.total === null && <div className="mt-0.5 line-clamp-3 text-zinc-500">{t.progress}</div>}
+            {t.progress && view.total === null && <div className="mt-0.5 line-clamp-3 text-muted-foreground">{t.progress}</div>}
           </div>
         );
       })}
@@ -227,8 +232,8 @@ export function TaskButton({
         {pending && <Loader2 className="size-3.5 animate-spin" />}
         {children}
       </button>
-      {error && <span role="alert" className="mt-1 max-w-xs text-xs text-red-700">{error}</span>}
-      <span role="status" className="sr-only">{pending ? "Starting…" : started ? "Started. Progress shows in Activity." : ""}</span>
+      {error && <span role="alert" className="mt-1 max-w-xs text-[13px] text-destructive">{error}</span>}
+      <span role="status" className="sr-only">{pending ? "Mulai…" : started ? "Sudah jalan. Lihat di Aktivitas." : ""}</span>
     </span>
   );
 }
@@ -237,7 +242,7 @@ export function StageSelect({ jobId, stage, compact }: { jobId: number; stage: S
   const [pending, start] = useTransition();
   return (
     <select
-      aria-label="Status"
+      aria-label="Tahap"
       className={`input ${compact ? "w-auto py-1 text-xs" : "w-auto"}`}
       value={stage}
       disabled={pending}
@@ -256,16 +261,16 @@ export function StageSelect({ jobId, stage, compact }: { jobId: number; stage: S
 }
 
 /** Status picker that looks like a pill but is a native select (keyboard + screen reader friendly). */
-export function StatusSelect({ jobId, stage, options, dot, label = "Change status" }: { jobId: number; stage: Stage; options: Stage[]; dot: string; label?: string }) {
+export function StatusSelect({ jobId, stage, options, dot, label = "Ganti tahap" }: { jobId: number; stage: Stage; options: Stage[]; dot: string; label?: string }) {
   const [pending, start] = useTransition();
   const [value, setValue] = useState(stage);
   const [saved, setSaved] = useState(false);
   return (
-    <span className={`relative inline-flex h-7 max-w-full items-center rounded-md bg-card shadow-[0_0_0_1px_var(--border)] hover:bg-muted ${pending ? "opacity-60" : ""}`}>
-      <span aria-hidden className={`pointer-events-none absolute left-2 size-1.5 rounded-full ${dot}`} />
+    <span className={`relative inline-flex h-[30px] max-w-full items-center rounded-full border border-border-strong bg-card hover:bg-muted ${pending ? "opacity-60" : ""}`}>
+      <span aria-hidden className={`pointer-events-none absolute left-3 size-1.5 rounded-full ${dot}`} />
       <select
         aria-label={label}
-        className="h-full max-w-full min-w-0 cursor-pointer appearance-none truncate rounded-md bg-transparent pr-6 pl-5 text-[12.5px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className="h-full max-w-full min-w-0 cursor-pointer appearance-none truncate rounded-full bg-transparent pr-7 pl-6 text-[13px] font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
         value={value}
         disabled={pending}
         onChange={(e) => {
@@ -284,35 +289,10 @@ export function StatusSelect({ jobId, stage, options, dot, label = "Change statu
           </option>
         ))}
       </select>
-      <svg aria-hidden viewBox="0 0 12 12" className="pointer-events-none absolute right-2 size-2.5 text-muted-foreground"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
-      <span role="status" className="sr-only">{pending ? "Saving status…" : saved ? "Status saved" : ""}</span>
+      <svg aria-hidden viewBox="0 0 12 12" className="pointer-events-none absolute right-3 size-2.5 text-muted-foreground"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      <span role="status" className="sr-only">{pending ? "Nyimpen…" : saved ? "Tersimpan" : ""}</span>
     </span>
   );
-}
-
-/** Page title in the top bar, from the route. */
-const TITLES: [RegExp, string][] = [
-  [/^\/$/, "Today"],
-  [/^\/hunt/, "Hunt"],
-  [/^\/jobs\/new/, "Add a job"],
-  [/^\/jobs\/\d+/, "Job details"],
-  [/^\/jobs/, "Find jobs"],
-  [/^\/queue/, "Apply"],
-  [/^\/tracker/, "Track"],
-  [/^\/prep/, "Interview prep"],
-  [/^\/answers/, "Answer bank"],
-  [/^\/profile/, "Profile & CV"],
-  [/^\/activity/, "Activity"],
-  [/^\/settings/, "Settings"],
-];
-
-export function TopbarTitle() {
-  const path = usePathname();
-  const title = TITLES.find(([re]) => re.test(path))?.[1] ?? "TrackJob";
-  const cls = "min-w-0 flex-1 truncate text-[18px] leading-6 font-semibold lg:text-[20px] lg:leading-7";
-  // A job page has its own h1 (the job title); keep one h1 per page.
-  if (/^\/jobs\/\d+/.test(path)) return <p className={cls}>{title}</p>;
-  return <h1 className={cls}>{title}</h1>;
 }
 
 export function ActionButton({

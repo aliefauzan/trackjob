@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
  * sessionStorage; the job page's back link and the browser's Back button both restore them.
  */
 
-const LISTS = ["/", "/jobs", "/queue", "/tracker", "/prep"];
+const LISTS = ["/", "/jobs", "/lamaran", "/lamaran/kirim", "/prep"];
 const RESTORE = "trackjob:restore";
 const FRESH_MS = 6 * 3600_000;
 

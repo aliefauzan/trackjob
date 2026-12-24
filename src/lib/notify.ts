@@ -46,7 +46,7 @@ export async function notifyQueue(newlyTailored: number[], log: (m: string) => v
     "",
     ...lines,
     "",
-    `<a href="${base}/queue">Open the Approval Queue</a>`,
+    `<a href="${base}/lamaran/kirim">Open the Approval Queue</a>`,
   ].join("\n");
   try {
     await sendTelegram(text, cfg);

@@ -186,7 +186,7 @@ async function stage({ pos, opt }: Ctx) {
   }
 }
 
-const SETTABLE = ["notes", "next_action_note", "next_action_at", "contact_name", "contact_email", "cv_doc_url", "cv_doc_label", "interview_at", "applied_at", "salary_offer", "starred"] as const;
+const SETTABLE = ["notes", "next_action_note", "next_action_at", "contact_name", "contact_email", "cv_doc_url", "cv_doc_label", "interview_at", "applied_at", "salary_offer", "starred", "waiting_on", "todo"] as const;
 const DATE_FIELDS = new Set(["next_action_at", "interview_at", "applied_at"]);
 
 async function set({ pos }: Ctx) {
@@ -284,7 +284,7 @@ async function top({ ownerId, pos, opt, json }: Ctx) {
 
 async function stats({ ownerId, json }: Ctx) {
   const sql = getDb();
-  const [counts, funnel] = await Promise.all([repo.stageCounts(), repo.funnel()]);
+  const [counts, funnel] = await Promise.all([repo.stageCounts(), repo.applicationTotals()]);
   const [gaps] = await sql<Record<string, number>[]>`
     select
       count(*) filter (where stage = 'new' and filter_reason is null)::int as unreviewed,
@@ -298,7 +298,7 @@ async function stats({ ownerId, json }: Ctx) {
   const [{ answers }] = await sql<{ answers: number }[]>`select count(*)::int as answers from answers where owner_id = ${ownerId}`;
   if (json) return console.log(JSON.stringify({ stages: counts, funnel, ...gaps, answers }));
   console.log(STAGES.filter((s) => counts[s]).map((s) => `${s} ${counts[s]}`).join(" · "));
-  console.log(`Funnel: applied ${funnel.applied} → replied ${funnel.responded} → interview ${funnel.interview} → offer ${funnel.offer}`);
+  console.log(`Funnel: applied ${funnel.sent} → replied ${funnel.replied} → advanced ${funnel.advanced} → interview ${funnel.interview} → offer ${funnel.offer}`);
   for (const [k, v] of Object.entries(gaps)) console.log(`${k.replace(/_/g, " ").padEnd(30)} ${v}`);
   console.log(`${"answer bank rows".padEnd(30)} ${answers}`);
 }
