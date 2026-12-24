@@ -22,6 +22,15 @@ const JOBS_REFRESH_MS = 3000;
 
 const NODE_TYPES = { hunt: HuntNode };
 
+const ARIA = {
+  "controls.ariaLabel": "Atur tampilan grafik",
+  "controls.zoomIn.ariaLabel": "Perbesar",
+  "controls.zoomOut.ariaLabel": "Perkecil",
+  "controls.fitView.ariaLabel": "Paskan ke layar",
+  "minimap.ariaLabel": "Peta kecil",
+  "node.a11yDescription.default": "Tekan Enter atau Spasi buat memilih kotak",
+};
+
 const MINIMAP_COLOR: Record<ShownStatus, string> = {
   done: "var(--success)",
   running: "var(--primary)",
@@ -146,6 +155,7 @@ function HuntCanvas({ defs, data, graph, tidyKey }: { defs: NodeDef[]; data: Rec
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
+        ariaLabelConfig={ARIA}
         onNodesChange={onNodesChange}
         onNodeDragStop={persist}
         onInit={(inst) => {
