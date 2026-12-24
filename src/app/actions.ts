@@ -333,10 +333,13 @@ export async function saveCvDocHome(link: string) {
   return { ok: true as const };
 }
 
-export async function saveMasterCv(json: string) {
+/** `seen`: when the CV in the editor was stored. A tab from before a new CV was read must not put the old one back. */
+export async function saveMasterCv(json: string, seen: string | null) {
   try {
     const cv = cvSchema.parse(JSON.parse(json));
-    await setProfile({ cv, rawText: (await getProfile()).rawText });
+    const now = await getProfile();
+    if (now.updatedAt !== seen) return { ok: false as const, error: "CV utama lo sudah diganti di tempat lain. Salin dulu ketikan lo, lalu muat ulang halamannya." };
+    await setProfile({ cv, rawText: now.rawText });
     refresh();
     return { ok: true as const };
   } catch (e) {

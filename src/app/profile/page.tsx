@@ -21,6 +21,7 @@ export const metadata = { title: "CV" };
 
 export default async function ProfilePage() {
   const [profile, tailoring, docs, answers, tasks] = await Promise.all([getProfile(), getConfig("tailoring"), getConfig("cv_docs"), repo.listAnswers(), repo.listTasks(100)]);
+  const seen = profile.updatedAt;
   const parsing = tasks.some((task) => task.type === "parse_cv" && ["queued", "running"].includes(task.status));
   const last = tasks.find((task) => task.type === "parse_cv");
   const failed = last?.status === "failed" ? failureCard(last.error) : null;
@@ -71,7 +72,7 @@ export default async function ProfilePage() {
                   initial={cv}
                   onSave={async (json) => {
                     "use server";
-                    return saveMasterCv(json);
+                    return saveMasterCv(json, seen);
                   }}
                 />
               </Fold>
