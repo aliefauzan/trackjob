@@ -1,5 +1,5 @@
 /** Logos in public/sites, by site name without spaces. Everything else gets its initials. */
-const LOGOS = new Set(["linkedin", "glints", "jobstreet", "threads", "kalibrr", "techinasia", "dealls", "remoteok", "himalayas", "greenhouse"]);
+const LOGOS = new Set(["linkedin", "glints", "jobstreet", "threads", "kalibrr", "techinasia", "dealls", "remoteok", "himalayas", "greenhouse", "weworkremotely", "karirhub"]);
 
 export function SiteLogo({ name, size = 30 }: { name: string; size?: number }) {
   const key = name.toLowerCase().replace(/[^a-z0-9]/g, "");

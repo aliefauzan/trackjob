@@ -240,7 +240,7 @@ function ReasonsCard({ reasons }: { reasons: ReturnType<typeof groupReasons> }) 
   const max = Math.max(...reasons.map((r) => r.count));
   return (
     <section className="card card-pad">
-      <SectionHead title="Kenapa dibuang" action={<Link href="/settings?section=filters" className="text-[14px] leading-5 font-medium text-[#45413f] hover:underline max-md:py-2.5">Atur saringan</Link>} />
+      <SectionHead title="Kenapa dibuang" action={<Link href="/settings?tab=filters" className="text-[14px] leading-5 font-medium text-[#45413f] hover:underline max-md:py-2.5">Atur saringan</Link>} />
       <ul className="mt-3 space-y-[13px]">
         {reasons.map((r) => <li key={r.group}><BarRow label={r.label} value={r.count} max={max} tone="gray" /></li>)}
       </ul>
