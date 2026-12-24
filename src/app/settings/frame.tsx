@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { Modal } from "@/components/modal";
 import { Banner, PageHead, Tabs } from "@/components/ui";
+import { leavesTo } from "@/components/use-unsaved";
 import { mergeEdits } from "@/lib/config";
 import { settingsTabs, type SectionKey } from "./sections";
 
@@ -54,13 +55,11 @@ function useLeaveGuard(dirty: boolean) {
     const unload = (e: BeforeUnloadEvent) => e.preventDefault();
     // Capture on window: runs before Next's own link handler.
     const click = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!a || a.target === "_blank" || a.hasAttribute("download") || a.origin !== location.origin) return;
-      if (a.pathname === location.pathname && a.search === location.search && a.hash) return;
+      const to = leavesTo(e);
+      if (!to) return;
       e.preventDefault();
       e.stopPropagation();
-      setTarget(a.pathname + a.search + a.hash);
+      setTarget(to);
     };
     addEventListener("beforeunload", unload);
     addEventListener("click", click, true);

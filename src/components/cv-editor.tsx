@@ -250,7 +250,7 @@ export function TextDocEditor({ initial, version, onSave, label = "Isi surat" }:
   const [text, setText] = useState(initial);
   const [shown, setShown] = useState(initial);
   const [seen, setSeen] = useState(version);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   /** What Simpan sent. A CV comes back with another layout of the same JSON. */
   const [sent, setSent] = useState<string | null>(null);
   const other = newVersion(version, seen, text !== shown);
@@ -264,13 +264,13 @@ export function TextDocEditor({ initial, version, onSave, label = "Isi surat" }:
     setShown(initial);
     if (text === shown || text === sent) setText(initial);
   }
-  useUnsaved(text, initial);
+  const { dirty } = useUnsaved(text, initial);
   const [pending, start] = useTransition();
   return (
     <div className="space-y-2">
       <textarea aria-label={label} className="input min-h-[320px] text-[14px] leading-relaxed" value={text} onChange={(e) => setText(e.target.value)} />
       <div className="flex flex-wrap items-center justify-end gap-3">
-        <span role="status" className="text-[13px] text-muted-foreground">{other === "keep" ? REPLACED : msg}</span>
+        <span role="status" className="text-[13px] text-muted-foreground">{other === "keep" ? REPLACED : msg?.ok && dirty && !pending ? "Belum disimpan" : msg?.text}</span>
         <CopyButton text={text} />
         <button
           type="button"
@@ -282,7 +282,7 @@ export function TextDocEditor({ initial, version, onSave, label = "Isi surat" }:
               const r = await reach(onSave(text));
               if (r.ok) dispatchEvent(new Event("trackjob:tasks"));
               else setSent(null);
-              setMsg(r.ok ? "Tersimpan. PDF-nya dibikin ulang." : (r.error ?? "Gagal disimpan"));
+              setMsg(r.ok ? { ok: true, text: "Tersimpan. PDF-nya dibikin ulang." } : { ok: false, text: r.error ?? "Gagal disimpan" });
             });
           }}
         >
