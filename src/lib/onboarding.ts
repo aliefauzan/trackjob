@@ -173,8 +173,8 @@ export async function setupSteps(): Promise<SetupStep[]> {
   return [
     { done: assistant?.state === "connected" || apiKey, label: "Connect an AI assistant", href: "/settings?section=ai" },
     { done: !!profile.cv, label: "Upload your master CV", href: "/profile" },
-    { done: !!applicant.email, label: "Fill in your applicant details", href: "/profile#applicant" },
-    { done: !!(applicant.availableFrom || applicant.preferredLocations.length || applicant.willingToRelocate), label: "Say where you can work and when you can start", href: "/profile#applicant" },
+    { done: !!applicant.email, label: "Fill in your applicant details", href: "/profile/data" },
+    { done: !!(applicant.availableFrom || applicant.preferredLocations.length || applicant.willingToRelocate), label: "Say where you can work and when you can start", href: "/profile/data" },
     { done: search.queries.some((q) => q.enabled) && !isDefaultQueries(search.queries), label: "Set your job search keywords", href: "/settings" },
     { done: sources >= 3, label: "Switch on job sources (one click: free preset)", href: "/settings#sources" },
     { done: answered >= 8, label: `Answer the common form questions (${answered} answered)`, href: "/answers" },

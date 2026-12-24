@@ -41,7 +41,7 @@ describe("shownStatus", () => {
     // A login window opened from this page still reports onto a finished run.
     expect(shownStatus(def("linkedin_login"), view({ status: "running" }), run({ status: "done" }), true, false, true)).toBe("running");
     expect(STATUS_TONE.no_signal).not.toContain("animate-pulse");
-    expect(STATUS_LABEL.no_signal).toBe("no signal");
+    expect(STATUS_LABEL.no_signal).toBe("terputus");
   });
   it("loading until the first events page is in, never not reached before that", () => {
     expect(shownStatus(def("kalibrr"), undefined, run({ status: "done" }), false)).toBe("loading");
@@ -53,16 +53,16 @@ describe("shownStatus", () => {
 describe("mainMetric and wireLabel", () => {
   it("sources show inserted", () => {
     const v = view({ counts: { ...emptyNode().counts, seen: 40, inserted: 34 } });
-    expect(mainMetric("jobstreet", v)).toEqual({ value: "34", label: "new" });
-    expect(wireLabel("jobstreet", v)).toBe("34 new");
+    expect(mainMetric("jobstreet", v)).toEqual({ value: "34", label: "baru" });
+    expect(wireLabel("jobstreet", v)).toBe("34 baru");
   });
   it("later nodes show what they did", () => {
     expect(mainMetric("refilter", view({ counts: { ...emptyNode().counts, seen: 34, filtered: 5 } }))?.value).toBe("5");
     expect(mainMetric("enrich", view({ subs: { linkedin: { updated: 3 }, ads: { updated: 4, failed: 1 } } }))?.value).toBe("7");
-    expect(mainMetric("shortlist", view({ extra: { total: 29 }, jobs: [1, 2] }))).toEqual({ value: "29", label: "new jobs" });
-    expect(mainMetric("shortlist", view({ extra: { shortlisted: 8 } }))).toEqual({ value: "8", label: "shortlisted" });
-    expect(wireLabel("refilter", view({ counts: { ...emptyNode().counts, seen: 34, filtered: 5 } }))).toBe("5 removed");
-    expect(wireLabel("rate", view({ counts: { ...emptyNode().counts, seen: 9 }, jobs: [1, 2, 3] }))).toBe("3 rated");
+    expect(mainMetric("shortlist", view({ extra: { total: 29 }, jobs: [1, 2] }))).toEqual({ value: "29", label: "loker baru" });
+    expect(mainMetric("shortlist", view({ extra: { shortlisted: 8 } }))).toEqual({ value: "8", label: "terpilih" });
+    expect(wireLabel("refilter", view({ counts: { ...emptyNode().counts, seen: 34, filtered: 5 } }))).toBe("5 dibuang");
+    expect(wireLabel("rate", view({ counts: { ...emptyNode().counts, seen: 9 }, jobs: [1, 2, 3] }))).toBe("3 dinilai");
   });
   it("nothing before a node has events, and the start wire has no label", () => {
     expect(mainMetric("kalibrr", undefined)).toBeNull();
@@ -203,8 +203,8 @@ describe("buttons", () => {
     expect(runAction(def("kalibrr", { on: false, runnable: false }))).toBeNull();
     expect(runAction(def("shortlist", { runnable: false }))).toBeNull();
   });
-  it("busy reason names the run; LOGIN_OK is read from the node's note", () => {
-    expect(busyReason(run({ id: 12, origin: "terminal" }))).toMatch(/^Another hunt is running \(run #12, started \d\d:\d\d from the terminal\)\.$/);
+  it("busy reason says when and from where; LOGIN_OK is read from the node's note", () => {
+    expect(busyReason(run({ id: 12, origin: "terminal" }))).toMatch(/^Pencarian lain lagi jalan, mulai \d\d\.\d\d dari terminal\.$/);
     expect(busyReason(null)).toBeNull();
     expect(loginOk(view({ status: "done", now: "LOGIN_OK threads" }))).toBe(true);
     expect(loginOk(view({ status: "login_needed", now: "LOGIN_NEEDED threads" }))).toBe(false);

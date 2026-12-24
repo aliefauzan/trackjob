@@ -582,6 +582,28 @@ export async function sourceStats(shortlistMinScore: number): Promise<SourceStat
   }));
 }
 
+/** Sent, rejected and moved-on applications per source, counted like `applicationTotals`. */
+export async function sourceOutcomes(): Promise<{ source: string; sent: number; rejected: number; advanced: number }[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<{ source: string; sent: number; rejected: number; advanced: number }[]>`
+    select source, count(*)::int as sent,
+      count(*) filter (where stage = 'rejected')::int as rejected,
+      count(*) filter (where stage in ('screening','assessment','interview_hr','interview_user','interview_final','offer','accepted'))::int as advanced
+    from jobs where owner_id = ${ownerId} and (applied_at is not null
+      or stage in ('applied','screening','assessment','interview_hr','interview_user','interview_final','offer','accepted','rejected'))
+    group by source order by sent desc
+  `;
+}
+
+/** When each application was sent, oldest first. Applications without a date are not in it. */
+export async function appliedDates(): Promise<string[]> {
+  const ownerId = await currentOwnerId();
+  const rows = await getDb()<{ applied_at: string }[]>`
+    select applied_at from jobs where owner_id = ${ownerId} and applied_at is not null order by applied_at
+  `;
+  return rows.map((r) => r.applied_at);
+}
+
 /** Worker-only settings scan used to maintain one cron per signed-up owner. */
 export async function listAutomationSettings(): Promise<{ owner_id: string; value: string }[]> {
   return getDb()<{ owner_id: string; value: string }[]>`select owner_id, value from settings where key = 'automation'`;

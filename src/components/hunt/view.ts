@@ -33,20 +33,20 @@ export const SOURCE_IDS: NodeId[] = [
 export const isSource = (id: NodeId) => SOURCE_IDS.includes(id);
 
 export const STATUS_LABEL: Record<ShownStatus, string> = {
-  off: "off",
-  idle: "idle",
-  queued: "queued",
-  running: "running",
-  done: "done",
-  warn: "done with warnings",
-  failed: "failed",
-  rate_limited: "rate limited",
-  login_needed: "login needed",
-  skipped: "skipped",
-  stopped: "stopped",
-  not_reached: "not reached",
-  loading: "loading…",
-  no_signal: "no signal",
+  off: "mati",
+  idle: "nunggu",
+  queued: "antre",
+  running: "lagi jalan",
+  done: "selesai",
+  warn: "selesai, ada yang gagal",
+  failed: "gagal",
+  rate_limited: "dibatasi situsnya",
+  login_needed: "minta login",
+  skipped: "dilewati",
+  stopped: "dihentikan",
+  not_reached: "nggak sempat",
+  loading: "memuat…",
+  no_signal: "terputus",
 };
 
 /** Tailwind class for the status stripe and the chip dot. */
@@ -92,37 +92,37 @@ export function shownStatus(
 export function mainMetric(id: NodeId, view: NodeView | undefined): { value: string; label: string } | null {
   if (!view) return null;
   const n = (v: unknown) => (typeof v === "number" ? v : null);
-  if (isSource(id)) return { value: String(view.counts.inserted), label: "new" };
+  if (isSource(id)) return { value: String(view.counts.inserted), label: "baru" };
   switch (id) {
     case "start":
-      return typeof view.extra.within === "string" ? { value: view.extra.within, label: "posted within" } : null;
+      return typeof view.extra.within === "string" ? { value: view.extra.within, label: "terakhir" } : null;
     case "refilter":
-      return { value: String(view.counts.filtered), label: `removed of ${view.counts.seen}` };
+      return { value: String(view.counts.filtered), label: `dibuang dari ${view.counts.seen}` };
     case "enrich":
-      return { value: String(Object.values(view.subs).reduce((a, s) => a + (s.updated ?? 0), 0)), label: "filled" };
+      return { value: String(Object.values(view.subs).reduce((a, s) => a + (s.updated ?? 0), 0)), label: "dilengkapi" };
     case "rate": {
       const p = rateProgress(view);
-      return p.total ? { value: `${p.done}/${p.total}`, label: "rated" } : { value: String(view.jobs.length), label: "rated" };
+      return p.total ? { value: `${p.done}/${p.total}`, label: "dinilai" } : { value: String(view.jobs.length), label: "dinilai" };
     }
     case "shortlist": {
       const total = n(view.extra.total) ?? n(view.extra.shortlisted) ?? view.jobs.length;
-      return { value: String(total), label: n(view.extra.shortlisted) != null ? "shortlisted" : "new jobs" };
+      return { value: String(total), label: n(view.extra.shortlisted) != null ? "terpilih" : "loker baru" };
     }
     case "expire":
-      return { value: String(n(view.extra.expired) ?? view.counts.filtered), label: "expired" };
+      return { value: String(n(view.extra.expired) ?? view.counts.filtered), label: "kelamaan" };
     case "tailor_notify":
-      return { value: String(n(view.extra.tailored) ?? view.jobs.length), label: "tailored" };
+      return { value: String(n(view.extra.tailored) ?? view.jobs.length), label: "CV dibuat" };
     default:
       return null;
   }
 }
 
-/** The count a wire carries out of `id` ("34 new"), or null when there is nothing to say yet. */
+/** The count a wire carries out of `id` ("34 baru"), or null when there is nothing to say yet. */
 export function wireLabel(id: NodeId, view: NodeView | undefined): string | null {
   if (!view || id === "start" || view.status === "skipped") return null;
   const m = mainMetric(id, view);
   if (!m) return null;
-  if (id === "rate") return `${view.jobs.length} rated`;
+  if (id === "rate") return `${view.jobs.length} dinilai`;
   return `${m.value} ${m.label.split(" ")[0]}`;
 }
 
@@ -295,18 +295,21 @@ export function totalNew(graph: GraphState): number {
 
 const hhmm = (iso: string) => {
   const t = new Date(iso);
-  return `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+  return `${String(t.getHours()).padStart(2, "0")}.${String(t.getMinutes()).padStart(2, "0")}`;
 };
 
 export { hhmm };
 
-/** Why Run buttons are disabled while a run holds the lock (same words as the API's 409). */
+/** Where a run was started, inside a sentence. */
+const FROM: Record<HuntRun["origin"], string> = { button: "tombol", schedule: "jadwal otomatis", terminal: "terminal" };
+
+/** Why Run buttons are disabled while a run holds the lock. */
 export function busyReason(run: Pick<HuntRun, "id" | "started_at" | "origin"> | null): string | null {
   if (!run) return null;
-  return `Another hunt is running (run #${run.id}, started ${hhmm(run.started_at)} from the ${run.origin}).`;
+  return `Pencarian lain lagi jalan, mulai ${hhmm(run.started_at)} dari ${FROM[run.origin]}.`;
 }
 
-/** The login site a node's "Open login window" button opens. */
+/** The login site a node's login button opens. */
 export function loginSite(id: NodeId): "threads" | "linkedin" | null {
   if (id === "linkedin_login" || id === "linkedin_guest") return "linkedin";
   if (id === "threads_login" || id === "threads") return "threads";
@@ -361,13 +364,6 @@ export function runAction(def: Pick<NodeDef, "id" | "runnable" | "on">): { actio
   if (def.id === "refilter" || def.id === "enrich" || def.id === "rate") return { action: def.id };
   if (isSource(def.id)) return { action: "source", node: def.id };
   return null;
-}
-
-/** "#12 · hunt · terminal · 21 Dec 14:02 · done" for the run picker. */
-export function runLabel(run: HuntRun): string {
-  const t = new Date(run.started_at);
-  const day = t.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  return `#${run.id} · ${run.kind} · ${run.origin} · ${day} ${hhmm(run.started_at)} · ${run.status}`;
 }
 
 export const RUN_KINDS: RunKind[] = ["hunt", "pipeline", "scrape", "source", "refilter", "enrich", "rate"];

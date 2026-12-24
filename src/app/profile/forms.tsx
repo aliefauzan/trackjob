@@ -2,43 +2,56 @@
 
 import { Loader2, RefreshCw, Upload } from "lucide-react";
 import { useState, useTransition } from "react";
-import { saveConfig, syncCvFromDocs, uploadCv } from "@/app/actions";
-import type { ApplicantConfig } from "@/lib/config";
+import { syncCvFromDocs, uploadCv } from "@/app/actions";
+
+const OFFLINE = { ok: false as const, error: "TrackJob nggak bisa dihubungi" };
+
+type Msg = { ok: boolean; text: string } | null;
+
+function Status({ msg }: { msg: Msg }) {
+  return <span role="status" className={`text-[14px] leading-5 empty:-ml-3 ${msg?.ok ? "text-success" : "text-destructive"}`}>{msg?.text}</span>;
+}
 
 /** Pull the master CV from the data file behind the CV Google Doc. */
-export function SyncFromDocs({ primary }: { primary: boolean }) {
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+export function SyncFromDocs() {
+  const [msg, setMsg] = useState<Msg>(null);
   const [pending, start] = useTransition();
   return (
     <div className="flex flex-wrap items-center gap-3">
       <button
         type="button"
-        className={`btn ${primary ? "btn-primary" : ""}`}
+        className="btn"
         disabled={pending}
         onClick={() =>
           start(async () => {
-            const res = await syncCvFromDocs();
-            setMsg(res.ok ? { ok: true, text: `Synced: ${res.summary}.` } : { ok: false, text: res.error });
+            const res = await syncCvFromDocs().catch(() => OFFLINE);
+            setMsg(res.ok ? { ok: true, text: "Sudah disamain" } : { ok: false, text: `Gagal: ${res.error}` });
           })
         }
       >
-        {pending ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} Sync from CV docs
+        {pending ? <Loader2 aria-hidden className="size-3.5 animate-spin" /> : <RefreshCw aria-hidden className="size-3.5" />} Samain sama Google Docs
       </button>
-      <span role="status" className={`text-xs ${msg?.ok ? "text-emerald-700" : "text-red-700"}`}>{msg?.text}</span>
+      <Status msg={msg} />
     </div>
   );
 }
 
+const MODES = [
+  { key: "pdf", label: "File" },
+  { key: "link", label: "Link Google Docs" },
+  { key: "text", label: "Tempel teks" },
+] as const;
+
 export function CvUpload({ parsing }: { parsing: boolean }) {
-  const [mode, setMode] = useState<"pdf" | "link" | "text">("pdf");
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mode, setMode] = useState<(typeof MODES)[number]["key"]>("pdf");
+  const [msg, setMsg] = useState<Msg>(null);
   const [pending, start] = useTransition();
 
   if (parsing) {
     return (
-      <div className="flex items-center gap-2 text-sm text-zinc-600">
-        <Loader2 className="size-4 animate-spin" /> Reading your CV with your AI assistant… this page refreshes when it&apos;s done (≈1 min).
-      </div>
+      <p role="status" className="flex items-center gap-2 text-[14px] leading-5 text-muted-foreground">
+        <Loader2 aria-hidden className="size-4 animate-spin" /> AI lagi baca CV lo, sekitar 1 menit. Halaman ini berubah sendiri kalau sudah selesai.
+      </p>
     );
   }
 
@@ -46,107 +59,39 @@ export function CvUpload({ parsing }: { parsing: boolean }) {
     <form
       action={(fd) =>
         start(async () => {
-          const res = await uploadCv(fd);
-          setMsg(res.ok ? { ok: true, text: "Queued — your AI assistant is structuring your CV." } : { ok: false, text: res.error });
+          const res = await uploadCv(fd).catch(() => OFFLINE);
+          setMsg(res.ok ? { ok: true, text: "Sudah masuk antrean, AI bakal nyusun CV lo" } : { ok: false, text: `Gagal: ${res.error}` });
         })
       }
-      className="space-y-3"
+      className="space-y-3.5"
     >
-      <div className="flex gap-1 rounded-lg bg-zinc-100 p-1 text-xs w-fit">
-        <button type="button" aria-pressed={mode === "pdf"} onClick={() => setMode("pdf")} className={`rounded-md px-2.5 py-1 ${mode === "pdf" ? "bg-white font-medium shadow-xs" : ""}`}>
-          Upload file
-        </button>
-        <button type="button" aria-pressed={mode === "link"} onClick={() => setMode("link")} className={`rounded-md px-2.5 py-1 ${mode === "link" ? "bg-white font-medium shadow-xs" : ""}`}>
-          Google Docs link
-        </button>
-        <button type="button" aria-pressed={mode === "text"} onClick={() => setMode("text")} className={`rounded-md px-2.5 py-1 ${mode === "text" ? "bg-white font-medium shadow-xs" : ""}`}>
-          Paste text
-        </button>
+      <div className="tabs" role="group" aria-label="Ambil CV dari mana">
+        {MODES.map((m) => (
+          <button key={m.key} type="button" aria-pressed={mode === m.key} onClick={() => setMode(m.key)} className="max-md:min-h-10">{m.label}</button>
+        ))}
       </div>
       {mode === "pdf" ? (
-        <input type="file" aria-label="CV file (PDF, Word or text)" name="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-sm file:text-white" />
+        <div>
+          <label className="label" htmlFor="cv-file">PDF, Word, atau teks</label>
+          <input id="cv-file" type="file" name="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" className="block w-full text-[14px] file:mr-3 file:h-10 file:rounded-full file:border file:border-solid file:border-border-strong file:bg-card file:px-4 file:text-[13px] file:font-medium" />
+        </div>
       ) : mode === "link" ? (
         <div>
-          <input type="url" aria-label="Google Docs link" name="link" className="input" placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
-          <p className="mt-1 text-xs text-zinc-500">
-            Share the Doc as &quot;Anyone with the link&quot; (Viewer) first. If the Doc has several tabs, open the tab with your CV and copy the address from the browser.
-          </p>
+          <label className="label" htmlFor="cv-link">Link Google Docs</label>
+          <input id="cv-link" type="url" name="link" className="input" placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
+          <p className="mt-1.5 text-[13px] leading-[18px] text-muted-foreground">Buka dulu aksesnya jadi &quot;Siapa saja yang punya link&quot;. Kalau tab-nya banyak, buka tab CV lo lalu salin alamat dari browser.</p>
         </div>
       ) : (
-        <textarea name="text" rows={10} className="input font-mono text-xs" placeholder="Paste your full CV / LinkedIn profile text here" />
-      )}
-      <div className="flex items-center gap-3">
-        <button className="btn" disabled={pending}>
-          {pending ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />} Import CV
-        </button>
-        <span role="status" className={`text-xs ${msg?.ok ? "text-emerald-700" : "text-red-700"}`}>{msg?.text}</span>
-      </div>
-    </form>
-  );
-}
-
-type TextKey = { [K in keyof ApplicantConfig]: ApplicantConfig[K] extends string ? K : never }[keyof ApplicantConfig];
-
-const FIELDS: { key: TextKey; label: string; placeholder?: string; type?: string; autoComplete?: string }[] = [
-  { key: "fullName", label: "Full name", autoComplete: "name" },
-  { key: "email", label: "Email", type: "email", autoComplete: "email" },
-  { key: "phone", label: "Phone", placeholder: "e.g. +62 812…", type: "tel", autoComplete: "tel" },
-  { key: "city", label: "City you live in now", placeholder: "e.g. Jakarta", autoComplete: "address-level2" },
-  { key: "linkedinUrl", label: "LinkedIn URL", type: "url", autoComplete: "url" },
-  { key: "githubUrl", label: "GitHub URL", type: "url" },
-  { key: "portfolioUrl", label: "Portfolio / website", type: "url" },
-  { key: "yearsOfExperience", label: "Total years of experience", placeholder: "e.g. 3" },
-  { key: "expectedSalary", label: "Expected salary (for forms)", placeholder: "e.g. 15000000" },
-  { key: "noticePeriod", label: "Notice period", placeholder: "e.g. 1 month" },
-  { key: "availableFrom", label: "Can start", placeholder: "e.g. Immediately / January 2027" },
-  { key: "englishLevel", label: "English level", placeholder: "e.g. Professional working proficiency" },
-];
-
-export function ApplicantForm({ initial }: { initial: ApplicantConfig }) {
-  const [msg, setMsg] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  return (
-    <form
-      action={(fd) =>
-        start(async () => {
-          const value = {
-            ...Object.fromEntries(FIELDS.map((f) => [f.key, String(fd.get(f.key) ?? "").trim()])),
-            willingToRelocate: fd.get("willingToRelocate") === "on",
-            preferredLocations: String(fd.get("preferredLocations") ?? "")
-              .split(",")
-              .map((s) => s.trim())
-              .filter(Boolean),
-          };
-          const res = await saveConfig("applicant", value);
-          setMsg(res.ok ? "Saved." : res.error);
-        })
-      }
-      className="space-y-3"
-    >
-      {FIELDS.map((f) => (
-        <div key={f.key}>
-          <label className="label" htmlFor={`applicant-${f.key}`}>{f.label}</label>
-          <input id={`applicant-${f.key}`} name={f.key} type={f.type} autoComplete={f.autoComplete} defaultValue={initial[f.key]} placeholder={f.placeholder} className="input placeholder:text-zinc-400" />
+        <div>
+          <label className="label" htmlFor="cv-text">Isi CV atau profil LinkedIn lo</label>
+          <textarea id="cv-text" name="text" rows={10} className="input" placeholder="Tempel semuanya di sini" />
         </div>
-      ))}
-      <div>
-        <label className="label" htmlFor="applicant-preferredLocations">Other places you&apos;d happily work (comma-separated)</label>
-        <input id="applicant-preferredLocations" name="preferredLocations" defaultValue={initial.preferredLocations.join(", ")} placeholder="e.g. Bali, Bandung, Singapore" className="input placeholder:text-zinc-400" />
-      </div>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="willingToRelocate" defaultChecked={initial.willingToRelocate} className="mt-0.5" />
-        <span>
-          Willing to relocate for an onsite role
-          <span className="block text-xs text-zinc-500">
-            Scoring then stops treating onsite roles in other cities as a gap. These facts override what your CV / portfolio implies (e.g. an old city).
-          </span>
-        </span>
-      </label>
-      <div className="flex items-center gap-3">
+      )}
+      <div className="flex flex-wrap items-center gap-3">
         <button className="btn btn-primary" disabled={pending}>
-          Save applicant details
+          {pending ? <Loader2 aria-hidden className="size-3.5 animate-spin" /> : <Upload aria-hidden className="size-3.5" />} Ambil CV
         </button>
-        <span role="status" className="text-xs text-zinc-500">{msg}</span>
+        <Status msg={msg} />
       </div>
     </form>
   );

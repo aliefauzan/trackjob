@@ -14,6 +14,14 @@ interface EventsPage {
   dead: boolean;
 }
 
+/** One run as read so far. */
+export interface RunState {
+  runId: number;
+  run: HuntRun;
+  graph: GraphState;
+  dead: boolean;
+}
+
 /** A non-OK answer from the events route. */
 export class EventsReadError extends Error {
   constructor(public status: number) {
@@ -47,17 +55,19 @@ export async function fetchRunGraph(runId: number, graph: GraphState = EMPTY, si
  * A dead run (no event for 10 minutes) is polled every 15 s instead. `watch` keeps polling a
  * finished run (a login window opened from it reports onto it). A failed read is retried (every
  * second, then every 5 s) except a 404: the run is gone. `loaded` is false until the first
- * events page of `runId` is in.
+ * events page of `runId` is in. `initial` is a run the server already read: it shows at once and
+ * only its newer events are fetched.
  */
-export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = {}): { run: HuntRun | null; graph: GraphState; dead: boolean; loaded: boolean } {
-  const [state, setState] = useState<{ runId: number | null; run: HuntRun | null; graph: GraphState; dead: boolean }>({ runId: null, run: null, graph: EMPTY, dead: false });
+export function useHuntEvents(runId: number | null, opts: { watch?: boolean; initial?: RunState | null } = {}): { run: HuntRun | null; graph: GraphState; dead: boolean; loaded: boolean } {
+  const [state, setState] = useState<{ runId: number | null; run: HuntRun | null; graph: GraphState; dead: boolean }>(opts.initial ?? { runId: null, run: null, graph: EMPTY, dead: false });
   const watch = !!opts.watch;
+  const [initial] = useState(opts.initial);
 
   useEffect(() => {
     if (runId == null) return;
     const ctrl = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let graph = EMPTY;
+    let graph = initial?.runId === runId ? initial.graph : EMPTY;
     let last: HuntRun | null = null;
     let dead = false;
     let failures = 0;
@@ -88,7 +98,7 @@ export function useHuntEvents(runId: number | null, opts: { watch?: boolean } = 
       ctrl.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [runId, watch]);
+  }, [runId, watch, initial]);
 
   // State from an earlier run id is never shown for the current one.
   if (state.runId !== runId || runId == null) return { run: null, graph: EMPTY, dead: false, loaded: runId == null };

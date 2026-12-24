@@ -2,7 +2,7 @@ import * as repo from "./repo";
 import { getConfig } from "./settings";
 
 /**
- * Screening answers that follow straight from Profile → Applicant details, so the
+ * Screening answers that follow straight from Data diri, so the
  * Answer Bank isn't empty on day one. Only questions you haven't answered yet.
  */
 export async function answerSeeds(): Promise<{ question: string; answer: string }[]> {
