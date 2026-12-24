@@ -28,8 +28,8 @@ export function Modal({ open, onClose, title, sub, children, footer, width = 540
         <div className="p-6">
           <div className="mb-5 flex items-start gap-4">
             <div className="min-w-0 flex-1">
-              <h2 id={id} className="text-[20px] leading-[26px] font-semibold tracking-[-0.012em]">{title}</h2>
-              {sub && <p className="mt-0.5 text-[14px] leading-5 text-muted-foreground">{sub}</p>}
+              <h2 id={id} className="text-[20px] leading-[26px] font-semibold tracking-[-0.012em] [overflow-wrap:anywhere]">{title}</h2>
+              {sub && <p className="mt-0.5 text-[14px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">{sub}</p>}
             </div>
             <button type="button" onClick={onClose} aria-label="Tutup" className="-m-2 rounded-full p-2 text-muted-foreground hover:bg-hover hover:text-foreground">
               <X aria-hidden className="size-5" />

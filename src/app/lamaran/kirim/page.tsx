@@ -207,7 +207,7 @@ async function Detail({ job, run, group, lost, waiting, usedToday, limit }: { jo
           <h2 id="lamaran-dipilih" className="text-[20px] leading-[26px] font-semibold tracking-[-0.012em] [overflow-wrap:anywhere]">
             <Link href={`/jobs/${job.id}`} className="hover:underline">{job.title}</Link>
           </h2>
-          <p className="text-[14px] leading-5 text-muted-foreground">{[job.company, job.location, job.score == null ? null : `${job.score}% cocok`, job.salary].filter(Boolean).join(", ")}</p>
+          <p className="text-[14px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">{[job.company, job.location, job.score == null ? null : `${job.score}% cocok`, job.salary].filter(Boolean).join(", ")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {open && (
