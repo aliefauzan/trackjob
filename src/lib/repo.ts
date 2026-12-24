@@ -217,7 +217,9 @@ export async function setStage(id: number, stage: Stage, message?: string): Prom
   return sql.begin(async (tx) => {
     const [job] = await tx<JobRow[]>`select * from jobs where owner_id = ${ownerId} and id = ${id} for update`;
     if (!job || job.stage === stage) return job;
-    const appliedAt = stage === "applied" && !job.applied_at ? new Date().toISOString() : job.applied_at;
+    // Sent now only when it was not sent before. Back from a test or a rejection, a day nobody recorded stays unknown.
+    const goesOut = stage === "applied" && !job.applied_at && ["new", "shortlisted", "ready", "skipped"].includes(job.stage);
+    const appliedAt = goesOut ? new Date().toISOString() : job.applied_at;
     // A job taken out of Skipped is no longer filtered out; drop the old reason so it isn't shown as skipped.
     const filterReason = job.stage === "skipped" && stage !== "skipped" ? null : job.filter_reason;
     await tx`

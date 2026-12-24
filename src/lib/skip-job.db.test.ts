@@ -54,6 +54,17 @@ describe.skipIf(!enabled)("taking jobs off the to-review list", () => {
     expect(await stage(id)).toBe("new");
   });
 
+  it("an application without a sent date does not get today's date when it comes back to Nunggu balasan", async () => {
+    const { runAsOwner } = await import("./auth");
+    const { setStage } = await import("./repo");
+    const [undated, unsent] = [await add(A, { stage: "applied" }), await add(A, { stage: "ready" })];
+    await runAsOwner(A, async () => {
+      await setStage(undated, "assessment");
+      expect((await setStage(undated, "applied"))?.applied_at).toBeNull();
+      expect((await setStage(unsent, "applied"))?.applied_at).not.toBeNull();
+    });
+  });
+
   it("lists every row when asked to", async () => {
     const { runAsOwner } = await import("./auth");
     const { listJobs } = await import("./repo");
