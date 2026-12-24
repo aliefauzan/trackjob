@@ -9,7 +9,7 @@ import { Toggle } from "@/components/modal";
 import { ProfileTabs } from "@/components/profile-tabs";
 import { PageHead } from "@/components/ui";
 import { useUnsaved } from "@/components/use-unsaved";
-import type { ApplicantConfig } from "@/lib/config";
+import { mergeEdits, type ApplicantConfig } from "@/lib/config";
 
 type TextKey = { [K in keyof ApplicantConfig]: ApplicantConfig[K] extends string ? K : never }[keyof ApplicantConfig];
 interface FieldDef {
@@ -62,9 +62,10 @@ export function ApplicantForm({ initial, answers }: { initial: ApplicantConfig; 
       if (res.ok) {
         const saved = res.value;
         const at = saved.preferredLocations.join(", ");
-        setValue(saved);
+        // What was typed while the save ran stays, and is not saved yet.
+        setValue((now) => mergeEdits(value, now, saved));
         setBase(saved);
-        setPlaces(at);
+        setPlaces((now) => (now === places ? at : now));
         markSaved(JSON.stringify([saved, at]));
       }
     });
