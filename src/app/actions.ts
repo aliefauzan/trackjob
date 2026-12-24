@@ -110,11 +110,11 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
   if (type === "apply") {
     const limit = (await getConfig("automation")).dailyApplyLimit;
     if (await repo.countAppliesToday() >= limit) {
-      return { ok: false as const, error: `Daily apply limit (${limit}) reached. Change it in Settings → Automation.` };
+      return { ok: false as const, error: `Batas harian (${limit}) sudah habis. Ganti di Pengaturan.` };
     }
   }
   if (["tailor", "score", "prep", "message", "outreach", "pipeline"].includes(type) && !(await getProfile()).cv) {
-    return { ok: false as const, error: "Add your master CV on the Profile page first." };
+    return { ok: false as const, error: "Isi CV utama lo dulu di Profil." };
   }
   const id = await repo.enqueueTask(type, payload);
   refresh();
@@ -125,7 +125,7 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
 export async function applyAllEasyApply() {
   const limit = (await getConfig("automation")).dailyApplyLimit;
   const left = limit - await repo.countAppliesToday();
-  if (left <= 0) return { ok: false as const, error: `Daily apply limit (${limit}) reached.` };
+  if (left <= 0) return { ok: false as const, error: `Batas harian (${limit}) sudah habis.` };
   const ready = await repo.listJobs({ stages: ["ready"], sort: "score" });
   const candidates = await Promise.all(ready.map(async (job) => ({ job, tasks: await repo.activeTasksForJob(job.id) })));
   const jobs = candidates
@@ -157,32 +157,32 @@ export async function setJobStage(jobId: number, stage: Stage, message?: string)
  */
 export async function markApplied(jobId: number, formData: FormData) {
   const before = await repo.getJob(jobId);
-  if (!before) return { ok: false as const, error: "Job not found." };
+  if (!before) return { ok: false as const, error: "Lokernya nggak ketemu." };
   const text = (k: string) => String(formData.get(k) ?? "").trim();
   const patch: Partial<JobRow> = {};
   const date = text("applied_on");
   if (date) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false as const, error: "Use a date like 2026-12-17." };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false as const, error: "Tanggalnya belum bener. Contoh: 2026-12-17." };
     const now = new Date();
     const at = new Date(`${date}T${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}:00`);
-    if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 86_400_000) return { ok: false as const, error: "The applied date cannot be in the future." };
+    if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 86_400_000) return { ok: false as const, error: "Tanggal kirim nggak bisa di masa depan." };
     patch.applied_at = at.toISOString();
   }
   const cv = text("cv_doc_url");
   if (cv) {
     const url = normalizeCvDocUrl(cv) ?? (/^https?:\/\//i.test(cv) ? cv : null);
-    if (!url) return { ok: false as const, error: "CV sent: paste a link (Google Docs, Drive, …) or a Docs tab id like t.abc123." };
+    if (!url) return { ok: false as const, error: "CV: tempel link (Google Docs, Drive) atau id tab kayak t.abc123." };
     patch.cv_doc_url = url;
     patch.cv_doc_label = text("cv_doc_label").slice(0, 120) || before.cv_doc_label || "CV";
-  }
+  } else if (text("cv_doc_label")) patch.cv_doc_label = text("cv_doc_label").slice(0, 120);
   const salary = text("salary_asked").slice(0, 80);
   if (salary) patch.notes = [before.notes, `Salary asked: ${salary}`].filter(Boolean).join("\n");
   const days = Math.max(0, Math.min(60, Math.round(Number(text("follow_up_days") || 0))));
   if (days > 0) {
     patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), days).toISOString();
-    patch.next_action_note = before.next_action_note || "Follow up if there is no reply";
+    patch.next_action_note = before.next_action_note || "Follow-up kalau belum dibalas";
   }
-  await changeStage(jobId, "applied", "Applied manually");
+  await changeStage(jobId, "applied", "Lo kirim sendiri");
   if (Object.keys(patch).length) await repo.updateJob(jobId, patch);
   refresh();
   return { ok: true as const };

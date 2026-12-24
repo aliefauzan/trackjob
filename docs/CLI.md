@@ -168,8 +168,8 @@ A `stopped` run prints the `STOPPED` line, then the `Done:` line with what was s
 ## `pnpm tj`
 
 Usage: `pnpm tj <command> …`. Add `-s` (`pnpm -s tj …`) to hide the pnpm header.
-`--json` gives machine-readable output on `find`, `show`, `add`, `due`, `top`, `stats`, `answers list` and `applicant`.
-Every option except `--json` and `--apply` needs a value.
+`--json` gives machine-readable output on `find`, `show`, `add`, `due`, `top`, `stats`, `answers list`, `applicant`, `apply`, `tailor`, `mail` and `docs`.
+Every option except `--json`, `--apply` and `--needs-reply` needs a value.
 
 ### find
 
@@ -202,6 +202,7 @@ Stages: `new`, `shortlisted`, `ready`, `applied`, `screening`, `assessment`, `in
 
 A move to `applied` sets a follow-up in 7 working days when the job has no follow-up date.
 A move to `rejected`, `skipped` or `accepted` clears the follow-up date.
+A move out of `ready` closes the open run of the assistant (see `apply`): `sent` when the application went out, `stopped` when it was called off.
 
 Example: `pnpm tj stage 412 415 applied --cv t.abc123 --cv-label "CV - Backend" --salary "Rp 12 juta"`
 
@@ -209,7 +210,7 @@ Example: `pnpm tj stage 412 415 applied --cv t.abc123 --cv-label "CV - Backend" 
 
 `pnpm tj set <id> field=value…` changes fields of one job. An empty value clears the field.
 
-Fields: `notes`, `next_action_note`, `next_action_at`, `contact_name`, `contact_email`, `cv_doc_url`, `cv_doc_label`, `interview_at`, `applied_at`, `salary_offer`, `starred`.
+Fields: `notes`, `next_action_note`, `next_action_at`, `contact_name`, `contact_email`, `cv_doc_url`, `cv_doc_label`, `interview_at`, `applied_at`, `salary_offer`, `starred`, `waiting_on` (`me` or `them`), `todo` (at most 60 characters).
 Date fields accept `2026-12-14` or `"2026-12-18 14:45"`. `starred` accepts `1`, `true`, `yes` or `on`.
 
 Example: `pnpm tj set 412 contact_name="Recruiter Name" next_action_note="Follow up by email"`
@@ -314,3 +315,63 @@ Example: `pnpm tj sources dealls=on session-linkedin=off`
 The slug is the board name in the careers URL, for example `jobs.lever.co/<slug>`.
 
 Example: `pnpm tj ats add greenhouse examplecorp Example Corp`
+
+### apply
+
+`pnpm tj apply <id>` shows what an assistant did on one application: its step, its status, the answers it filled in, and the PDF files of the job.
+With options it reports progress. The `job-apply` skill uses it. The page `/lamaran/kirim` shows the result.
+
+| Option | Effect |
+|---|---|
+| `--assistant <claude\|codex\|antigravity>` | Who does the work. Required for the first report |
+| `--step <read\|cv\|form\|audit\|send>` | The step it is at |
+| `--status <working\|needs_you\|ready\|stopped\|failed>` | Default `working`. `ready` means that the form is filled in and the user can submit |
+| `--needs "<text>"` | What the user must do, in one sentence. Required with `needs_you`. With `failed` it is the reason |
+| `--form-url <url>` | Address of the form, http(s) only. The "Buka di Chrome" button looks for this tab |
+| `--answers <file.json>` | What was filled in: `[{"question": "…", "answer": "…"}]` |
+| `--blanks <file.json>` | Fields left empty on purpose: `[{"question": "…", "reason": "…"}]` |
+
+- The first report starts a run. It moves a job from `new` or `shortlisted` to `ready`. One job has one open run.
+- A report without `--needs` clears the last request.
+- A run in `working` without a report for 30 minutes shows as disconnected.
+- `sent` is refused. After the user submits, use `pnpm tj stage <id> applied`.
+- Answers to a question about a password or a one-time code are refused.
+- After the user stops the run or skips the job, the next report is refused.
+
+Example: `pnpm tj apply 412 --assistant codex --step form --form-url https://example.com/apply/412`
+
+### tailor
+
+`pnpm tj tailor <id>` queues the built-in CV and cover letter for one job. TrackJob must be running, because its worker makes them.
+`pnpm tj apply <id>` prints the PDF paths when they are ready.
+
+Example: `pnpm tj tailor 412`
+
+### mail
+
+News from the mailbox, for the page `/lamaran/kabar`. TrackJob cannot read mail. An assistant with access to the mailbox reports one line per mail.
+
+| Command | Effect |
+|---|---|
+| `pnpm tj mail list` | Print the last 50 lines |
+| `pnpm tj mail add …` | Add a line. The same `--url` updates the old line |
+
+| Option of `add` | Effect |
+|---|---|
+| `--company`, `--summary`, `--url`, `--kind` | Required. The summary is one line of at most 200 characters. Never paste the mail |
+| `--kind <reply\|draft>` | `reply`: a mail that came in. `draft`: a mail that the user can check and send |
+| `--job <id>` | The job it belongs to |
+| `--needs-reply` | The sender expects an answer |
+| `--date <date>` | Date of the mail (default: now) |
+
+Example: `pnpm tj mail add --company Example --summary "Interview invitation" --url https://mail.example.com/1 --kind reply --job 412 --needs-reply`
+
+### docs
+
+`pnpm tj docs` prints where CVs are kept, the address of the CV Google Doc, and what the assistant last saw in it.
+`pnpm tj docs set <file.json>` saves what the assistant saw. TrackJob cannot open the document, and it warns when the document is almost full (100 tabs).
+
+The file: `{"tabs": 42, "groups": [{"name": "Backend", "cvs": ["CV - Example"]}], "waiting": []}`.
+`groups` are the parent tabs. `waiting` lists CVs that did not fit.
+
+Example: `pnpm tj docs set /tmp/docs.json`

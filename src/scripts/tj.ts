@@ -24,6 +24,11 @@
  *   pnpm tj assistant [claude|codex|antigravity]  show or choose the assistant for the AI work
  *   pnpm tj sources [name=on|off…]      show or switch the extra job sources
  *   pnpm tj ats add <greenhouse|lever|ashby> <slug> [name] | remove <slug> | list
+ *   pnpm tj apply <id> [--assistant a] [--step s] [--status s] [--needs t] [--form-url u] [--answers f] [--blanks f]
+ *                                       show the assistant's run on a job, or report progress on it
+ *   pnpm tj tailor <id>                 make TrackJob's own CV and cover letter for a job (PDF)
+ *   pnpm tj mail list | add --company <c> --summary <s> --url <u> --kind reply|draft [--job id] [--needs-reply] [--date d]
+ *   pnpm tj docs | docs set <file.json>  where CVs are kept, and what is in the CV Google Doc
  *
  * Add --json to any read command for machine-readable output.
  */
@@ -39,6 +44,7 @@ import { getConfig, setConfig } from "../lib/settings";
 import { changeStage } from "../lib/stage-hooks";
 import { ACTIVE_STAGES, STAGES, STAGE_LABEL, type JobRow, type Stage } from "../lib/types";
 import { identify } from "./import-sheet-jobs";
+import { apply, docs, mail, tailor } from "./tj-apply";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -47,7 +53,7 @@ const CV_DOC = (process.env.CV_DOC_URL || "").replace(/\/edit.*$/, "").replace(/
 
 // --- Arguments ---------------------------------------------------------------
 
-const BOOLEAN_FLAGS = new Set(["--json", "--apply", "--all"]);
+const BOOLEAN_FLAGS = new Set(["--json", "--apply", "--all", "--needs-reply"]);
 
 export function parseArgs(argv: string[]) {
   const pos: string[] = [];
@@ -177,7 +183,7 @@ async function stage({ pos, opt }: Ctx) {
     const next = opt.next !== undefined ? Number(opt.next) : target === "applied" && !before.next_action_at ? 7 : 0;
     if (next > 0) {
       patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), next).toISOString();
-      if (!before.next_action_note) patch.next_action_note = "Follow up if there is no reply";
+      if (!before.next_action_note) patch.next_action_note = "Follow-up kalau belum dibalas";
     }
     // Closed applications need no follow-up.
     if (["rejected", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
@@ -421,7 +427,7 @@ async function ats({ pos }: Ctx) {
   console.log(`${a.companies.length} companies · ${a.enabled ? "on" : "off"} · locations: ${a.locationKeywords.join(", ")}`);
 }
 
-const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = { find, show, stage, set, add, due, top, stats, "skip-stale": skipStale, answers, applicant, assistant, sources, ats };
+const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = { find, show, stage, set, add, due, top, stats, "skip-stale": skipStale, answers, applicant, assistant, sources, ats, apply, tailor, mail: (c) => mail(c, localIso), docs };
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
