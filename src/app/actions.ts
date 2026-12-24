@@ -278,7 +278,8 @@ export async function saveDocument(docId: number, content: string) {
       return { ok: false as const, error: `JSON CV-nya belum bener: ${(e as Error).message.slice(0, 300)}` };
     }
   }
-  await repo.updateDocument(docId, { content });
+  // The PDF still has the old text: nobody may download that one until the new PDF is there.
+  await repo.updateDocument(docId, { content, ...(doc.kind !== "message" ? { pdf_path: null } : {}) });
   if (doc.kind !== "message") await repo.enqueueTask("render_cv", { docId });
   refresh();
   return { ok: true as const };

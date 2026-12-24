@@ -677,13 +677,14 @@ async function renderCv2Document(docId: number): Promise<{ pdf: string; check: C
   const stem = cv.meta.fileName.replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 80) || "CV";
   // Per-document folder: the recruiter-facing file name stays clean and versions don't overwrite each other.
   const pdf = await htmlToPdf(renderCv2Html(cv), path.join(`job-${doc.job_id}`, `doc-${doc.id}`, `${stem}.pdf`));
+  if ((await repo.getDocument(docId))?.content !== doc.content) return renderCv2Document(docId);
   const report = readCv2Report(doc.changes_json);
   const check = report ? checkCv2(cv, report.spec, pdfPageCount(pdf)) : null;
   await repo.updateDocument(docId, { pdf_path: pdf, ...(report ? { changes_json: JSON.stringify({ ...report, check }) } : {}) });
   return { pdf, check };
 }
 
-export async function renderDocument(docId: number) {
+export async function renderDocument(docId: number): Promise<string> {
   const doc = await repo.getDocument(docId);
   if (!doc) throw new Error(`Document ${docId} not found`);
   if (doc.kind === "cv" && isCv2(safeJson(doc.content))) return (await renderCv2Document(docId)).pdf;
@@ -704,6 +705,8 @@ export async function renderDocument(docId: number) {
   }
   // A folder per version, as in renderCv2Document: "Bikin ulang" used to write over the PDF of the version before.
   const pdf = await htmlToPdf(html, path.join(`job-${doc.job_id}`, `doc-${doc.id}`, file));
+  // Saved again meanwhile: this PDF is of the old text.
+  if ((await repo.getDocument(docId))?.content !== doc.content) return renderDocument(docId);
   await repo.updateDocument(docId, { pdf_path: pdf });
   return pdf;
 }

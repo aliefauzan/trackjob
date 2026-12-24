@@ -281,6 +281,7 @@ function CvButtons({ job, cvPdf, letterPdf, made }: Files) {
     <>
       {job.cv_doc_url && <a className="btn" href={job.cv_doc_url} target="_blank" rel="noreferrer" aria-label={`Buka CV buat ${at} di Google Docs (tab baru)`}><ExternalLink aria-hidden className="size-3.5" /> Buka di Google Docs</a>}
       {cvPdf && <a className="btn" href={cvPdf} target="_blank" rel="noreferrer" aria-label={`PDF CV buat ${at} (tab baru)`}><Download aria-hidden className="size-3.5" /> PDF CV</a>}
+      {made && !cvPdf && <span className="self-center text-[13px] text-muted-foreground">PDF CV belum jadi</span>}
       {letterPdf && <a className="btn" href={letterPdf} target="_blank" rel="noreferrer" aria-label={`PDF surat buat ${at} (tab baru)`}><Download aria-hidden className="size-3.5" /> PDF surat</a>}
       <Link href={`/jobs/${job.id}?tab=documents`} className="btn" aria-label={`${made ? "Cek CV dan surat" : "Sambungin CV Google Docs"} buat ${at}`}><FileText aria-hidden className="size-3.5" /> {made ? "Cek CV dan surat" : job.cv_doc_url ? "Ganti CV" : "Sambungin CV"}</Link>
     </>

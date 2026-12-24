@@ -38,7 +38,7 @@ export async function Documents({ job, cvHome, tailoring }: { job: JobRow; cvHom
 
 const PdfLink = ({ doc }: { doc: DocumentRow }) => {
   const href = fileHref(doc.pdf_path, true);
-  return href ? <a className="btn" href={href}><Download aria-hidden className="size-3.5" /> Unduh PDF</a> : null;
+  return href ? <a className="btn" href={href}><Download aria-hidden className="size-3.5" /> Unduh PDF</a> : <span className="self-center text-[13px] text-muted-foreground">PDF-nya belum jadi</span>;
 };
 
 /** What "Bikin ulang" left behind: each version keeps its own PDF. */
