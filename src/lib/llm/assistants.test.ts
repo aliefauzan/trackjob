@@ -32,6 +32,9 @@ vi.mock("../settings", async () => {
 import { llmConfigSchema } from "../config";
 import { activeAssistant, checkAssistant, lastAssistantStatus, modelFor, runAssistant } from "./assistants";
 
+// These start real programs, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const call = { system: "sys", prompt: "hello", schema: z.object({ ok: z.boolean() }) };
 
 /** A fake `claude` that writes its arguments to <file>.args and answers {ok:true}. */
@@ -183,6 +186,13 @@ describe("stored status", () => {
     m.llm = { cliPath: fakeClaude().bin };
     m.dbDown = true;
     expect(await runAssistant("light", call)).toEqual({ ok: true });
+  });
+
+  it("shows the result of a check even when it could not be stored", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    m.llm = { cliPath: fakeClaude().bin };
+    m.dbDown = true;
+    expect(await checkAssistant("claude")).toMatchObject({ state: "connected" });
   });
 
   it("is null before the first check", async () => {

@@ -8,6 +8,7 @@ import { ASSISTANTS } from "./assistant-info";
 import { runClaude, sanitizedEnv } from "./claude";
 import { AssistantError, runCli, withWorkDir, type AssistantCall, type AssistantErrorKind } from "./cli";
 import { runCodex } from "./codex";
+import { firstCallAlone } from "./first-call";
 
 export { ASSISTANTS } from "./assistant-info";
 
@@ -32,7 +33,7 @@ export function modelFor(llm: LlmConfig, work: Work): string {
 export async function runAssistant<T extends z.ZodType>(work: Work, call: AssistantCall<T>): Promise<z.infer<T>> {
   const llm = await getConfig("llm");
   try {
-    const answer = await callAssistant(llm, work, call);
+    const answer = await firstCallAlone(llm.assistant, () => callAssistant(llm, work, call));
     await noteStatus(llm.assistant, { state: "connected", detail: "" });
     return answer;
   } catch (e) {
@@ -75,7 +76,8 @@ const STATUS_FRESH_MS = 10 * 60_000;
 /** Asks the assistant for a real answer and stores the result. Uses a little quota: never call it while rendering a page. */
 export async function checkAssistant(id: AssistantId): Promise<AssistantStatus> {
   const status = await probeAssistant(id, await getConfig("llm"));
-  await saveStatus(id, status);
+  // The result is worth showing even when it cannot be stored.
+  await saveStatus(id, status).catch((e: Error) => console.error(`Could not save the assistant status: ${e.message}`));
   return status;
 }
 
@@ -89,18 +91,20 @@ export async function probeAssistant(id: AssistantId, llm: LlmConfig): Promise<A
     antigravity: { bin: llm.antigravityCliPath, args: ["--version"], env: process.env },
   }[id];
   try {
-    const res = await withWorkDir((cwd) => runCli({ label: short, ...cli, cwd, timeoutMs: 20_000, installHint }));
-    // "Logged out" can be trusted. "Logged in" cannot: Codex says it even after its token was revoked.
-    if (id !== "antigravity" && (res.code !== 0 || /not logged in|logged out|"loggedIn":\s*false/i.test(res.stdout + res.stderr))) {
-      return { state: "login", kind: "login", detail: `${short} is not logged in. Run \`${loginCommand}\`.`, at: at() };
-    }
-    await callAssistant({ ...llm, assistant: id }, "light", {
-      schema: z.object({ ok: z.boolean() }),
-      system: "You test an AI connection.",
-      prompt: "Return ok: true.",
-      timeoutMs: 60_000,
+    return await firstCallAlone(id, async () => {
+      const res = await withWorkDir((cwd) => runCli({ label: short, ...cli, cwd, timeoutMs: 20_000, installHint }));
+      // "Logged out" can be trusted. "Logged in" cannot: Codex says it even after its token was revoked.
+      if (id !== "antigravity" && (res.code !== 0 || /not logged in|logged out|"loggedIn":\s*false/i.test(res.stdout + res.stderr))) {
+        throw new AssistantError(`${short} is not logged in. Run \`${loginCommand}\`.`, "login");
+      }
+      await callAssistant({ ...llm, assistant: id }, "light", {
+        schema: z.object({ ok: z.boolean() }),
+        system: "You test an AI connection.",
+        prompt: "Return ok: true.",
+        timeoutMs: 60_000,
+      });
+      return { state: "connected", detail: "", at: at() };
     });
-    return { state: "connected", detail: "", at: at() };
   } catch (e) {
     return { ...failedStatus(e), at: at() };
   }

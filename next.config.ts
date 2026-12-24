@@ -11,7 +11,9 @@ const nextConfig: NextConfig = {
     { source: "/tracker", destination: "/lamaran?view=list", permanent: false },
   ],
   experimental: {
-    serverActions: { bodySizeLimit: "10mb" },
+    // A CV may be 15 MB, plus the form around it. The proxy keeps its own copy of the body.
+    serverActions: { bodySizeLimit: "16mb" },
+    proxyClientMaxBodySize: "16mb",
   },
 };
 

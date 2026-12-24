@@ -2,11 +2,11 @@
 
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
-import { saveConfig } from "@/app/actions";
 import { Modal, Toggle } from "@/components/modal";
 import { Chip, num, SettingRow } from "@/components/ui";
 import type { SearchConfig } from "@/lib/config";
 import type { QueryStat } from "@/lib/repo";
+import { saveSection } from "./actions";
 import { Advanced, ChipList, NumberSelect, Segmented } from "./fields";
 import { SettingsFrame, useDraft } from "./frame";
 import { extra, isWeakQuery, placeLabel, queryKey, searchProblem } from "./search-config";
@@ -16,7 +16,7 @@ type Query = SearchConfig["queries"][number];
 const EMPTY: Query = { keywords: "", location: "Indonesia", enabled: true, remoteOnly: false };
 
 export function KeywordsSection({ initial, stats }: { initial: SearchConfig; stats: QueryStat[] }) {
-  const { value: cfg, setValue: set, dirty, markSaved, discard } = useDraft("keywords", initial);
+  const { value: cfg, setValue: set, dirty, base, markSaved, discard } = useDraft("keywords", initial);
   const [edit, setEdit] = useState<{ index: number | null; query: Query } | null>(null);
   const byKey = new Map(stats.map((s) => [s.query, s]));
   const on = cfg.queries.filter((q) => q.enabled).length;
@@ -32,8 +32,8 @@ export function KeywordsSection({ initial, stats }: { initial: SearchConfig; sta
       onSave={async () => {
         const problem = searchProblem(cfg);
         if (problem) return { ok: false, error: problem };
-        const res = await saveConfig("search", cfg);
-        if (res.ok) markSaved(cfg);
+        const res = await saveSection("search", base, cfg);
+        if (res.ok) markSaved(cfg, res.value);
         return res.ok ? res : { ok: false, error: saveError("search", res.error) };
       }}
       actions={<button type="button" className="btn" onClick={() => setEdit({ index: null, query: EMPTY })}><Plus aria-hidden className="size-3.5" /> Tambah kata kunci</button>}

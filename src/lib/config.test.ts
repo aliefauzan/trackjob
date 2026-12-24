@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { automationConfigSchema, llmConfigSchema, searchConfigSchema } from "./config";
+import { automationConfigSchema, configSchemas, llmConfigSchema, mergeEdits, readConfig, searchConfigSchema } from "./config";
 import { matchSchema } from "./types";
 
 describe("config schemas", () => {
@@ -38,6 +38,41 @@ describe("config schemas", () => {
     expect(automationConfigSchema.safeParse({ dailyApplyLimit: 0 }).success).toBe(false);
     expect(searchConfigSchema.safeParse({ maxPagesPerQuery: 11 }).success).toBe(false);
     expect(llmConfigSchema.safeParse({ lightweightApiBaseUrl: "not-a-url" }).success).toBe(false);
+  });
+});
+
+describe("readConfig", () => {
+  it("keeps everything else when one stored value is no longer allowed", () => {
+    const cfg = readConfig("search", {
+      queries: [{ keywords: "Backend" }, { keywords: "" }, "x", { keywords: "DevOps", location: 7 }],
+      maxPagesPerQuery: 99,
+      excludeTitleKeywords: ["Senior", 5, "Lead"],
+      postedWithinHours: null,
+      extraSources: { kalibrr: true, agentReach: { enabled: true, limit: 500 }, ats: { companies: [{ ats: "workday", slug: "x" }, { ats: "lever", slug: "y" }] } },
+    });
+    expect(cfg.queries.map((q) => [q.keywords, q.location])).toEqual([["Backend", "Indonesia"], ["DevOps", "Indonesia"]]);
+    expect(cfg.maxPagesPerQuery).toBe(3);
+    expect(cfg.excludeTitleKeywords).toEqual(["Senior", "Lead"]);
+    expect(cfg.extraSources).toMatchObject({ kalibrr: true, agentReach: { enabled: true, limit: 10 }, ats: { companies: [{ ats: "lever", slug: "y" }] } });
+  });
+
+  it("gives defaults for nothing, and for what is not an object", () => {
+    for (const stored of [undefined, null, "x", 3, []]) expect(readConfig("automation", stored)).toEqual(configSchemas.automation.parse({}));
+  });
+
+  it("reads an emptied program path as the usual program", () => {
+    expect(readConfig("llm", { cliPath: " ", codexCliPath: "" })).toMatchObject({ cliPath: "claude", codexCliPath: "codex" });
+  });
+});
+
+describe("mergeEdits", () => {
+  const base = searchConfigSchema.parse({ postedWithinHours: 6, excludeCompanies: ["A"] });
+  it("keeps what another tab saved, and applies what this tab changed", () => {
+    const other = { ...base, excludeCompanies: ["A", "B"], extraSources: { ...base.extraSources, kalibrr: true } };
+    const mine = { ...base, postedWithin: "day" as const, postedWithinHours: undefined, extraSources: { ...base.extraSources, gigs: true } };
+    const merged = searchConfigSchema.parse(mergeEdits(base, mine, other));
+    expect(merged).toMatchObject({ excludeCompanies: ["A", "B"], postedWithin: "day", extraSources: { kalibrr: true, gigs: true } });
+    expect(merged.postedWithinHours).toBeUndefined();
   });
 });
 

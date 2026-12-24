@@ -7,15 +7,13 @@ import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { llmConfigSchema, type ConfigKey } from "@/lib/config";
+import { type ConfigKey } from "@/lib/config";
 import { UPLOAD_DIR } from "@/lib/db";
 import * as repo from "@/lib/repo";
 import {
   getConfig,
   getProfile,
-  hasLlmApiKey,
   setConfig,
-  setLlmApiKey,
   setProfile,
 } from "@/lib/settings";
 import { readJobFields } from "@/lib/job-fields";
@@ -46,30 +44,6 @@ export async function saveConfig(key: ConfigKey, value: unknown) {
     await setConfig(key, value);
     refresh();
     return { ok: true as const };
-  } catch (e) {
-    return { ok: false as const, error: (e as Error).message };
-  }
-}
-
-export async function saveLlmConfig(
-  value: unknown,
-  apiKey: string,
-  removeApiKey: boolean,
-) {
-  try {
-    const parsed = llmConfigSchema.parse(value);
-    const keyWillExist = apiKey.trim().length > 0 || (!removeApiKey && await hasLlmApiKey());
-    if (
-      (parsed.lightweightProvider === "openai_compatible" || parsed.writingProvider === "openai_compatible") &&
-      !keyWillExist
-    ) {
-      return { ok: false as const, error: "API key wajib diisi saat provider API dipilih." };
-    }
-    await setConfig("llm", parsed);
-    if (removeApiKey) await setLlmApiKey("");
-    else if (apiKey.trim()) await setLlmApiKey(apiKey);
-    refresh();
-    return { ok: true as const, apiKeyConfigured: await hasLlmApiKey() };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
   }

@@ -1,17 +1,15 @@
-import { Cron } from "croner";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
-import { automationConfigSchema } from "../lib/config";
 import { closePdfBrowser } from "../lib/cv/pdf";
 import { closeDb } from "../lib/db";
 import * as pipeline from "../lib/pipeline";
 import * as repo from "../lib/repo";
-import { safeJson } from "../lib/settings";
 import type { TaskRow, TaskType } from "../lib/types";
 import type { MessageKind } from "../lib/llm/prompts";
 import { asStep } from "../lib/outreach";
 import * as huntTasks from "../lib/hunt/tasks";
 import { closeWorkerRuns } from "../lib/hunt/store";
+import { scheduler } from "./schedules";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -72,6 +70,19 @@ async function execute(task: TaskRow) {
   }
 }
 
+/** Work that took minutes must not end as "failed", or stay "running" for ever, because the database was away for a moment. */
+async function record(taskId: number, save: () => Promise<void>) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await save();
+    } catch (error) {
+      if (attempt >= 8) throw error;
+      log(`#${taskId} result not saved yet (${(error as Error).message}). Trying again…`);
+      await new Promise((r) => setTimeout(r, Math.min(30, 2 ** attempt) * 1000));
+    }
+  }
+}
+
 let ticking = false;
 
 async function tick() {
@@ -89,13 +100,17 @@ async function tick() {
     log(`▶ #${task.id} ${task.type}`);
     void runAsOwner(task.owner_id, async () => {
       try {
-        const result = await execute(task);
-        await repo.finishTask(task.id, result ?? null);
+        let result: unknown;
+        try {
+          result = await execute(task);
+        } catch (error) {
+          // PostgreSQL refuses a text with a null character, and then the task would stay "running".
+          const message = (error instanceof Error ? error.message : String(error)).replaceAll("\0", "");
+          log(`✖ #${task.id} ${task.type}: ${message}`);
+          return await record(task.id, () => repo.failTask(task.id, message));
+        }
+        await record(task.id, () => repo.finishTask(task.id, result ?? null));
         log(`✔ #${task.id} ${task.type}`, result ? JSON.stringify(result).slice(0, 200) : "");
-      } catch (error) {
-        const e = error as Error;
-        await repo.failTask(task.id, e.message ?? String(e));
-        log(`✖ #${task.id} ${task.type}: ${e.message}`);
       } finally {
         running.delete(task.id);
       }
@@ -108,37 +123,12 @@ async function tick() {
 
 // --- Scheduler -------------------------------------------------------------
 
-const schedules = new Map<string, { expression: string; cron: Cron }>();
+const schedules = scheduler((ownerId) => {
+  log(`Scheduled pipeline run for ${ownerId.slice(0, 8)}`);
+  void runAsOwner(ownerId, () => repo.enqueueTask("pipeline", { scheduled: true })).catch((error) => log(`Scheduled enqueue failed: ${(error as Error).message}`));
+}, log);
 
-async function syncSchedules() {
-  const rows = await repo.listAutomationSettings();
-  const activeOwners = new Set<string>();
-  for (const row of rows) {
-    const parsed = automationConfigSchema.safeParse(safeJson(row.value));
-    if (!parsed.success || !parsed.data.enabled) continue;
-    const expression = parsed.data.cron;
-    activeOwners.add(row.owner_id);
-    if (schedules.get(row.owner_id)?.expression === expression) continue;
-    schedules.get(row.owner_id)?.cron.stop();
-    try {
-      const cron = new Cron(expression, () => {
-        log(`Scheduled pipeline run for ${row.owner_id.slice(0, 8)}`);
-        void runAsOwner(row.owner_id, () => repo.enqueueTask("pipeline", { scheduled: true }))
-          .catch((error) => log(`Scheduled enqueue failed: ${(error as Error).message}`));
-      });
-      schedules.set(row.owner_id, { expression, cron });
-      log(`Scheduler on for ${row.owner_id.slice(0, 8)}: "${expression}" — next ${cron.nextRun()?.toLocaleString()}`);
-    } catch (error) {
-      log(`Invalid cron "${expression}": ${(error as Error).message}`);
-    }
-  }
-  for (const [ownerId, schedule] of schedules) {
-    if (!activeOwners.has(ownerId)) {
-      schedule.cron.stop();
-      schedules.delete(ownerId);
-    }
-  }
-}
+const syncSchedules = async () => schedules.sync(await repo.listAutomationSettings());
 
 // --- Main ------------------------------------------------------------------
 
@@ -163,7 +153,7 @@ setInterval(() => void tick().catch((error) => log(`Worker tick failed: ${(error
 setInterval(() => void syncSchedules().catch((error) => log(`Scheduler sync failed: ${(error as Error).message}`)), 30_000);
 
 const shutdown = async () => {
-  for (const schedule of schedules.values()) schedule.cron.stop();
+  schedules.stop();
   await closePdfBrowser();
   await closeDb();
   process.exit(0);

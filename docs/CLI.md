@@ -14,7 +14,7 @@ TrackJob never submits an application and never types a password. You do both.
 ## Choose an assistant
 
 One assistant does all the AI work: ratings, CVs, letters and interview research. It uses your own subscription.
-Choose it in Settings → AI models, or with `pnpm tj assistant <claude|codex|antigravity>`.
+Choose it in Pengaturan → Asisten AI, or with `pnpm tj assistant <claude|codex|antigravity>`.
 
 | | Claude Code | Codex | Antigravity |
 |---|---|---|---|

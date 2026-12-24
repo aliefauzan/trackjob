@@ -1,3 +1,4 @@
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { requestOrigin } from "@/lib/request-origin";
 import { createClient } from "@/lib/supabase/server";
@@ -17,10 +18,12 @@ export async function POST(request: Request) {
   const email = String(form.get("email") ?? "").trim();
   const password = String(form.get("password") ?? "");
   const next = safeNext(form.get("next"));
-  if (!email || !password) return NextResponse.redirect(new URL("/login?error=missing_credentials", origin), 303);
+  // The page you wanted stays known after a typing mistake.
+  const back = (error: string) => NextResponse.redirect(new URL(`/login?${new URLSearchParams({ error, next })}`, origin), 303);
+  if (!email || !password) return back("missing_credentials");
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(error.message)}`, origin), 303);
+  if (error) return back(isAuthRetryableFetchError(error) ? "offline" : error.message);
   return NextResponse.redirect(new URL(next, origin), 303);
 }

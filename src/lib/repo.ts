@@ -342,16 +342,19 @@ export async function setPrepChecklist(prepId: number, done: number[]): Promise<
 export async function enqueueTask(type: TaskType, payload: Record<string, unknown> = {}): Promise<number> {
   const ownerId = await currentOwnerId();
   const encoded = JSON.stringify(payload);
-  const sql = getDb();
-  const [duplicate] = await sql<{ id: number }[]>`
-    select id from tasks where owner_id = ${ownerId} and type = ${type} and payload = ${encoded}
-    and status in ('queued', 'running') limit 1
-  `;
-  if (duplicate) return duplicate.id;
-  const [row] = await sql<{ id: number }[]>`
-    insert into tasks (owner_id, type, payload) values (${ownerId}, ${type}, ${encoded}) returning id
-  `;
-  return row.id;
+  return getDb().begin(async (sql) => {
+    // Two clicks at the same moment: the second waits here, and then finds the task of the first.
+    await sql`select pg_advisory_xact_lock(hashtext(${`${ownerId} ${type} ${encoded}`}))`;
+    const [duplicate] = await sql<{ id: number }[]>`
+      select id from tasks where owner_id = ${ownerId} and type = ${type} and payload = ${encoded}
+      and status in ('queued', 'running') limit 1
+    `;
+    if (duplicate) return duplicate.id;
+    const [row] = await sql<{ id: number }[]>`
+      insert into tasks (owner_id, type, payload) values (${ownerId}, ${type}, ${encoded}) returning id
+    `;
+    return row.id;
+  });
 }
 
 /** Worker-only: atomically claims the oldest task across all owners. */

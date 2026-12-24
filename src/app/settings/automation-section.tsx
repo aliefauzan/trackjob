@@ -1,9 +1,9 @@
 "use client";
 
-import { saveConfig } from "@/app/actions";
 import { Toggle } from "@/components/modal";
 import { SettingRow } from "@/components/ui";
 import type { AutomationConfig } from "@/lib/config";
+import { saveSection } from "./actions";
 import { AddFrom, Advanced, CardSection, NumberSelect, RemovableChip, Rows, TextRow } from "./fields";
 import { SettingsFrame, useDraft } from "./frame";
 import { cronToTimes, freeTimes, listTimes, timesToCron, type DayTime } from "./schedule";
@@ -14,7 +14,7 @@ const PERCENTS = Array.from({ length: 21 }, (_, i) => i * 5);
 const percent = (n: number) => `${n}%`;
 
 export function AutomationSection({ initial }: { initial: AutomationConfig }) {
-  const { value: cfg, setValue: set, dirty, markSaved, discard } = useDraft("automation", initial);
+  const { value: cfg, setValue: set, dirty, base, markSaved, discard } = useDraft("automation", initial);
   const patch = (p: Partial<AutomationConfig>) => set((c) => ({ ...c, ...p }));
   const times = cronToTimes(cfg.cron);
 
@@ -26,8 +26,8 @@ export function AutomationSection({ initial }: { initial: AutomationConfig }) {
       dirty={dirty}
       onDiscard={discard}
       onSave={async () => {
-        const res = await saveConfig("automation", cfg);
-        if (res.ok) markSaved(cfg);
+        const res = await saveSection("automation", base, cfg);
+        if (res.ok) markSaved(cfg, res.value);
         return res.ok ? res : { ok: false, error: saveError("automation", res.error) };
       }}
     >

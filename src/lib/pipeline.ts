@@ -16,7 +16,7 @@ import { fetchExtraSources } from "./scraper/sources";
 import { ingestSourceJobs, tallyReason } from "./hunt/ingest";
 import { noopReporter, StopRequested, type NodeReporter, type Reporter } from "./hunt/reporter";
 import type { NodeId } from "./hunt/types";
-import { blocksEveryCall } from "./llm/cli";
+import { AssistantError, blocksEveryCall } from "./llm/cli";
 import { getConfig, getProfile, setProfile, safeJson } from "./settings";
 import { cvSchema, type Cv, type JobRow } from "./types";
 import { runApplyAssistant } from "./apply/linkedin";
@@ -450,7 +450,8 @@ export async function candidateEvidence(): Promise<string> {
 /**
  * Rate jobs with the AI assistant (the given ids, else up to 200 new unrated ones). Reports the `rate` node:
  * running, then done, warn (some calls failed) or failed (all failed, also thrown). An error that every
- * next call would hit too (the assistant is logged out or not installed) empties the queue. A
+ * next call would hit too (the assistant is logged out or not installed) empties the queue, and so do
+ * five calls in a row without any usable result (the quota is used up, the AI hangs, the database is down). A
  * `StopRequested` from the reporter stops all three workers and propagates.
  */
 export async function scoreJobs(progress: Progress, jobIds?: number[], reporter: Reporter = noopReporter) {
@@ -464,6 +465,7 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
 
   let done = 0;
   let failed = 0;
+  let inARow = 0;
   let lastError = "";
   let stop: unknown = null;
   const shortlisted: number[] = [];
@@ -486,13 +488,15 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
       }
       try {
         const latest = await repo.getJob(job.id);
-        if (latest?.scored_at && Date.parse(latest.scored_at) >= startedAt) {
+        // Deleted meanwhile, or already rated.
+        if (!latest || (latest.scored_at && Date.parse(latest.scored_at) >= startedAt)) {
           progress(`Scored ${++done}/${jobs.length}`);
           node.progress(`Scored ${done}/${jobs.length}`);
           continue;
         }
         const match = await scoreJob(job, evidence);
         await repo.saveMatch(job.id, match);
+        inARow = 0;
         node.job(job.id);
         const fresh = await repo.getJob(job.id);
         if (fresh?.stage === "new" && match.score >= shortlistMinScore) {
@@ -504,8 +508,11 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
         failed++;
         lastError = (e as Error).message;
         node.error(`${job.company} · ${job.title}: ${lastError.slice(0, 200)}`);
-        if (blocksEveryCall(e)) queue.length = 0;
-        await repo.addEvent(job.id, "system", `Scoring failed: ${lastError.slice(0, 300)}`);
+        // An unusable answer says something about this job, not about the next one.
+        if (!(e instanceof AssistantError && e.kind === "answer")) inARow++;
+        if (blocksEveryCall(e) || inARow >= 5) queue.length = 0;
+        // The job can be gone, or the database: a missing history line must not end the other workers' run.
+        await repo.addEvent(job.id, "system", `Scoring failed: ${lastError.slice(0, 300)}`).catch(() => {});
       }
       progress(`Scored ${++done}/${jobs.length}`);
       node.progress(`Scored ${done}/${jobs.length}`);
@@ -733,7 +740,8 @@ export async function runPipeline(progress: Progress, reporter: Reporter = noopR
       } catch (e) {
         tailorFailed++;
         tn.error(`${j.company}: ${(e as Error).message.slice(0, 200)}`);
-        await repo.addEvent(j.id, "system", `Tailoring failed: ${(e as Error).message.slice(0, 300)}`);
+        await repo.addEvent(j.id, "system", `Tailoring failed: ${(e as Error).message.slice(0, 300)}`).catch(() => {});
+        if (blocksEveryCall(e)) break;
       }
     }
   } else {

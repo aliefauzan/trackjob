@@ -148,7 +148,10 @@ export async function setKeywordsFromCv(location = "Indonesia"): Promise<string[
   const [cfg, profile] = await Promise.all([getConfig("search"), getProfile()]);
   if (!profile.cv || !isDefaultQueries(cfg.queries)) return [];
   const keywords = await suggestKeywords(profile.cv);
-  await setConfig("search", { ...cfg, queries: keywords.map((k) => ({ keywords: k, location, enabled: true, remoteOnly: false })) });
+  // Read again: the AI needs up to a minute, and settings may be saved meanwhile.
+  const now = await getConfig("search");
+  if (!isDefaultQueries(now.queries)) return [];
+  await setConfig("search", { ...now, queries: keywords.map((k) => ({ keywords: k, location, enabled: true, remoteOnly: false })) });
   return keywords;
 }
 

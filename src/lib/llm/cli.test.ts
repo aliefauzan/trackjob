@@ -1,8 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AssistantError, blocksEveryCall, isLoginError, runCli, withWorkDir } from "./cli";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { spawn } from "node:child_process";
+import { AssistantError, blocksEveryCall, isLoginError, parseJsonObject, runCli, withWorkDir } from "./cli";
+
+// These start real programs, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 let dir: string;
 const script = (name: string, body: string) => {
@@ -41,6 +45,100 @@ describe("runCli", () => {
   it("survives a CLI that exits before it reads a long prompt", async () => {
     const res = await run({ bin: script("early", "echo 'Not logged in' >&2; exit 1"), stdin: "x".repeat(2_000_000) });
     expect(res).toMatchObject({ code: 1, stderr: "Not logged in\n" });
+  });
+});
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const pidIn = (file: string) => Number(fs.readFileSync(file, "utf8").trim());
+const until = async (ok: () => boolean, ms = 8000) => {
+  const end = Date.now() + ms;
+  while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+  return ok();
+};
+
+describe("what runCli leaves behind", () => {
+  it("stops the programs the CLI started too, also when they ignore a polite stop", async () => {
+    const pid = path.join(dir, "stubborn.pid");
+    // Like the npm wrappers: a script that starts the real program and waits for it.
+    const inner = script("inner", `trap '' TERM; echo $$ > '${pid}'; while :; do sleep 0.1; done`);
+    const p = run({ bin: script("wrapper", `'${inner}' & wait`), timeoutMs: 2000, killAfterMs: 300 });
+    await expect(p).rejects.toMatchObject({ kind: "timeout" });
+    expect(await until(() => !alive(pidIn(pid)))).toBe(true);
+  });
+
+  it("answers when the CLI ends, even if something it started keeps the output open", async () => {
+    const t = Date.now();
+    const res = await run({ bin: script("leaky", "sleep 6 & echo done"), timeoutMs: 5500 });
+    expect(res).toMatchObject({ code: 0, stdout: "done\n" });
+    expect(Date.now() - t).toBeLessThan(4500);
+  });
+
+  it("stops a CLI that never stops talking", async () => {
+    const p = run({ bin: script("yes", "exec yes aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), maxOutput: 3_000_000 });
+    await expect(p).rejects.toThrow(/^Codex CLI sent more than 3 MB/);
+  });
+
+  it("stops the CLI and removes the work folder when this process is stopped", async () => {
+    const pid = path.join(dir, "orphan.pid");
+    const cwd = path.join(dir, "orphan.cwd");
+    const cli = script("orphan", `echo $$ > '${pid}'; pwd > '${cwd}'; exec sleep 30`);
+    const file = path.join(dir, "parent.ts");
+    fs.writeFileSync(file, `import { runCli, withWorkDir } from ${JSON.stringify(path.resolve("src/lib/llm/cli.ts"))};
+      void withWorkDir((cwd) => runCli({ label: "X", bin: ${JSON.stringify(cli)}, args: [], cwd, timeoutMs: 60000, installHint: "" }));`);
+    for (const signal of ["SIGINT", "SIGTERM"] as const) {
+      fs.rmSync(cwd, { force: true });
+      const parent = spawn(process.execPath, ["--import", "tsx", file], { stdio: "ignore" });
+      expect(await until(() => fs.existsSync(cwd) && fs.readFileSync(cwd, "utf8").trim() !== "", 15_000)).toBe(true);
+      const ended = new Promise((r) => parent.on("exit", (_code, sig) => r(sig)));
+      parent.kill(signal);
+      expect(await ended).toBe(signal);
+      expect(await until(() => !alive(pidIn(pid)))).toBe(true);
+      expect(fs.existsSync(fs.readFileSync(cwd, "utf8").trim())).toBe(false);
+    }
+  }, 40_000);
+});
+
+describe("starting a CLI", () => {
+  it("explains a path that is a folder or not a program, and stops the queue", async () => {
+    const plain = path.join(dir, "plain");
+    fs.writeFileSync(plain, "x", { mode: 0o644 });
+    for (const bin of [dir, plain, `${plain}/claude`]) {
+      const p = run({ bin });
+      await expect(p).rejects.toMatchObject({ kind: "missing" });
+      await expect(p).rejects.toThrow(/^Codex CLI/);
+    }
+  });
+
+  it("knows ~ and paths with spaces", async () => {
+    const home = path.join(dir, "home dir");
+    fs.mkdirSync(home, { recursive: true });
+    fs.writeFileSync(path.join(home, "my cli"), "#!/bin/sh\necho hi\n", { mode: 0o755 });
+    const before = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      expect((await run({ bin: "~/my cli" })).stdout).toBe("hi\n");
+    } finally {
+      process.env.HOME = before;
+    }
+  });
+});
+
+describe("parseJsonObject", () => {
+  it("finds the object between notices, in a code fence, and with fences inside its texts", () => {
+    expect(parseJsonObject('{"a":1}')).toEqual({ a: 1 });
+    expect(parseJsonObject('Update available {2.0}\n{"a":1}\n')).toEqual({ a: 1 });
+    expect(parseJsonObject('Here you go:\n```json\n{"a":1}\n```\nBye')).toEqual({ a: 1 });
+    expect(parseJsonObject('Sure! {"a":"```js\\nx\\n```"} done')).toEqual({ a: "```js\nx\n```" });
+  });
+  it("gives null for anything else", () => {
+    for (const t of ["", "null", "[]", "7", '{"a":', "no json"]) expect(parseJsonObject(t)).toBeNull();
   });
 });
 

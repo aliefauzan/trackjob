@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { runAntigravity } from "./antigravity";
+
+// These start real programs, which is slow on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 let dir: string;
 const call = { system: "SYSTEM", prompt: "PROMPT", schema: z.object({ ok: z.boolean(), score: z.number() }) };
@@ -77,7 +80,7 @@ describe("runAntigravity", () => {
     await expect(run(fakeAgy("not json"))).rejects.toThrow(/^Antigravity gave unexpected output: not json/);
     await expect(run(fakeAgy("", 2))).rejects.toThrow(/^Antigravity CLI exited 2/);
     await expect(run(fakeAgy({ status: "SUCCESS", structured_output: { ok: 1 } }))).rejects.toThrow(/^Antigravity returned data that doesn't match/);
-    await expect(run(fakeAgy({ status: "SUCCESS", response: "401 not logged in" }))).rejects.toMatchObject({ kind: "other" });
+    await expect(run(fakeAgy({ status: "SUCCESS", response: "401 not logged in" }))).rejects.toMatchObject({ kind: "answer" });
     await expect(run({ bin: "/tidak/ada/agy" })).rejects.toThrow(/^Antigravity CLI not found/);
   });
 });

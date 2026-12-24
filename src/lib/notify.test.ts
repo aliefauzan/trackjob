@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { notifyConfigSchema } from "./config";
-import { findTelegramChatId, sendTelegram } from "./notify";
+import { findTelegramChatId, notifyQueue, sendTelegram } from "./notify";
+import * as repo from "./repo";
+import { getConfig } from "./settings";
 
 vi.mock("./repo", () => ({ listJobs: vi.fn() }));
 vi.mock("./settings", () => ({ getConfig: vi.fn() }));
@@ -42,5 +44,39 @@ describe("sendTelegram", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.telegram.org/bott0k/sendMessage");
     expect(JSON.parse(String(init.body))).toMatchObject({ chat_id: "42", text: "<b>1 new</b>", parse_mode: "HTML" });
+  });
+});
+
+describe("notifyQueue", () => {
+  const cfg = (publicUrl: string) => notifyConfigSchema.parse({ enabled: true, telegramBotToken: " t0k\n", telegramChatId: " 42 ", publicUrl });
+  const sent = async (publicUrl: string, title = "Backend") => {
+    vi.mocked(getConfig).mockResolvedValue(cfg(publicUrl) as never);
+    vi.mocked(repo.listJobs).mockResolvedValue(Array.from({ length: 20 }, (_, i) => ({ id: i, title, company: "A & B", score: null, apply_type: "external" })) as never);
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await notifyQueue([1], () => {});
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    return { url, init, text: JSON.parse(String(init.body)).text as string };
+  };
+
+  it("stays under Telegram's limit when titles are whole posts", async () => {
+    const { text, url } = await sent("", "🚀 <b>Hiring</b> ".repeat(200));
+    expect(text.length).toBeLessThan(4096);
+    expect(text).not.toContain("<b>Hiring");
+    expect(url).toContain("/bott0k/");
+  });
+
+  it("makes a link that works from an address without https://", async () => {
+    expect((await sent("tj.example.com/")).text).toContain('href="https://tj.example.com/lamaran/kirim"');
+    expect((await sent("192.168.1.5:3000")).text).toContain('href="http://192.168.1.5:3000/lamaran/kirim"');
+    expect((await sent('https://a.b/"x')).text).toContain("a.b/&quot;x/lamaran");
+  });
+
+  it("gives up on a Telegram that does not answer, and never throws", async () => {
+    expect((await sent("")).init.signal).toBeInstanceOf(AbortSignal);
+    vi.mocked(getConfig).mockRejectedValue(new Error("db gone"));
+    const log = vi.fn();
+    await notifyQueue([1], log);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("db gone"));
   });
 });

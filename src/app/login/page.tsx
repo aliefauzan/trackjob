@@ -7,6 +7,7 @@ export const metadata = { title: "Masuk" };
 /** Codes our own sign-in routes send, and the one Supabase answer worth its own line. Anything else gets the general one. */
 function errorText(error: string): string {
   if (error === "missing_credentials") return "Isi email sama kata sandinya dulu.";
+  if (error === "offline" || /fetch failed/i.test(error)) return "Database-nya belum jalan. Buka Docker, tunggu sebentar, lalu coba lagi. Kalau Supabase lo online, cek internet lo.";
   if (/invalid login credentials/i.test(error)) return "Email atau kata sandinya salah.";
   if (error === "provider") return "Cara masuk ini belum diaktifin.";
   return "Gagal masuk. Coba lagi, atau cek setelan login Supabase.";
@@ -27,6 +28,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <p className="mt-1 text-[15px] leading-[21px] text-muted-foreground">Lanjutin cari kerja lo</p>
 
         {error && <p role="alert" className="mt-5 rounded-[14px] bg-tone-red px-4 py-3 text-[14px] leading-5 text-destructive">{errorText(error)}</p>}
+        {error === "offline" && <a href={next} className="btn btn-primary mt-3 h-[42px] w-full text-[14px]">Coba lagi</a>}
 
         {devEmailLogin && (
           <form action="/auth/dev-sign-in" method="post" className="mt-5">
