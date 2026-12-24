@@ -2,6 +2,7 @@
 
 import { Asterisk, Check, Copy, ExternalLink, Loader2, Orbit, SquareTerminal } from "lucide-react";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { markApplied } from "@/app/actions";
 import { applyOptions, openForm, sentDefaults, type SentDefaults } from "@/app/lamaran/actions";
@@ -34,6 +35,9 @@ export function AssistantIcon({ id, size = 36 }: { id: Assistant; size?: number 
     </span>
   );
 }
+
+/** For a server action that did not come back: no connection, or the server or database is down. */
+export const NOT_SAVED = "Nggak kesimpan. TrackJob atau database-nya lagi nggak bisa dihubungi. Coba lagi.";
 
 const REMEMBER = "trackjob:assistant";
 function rememberedAssistant(): Assistant {
@@ -95,7 +99,8 @@ export function ApplyButton({ job, className = "btn btn-primary" }: { job: Apply
   const show = () => {
     setAssistant(rememberedAssistant());
     setOpen(true);
-    start(async () => setOptions(await applyOptions(job.id)));
+    // Without an answer the dialog still works: only the extras stay away.
+    start(async () => setOptions(await applyOptions(job.id).catch(() => null)));
   };
   const choose = (id: Assistant) => {
     setAssistant(id);
@@ -192,7 +197,8 @@ function SentForm({ job, defaults, onClose }: { job: ApplyJob; defaults: SentDef
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const sent = date ? new Date(`${date}T12:00:00`) : new Date();
-  const followUp = addWorkingDays(Number.isNaN(sent.getTime()) ? new Date() : sent, defaults.followUpDays).toLocaleDateString("id-ID", { day: "numeric", month: "long" });
+  const followAt = addWorkingDays(Number.isNaN(sent.getTime()) ? new Date() : sent, defaults.followUpDays);
+  const followUp = followAt.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: followAt.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   return (
     <form
       className="space-y-5"
@@ -203,9 +209,14 @@ function SentForm({ job, defaults, onClose }: { job: ApplyJob; defaults: SentDef
         data.set("follow_up_days", String(remind ? defaults.followUpDays : 0));
         setError("");
         start(async () => {
-          const res = await markApplied(job.id, data);
-          if (res.ok) onClose();
-          else setError(res.error);
+          try {
+            const res = await markApplied(job.id, data);
+            if (res.ok) onClose();
+            else setError(res.error);
+          } catch (e) {
+            unstable_rethrow(e);
+            setError(NOT_SAVED);
+          }
         });
       }}
     >
@@ -275,9 +286,14 @@ export function OpenFormButton({ url, className = "btn" }: { url: string; classN
           setProblem(null);
           setOpened(false);
           start(async () => {
-            const res = await openForm(url);
-            if (res.ok) setOpened(true);
-            else setProblem(res.message);
+            try {
+              const res = await openForm(url);
+              if (res.ok) setOpened(true);
+              else setProblem(res.message);
+            } catch (e) {
+              unstable_rethrow(e);
+              setProblem("TrackJob lagi nggak bisa dihubungi. Cari tab form-nya langsung di Chrome.");
+            }
           });
         }}
       >

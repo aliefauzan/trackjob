@@ -10,7 +10,7 @@
  *        --cv <url|tabId> [--cv-label]  the CV that was sent (a Google Docs tab id becomes a link)
  *        --salary "IDR 10 mio"           the salary you asked for (kept in the notes)
  *        --contact "Name <mail>"        recruiter or HR contact
- *        --next 7                       follow up in N working days (default 7 for "applied"; 0 = none)
+ *        --next 7                       follow up in N working days (default for "applied": Pengaturan, Otomatisasi; 0 = none)
  *        --interview "2026-12-18 14:45" interview time (local time)
  *   pnpm tj set <id> field=value…       notes, next_action_note, next_action_at, contact_name, contact_email,
  *                                       cv_doc_url, cv_doc_label, interview_at, applied_at, salary_offer, starred
@@ -32,6 +32,7 @@
  *
  * Add --json to any read command for machine-readable output.
  */
+import { FOLLOW_UP_NOTE, jobNumber, sentOnDay, withSalary } from "../lib/apply-rules";
 import { addWorkingDays } from "../lib/working-days";
 import fs from "node:fs";
 import nextEnv from "@next/env";
@@ -40,6 +41,7 @@ import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } fro
 import { closeDb, getDb } from "../lib/db";
 import { docHome } from "../lib/cv/doc-home";
 import { filterReason } from "../lib/filters";
+import { TODO_MAX } from "../lib/job-fields";
 import { localAppUrl } from "../lib/local-stack";
 import * as repo from "../lib/repo";
 import { getConfig, setConfig } from "../lib/settings";
@@ -79,8 +81,18 @@ export { addWorkingDays };
 export function localIso(value: string): string {
   const v = value.trim();
   const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T12:00:00` : v.replace(" ", "T"));
-  if (Number.isNaN(d.getTime())) throw new Error(`Not a date: "${value}". Use 2026-12-14 or "2026-12-18 14:45".`);
+  const typed = /^\d{4}-\d{2}-(\d{2})(?:$|[ T]\d{1,2}:\d{2}(?::\d{2})?$)/.exec(v);
+  // JavaScript reads "2026-02-31" as 3 March.
+  if (Number.isNaN(d.getTime()) || (typed && d.getDate() !== Number(typed[1]))) throw new Error(`Not a date: "${value}". Use 2026-12-14 or "2026-12-18 14:45".`);
   return d.toISOString();
+}
+
+/** When an application was sent: a day, or a day and time, that is not still to come. */
+export function sentIso(value: string, now: Date = new Date()): string {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+  const at = day ? sentOnDay(value, now) : new Date(localIso(value));
+  if (!at || at > now) throw new Error(`Not a day an application can have been sent: "${value}". Use today or earlier, like 2026-12-14.`);
+  return at.toISOString();
 }
 
 /** The CV Google Doc without "/edit", or "" when none is saved. */
@@ -91,6 +103,7 @@ async function cvDocBase(): Promise<string> {
 /** A Google Docs tab id ("t.abc123") becomes a link into the CV doc; a URL stays as it is. */
 export function cvUrl(value: string, docBase: string): string {
   if (/^https?:\/\//.test(value)) return value;
+  if (!/^(t\.)?[\w-]+$/.test(value)) throw new Error(`Not a CV link: "${value}". Pass a Google Docs link or a tab id like t.abc123.`);
   if (!docBase) throw new Error("--cv got a tab id but the CV Google Doc is not known. Pass the full URL, or save the Doc first: pnpm tj docs link <link>");
   return `${docBase}/edit?tab=${value.startsWith("t.") ? value : `t.${value}`}`;
 }
@@ -137,8 +150,10 @@ async function find({ ownerId, pos, json }: Ctx) {
 }
 
 async function show({ pos, json }: Ctx) {
-  const job = await repo.getJob(Number(pos[0]));
-  if (!job) throw new Error(`No job #${pos[0]}`);
+  const id = jobNumber(pos[0]);
+  if (!id) throw new Error("Usage: tj show <id>");
+  const job = await repo.getJob(id);
+  if (!job) throw new Error(`No job #${id}`);
   if (json) return console.log(JSON.stringify({ ...job, description_html: undefined, match_json: undefined }));
   const events = await repo.listEvents(job.id);
   const rows: [string, string | null][] = [
@@ -162,10 +177,20 @@ async function show({ pos, json }: Ctx) {
   for (const e of events.slice(0, 8)) console.log(`  ${day(e.at)} ${e.type}${e.to_stage ? ` → ${e.to_stage}` : ""}${e.message ? `: ${cut(e.message, 120)}` : ""}`);
 }
 
-async function stage({ pos, opt }: Ctx) {
+const STAGE_OPTIONS = ["note", "date", "cv", "cv-label", "salary", "contact", "next", "interview", "json"];
+
+export async function stage({ pos, opt }: Ctx) {
   const target = pos[pos.length - 1] as Stage;
-  const ids = pos.slice(0, -1).map(Number);
-  if (!STAGES.includes(target) || !ids.length || ids.some((n) => !Number.isInteger(n))) throw new Error(`Usage: tj stage <id…> <stage>. Stages: ${STAGES.join(", ")}`);
+  const ids = pos.slice(0, -1).map(jobNumber);
+  if (!STAGES.includes(target) || !ids.length || !ids.every((n) => n !== null)) throw new Error(`Usage: tj stage <id…> <stage>. Stages: ${STAGES.join(", ")}`);
+  // Read every option first: a bad date must not leave a job that is moved but not recorded.
+  const unknown = Object.keys(opt).find((o) => !STAGE_OPTIONS.includes(o));
+  if (unknown) throw new Error(`Unknown option --${unknown}. Options: ${STAGE_OPTIONS.map((o) => `--${o}`).join(", ")}`);
+  const appliedAt = opt.date ? sentIso(opt.date) : undefined;
+  const cv = opt.cv ? cvUrl(opt.cv, await cvDocBase()) : undefined;
+  const interviewAt = opt.interview ? localIso(opt.interview) : undefined;
+  if (opt.next !== undefined && !/^\d{1,3}$/.test(opt.next)) throw new Error("--next must be a number of working days, 0 for none");
+  const { followUpAfterDays } = await getConfig("automation");
   for (const id of ids) {
     const before = await repo.getJob(id);
     if (!before) {
@@ -174,9 +199,9 @@ async function stage({ pos, opt }: Ctx) {
     }
     await changeStage(id, target, opt.note);
     const patch: Partial<JobRow> = {};
-    if (opt.date) patch.applied_at = localIso(opt.date);
-    if (opt.cv) {
-      patch.cv_doc_url = cvUrl(opt.cv, await cvDocBase());
+    if (appliedAt) patch.applied_at = appliedAt;
+    if (cv) {
+      patch.cv_doc_url = cv;
       patch.cv_doc_label = opt["cv-label"] ?? before.cv_doc_label ?? "CV";
     }
     if (opt.contact) {
@@ -184,13 +209,14 @@ async function stage({ pos, opt }: Ctx) {
       if (c.name) patch.contact_name = c.name;
       if (c.email) patch.contact_email = c.email;
     }
-    if (opt.interview) patch.interview_at = localIso(opt.interview);
-    if (opt.salary) patch.notes = [before.notes, `Salary asked: ${opt.salary}`].filter(Boolean).join("\n");
-    const next = opt.next !== undefined ? Number(opt.next) : target === "applied" && !before.next_action_at ? 7 : 0;
+    if (interviewAt) patch.interview_at = interviewAt;
+    if (opt.salary?.trim()) patch.notes = withSalary(before.notes, opt.salary);
+    // A date from before it was sent was about sending it, not about following up.
+    const next = opt.next !== undefined ? Number(opt.next) : target === "applied" && (["new", "shortlisted", "ready", "skipped"].includes(before.stage) || !before.next_action_at) ? followUpAfterDays : 0;
     if (next > 0) {
       patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), next).toISOString();
-      if (!before.next_action_note) patch.next_action_note = "Follow-up kalau belum dibalas";
-    }
+      if (!before.next_action_note) patch.next_action_note = FOLLOW_UP_NOTE;
+    } else if (opt.next !== undefined) patch.next_action_at = null;
     // Closed applications need no follow-up.
     if (["rejected", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
     if (Object.keys(patch).length) await repo.updateJob(id, patch);
@@ -203,9 +229,9 @@ const SETTABLE = ["notes", "next_action_note", "next_action_at", "contact_name",
 const DATE_FIELDS = new Set(["next_action_at", "interview_at", "applied_at"]);
 
 async function set({ pos }: Ctx) {
-  const id = Number(pos[0]);
+  const id = jobNumber(pos[0]);
   const pairs = pos.slice(1);
-  if (!Number.isInteger(id) || !pairs.length) throw new Error(`Usage: tj set <id> field=value…  Fields: ${SETTABLE.join(", ")}`);
+  if (!id || !pairs.length) throw new Error(`Usage: tj set <id> field=value…  Fields: ${SETTABLE.join(", ")}`);
   const patch: Record<string, string | number | null> = {};
   for (const p of pairs) {
     const eq = p.indexOf("=");
@@ -216,6 +242,8 @@ async function set({ pos }: Ctx) {
     else if (DATE_FIELDS.has(key)) patch[key] = localIso(value);
     else if (key === "starred") patch[key] = /^(1|true|yes|on)$/i.test(value) ? 1 : 0;
     else if (key === "cv_doc_url") patch[key] = cvUrl(value, await cvDocBase());
+    else if (key === "waiting_on" && value !== "me" && value !== "them") throw new Error("waiting_on is me, them, or empty (TrackJob decides)");
+    else if (key === "todo" && [...value].length > TODO_MAX) throw new Error(`todo is at most ${TODO_MAX} characters, this is ${[...value].length}`);
     else patch[key] = value;
   }
   if (!(await repo.getJob(id))) throw new Error(`No job #${id}`);

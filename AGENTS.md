@@ -57,7 +57,7 @@ Add `--json` to a read command for machine-readable output.
 | Applicant details | `pnpm -s tj applicant` |
 | AI assistant for ratings and CVs | `pnpm -s tj assistant`, `pnpm -s tj assistant <claude|codex|antigravity>` |
 | Report progress on an application | `pnpm -s tj apply <id> --assistant <claude\|codex\|antigravity> --step <read\|cv\|form\|audit\|send>` |
-| Ask the user for something, or hand over the filled-in form | `pnpm -s tj apply <id> --status needs_you --needs "<what>"`, `pnpm -s tj apply <id> --status ready` |
+| Ask the user for something, or hand over the filled-in form | `pnpm -s tj apply <id> --assistant <you> --status needs_you --needs "<what>"`, `pnpm -s tj apply <id> --assistant <you> --status ready` |
 | Make the built-in CV and cover letter (PDF) | `pnpm -s tj tailor <id>` |
 | Report mail about an application (never the mail text) | `pnpm -s tj mail add --company "<company>" --summary "<one line>" --url <link> --kind <reply\|draft> [--job <id>] [--needs-reply]` |
 | Where CVs are kept, and what is in the CV Google Doc | `pnpm -s tj docs`, `pnpm -s tj docs set <file.json>` |
@@ -66,7 +66,8 @@ Add `--json` to a read command for machine-readable output.
 
 The stages are: `new`, `shortlisted`, `ready`, `applied`, `screening`, `assessment`, `interview_hr`, `interview_user`, `interview_final`, `offer`, `accepted`, `rejected`, `withdrawn`, `skipped`.
 
-`tj stage <id> applied` sets the application date and a follow-up 7 working days later.
+`tj stage <id> applied` sets the application date and a follow-up. The number of working days comes from the settings (7 at first).
+`tj stage <id> ready` undoes it: the date and the follow-up go away.
 Each submitted application must also have the CV that was sent and the salary that was entered.
 
 ### A site needs a login

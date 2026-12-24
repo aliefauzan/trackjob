@@ -1,6 +1,6 @@
 import fs from "node:fs";
-import { applyRefusal, isApplyLost, isOpen, latestApplyRuns, listMail, reportApply, saveMail } from "../lib/apply-runs";
-import { readReport } from "../lib/apply-report";
+import { applyRefusal, isApplyLost, isOpen, jobNumber, latestApplyRuns, listMail, reportApply, saveMail } from "../lib/apply-runs";
+import { readReport, refuseSecret } from "../lib/apply-report";
 import { webUrl } from "../lib/chrome-tab";
 import { cvDocsConfigSchema, DOCS_TAB_LIMIT } from "../lib/config";
 import { docHome, docLink, parseDocHome } from "../lib/cv/doc-home";
@@ -23,8 +23,8 @@ function readJson(file: string): unknown {
 }
 
 async function jobOf(pos: string[], usage: string) {
-  const id = Number(pos[0]);
-  if (!Number.isInteger(id) || id < 1) throw new Error(usage);
+  const id = jobNumber(pos[0]);
+  if (!id) throw new Error(usage);
   const job = await repo.getJob(id);
   if (!job) throw new Error(`No job #${id}`);
   return job;
@@ -42,6 +42,9 @@ const REPORT_OPTIONS = ["assistant", "step", "status", "needs", "form-url", "ans
 
 export async function apply({ pos, opt, json }: Ctx) {
   const job = await jobOf(pos, "Usage: tj apply <id> [--assistant <claude|codex|antigravity>] [--step read|cv|form|audit|send] [--status working|needs_you|ready|stopped|failed] [--needs <text>] [--form-url <url>] [--answers <file.json>] [--blanks <file.json>]");
+  // A misspelled option must not look like a report that worked.
+  const unknown = Object.keys(opt).find((o) => o !== "json" && !REPORT_OPTIONS.includes(o));
+  if (unknown) throw new Error(`Unknown option --${unknown}. Options: ${REPORT_OPTIONS.map((o) => `--${o}`).join(", ")}`);
   const latest = (await latestApplyRuns([job.id])).get(job.id);
 
   if (!REPORT_OPTIONS.some((o) => opt[o] !== undefined)) {
@@ -54,15 +57,17 @@ export async function apply({ pos, opt, json }: Ctx) {
   }
 
   const open = latest && isOpen(latest.status) ? latest : undefined;
-  const report = readReport(opt, open, readJson);
-  const refusal = applyRefusal(job, latest, report.step);
+  // Before the options are read, so a stopped session is told to stop and not how to start.
+  const refusal = applyRefusal(job, latest, opt);
   if (refusal) throw new Error(refusal);
+  const report = readReport(opt, open, readJson);
   if (!open && report.status === "stopped") throw new Error(`Job #${job.id} has no open run to stop.`);
 
   const run = await reportApply(job.id, report);
   if (isOpen(run.status) && ["new", "shortlisted"].includes(job.stage)) await changeStage(job.id, "ready", "Mulai disiapin asisten");
   if (run.status === "ready" && open?.status !== "ready") await repo.addEvent(job.id, "system", "Form sudah diisi asisten, tinggal dikirim");
   if (json) return console.log(JSON.stringify(run));
+  if (open && open.step !== "read" && report.step === "read") console.log(`Note: ${open.assistant} already had a run on this job (step ${open.step}, last report ${new Date(open.last_report_at).toLocaleString("sv-SE").slice(0, 16)}). If another session is still working on it, stop and ask the user.`);
   console.log(`#${job.id} ${run.step}, ${run.status}${run.needs ? `: ${run.needs}` : ""}`);
 }
 
@@ -86,8 +91,9 @@ export function readMail(opt: Record<string, string>, toIso: (v: string) => stri
   if (!webUrl(opt.url)) throw new Error("--url must be an http(s) address");
   const summary = one(opt.summary);
   if (summary.length > 200) throw new Error("--summary is one line of at most 200 characters. Do not paste the mail.");
-  const job = opt.job === undefined ? null : Number(opt.job);
-  if (job !== null && (!Number.isInteger(job) || job < 1)) throw new Error("--job must be a job number");
+  refuseSecret("--summary", summary);
+  const job = opt.job === undefined ? null : jobNumber(opt.job);
+  if (opt.job !== undefined && !job) throw new Error("--job must be a job number");
   return { job_id: job, kind: opt.kind, company: one(opt.company).slice(0, 120), summary, url: opt.url, needs_reply: opt["needs-reply"] === "true", mailed_at: opt.date ? toIso(opt.date) : now.toISOString() };
 }
 

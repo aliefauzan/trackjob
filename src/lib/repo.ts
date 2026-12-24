@@ -437,7 +437,7 @@ export async function countAppliesToday(): Promise<number> {
   const ownerId = await currentOwnerId();
   const [row] = await getDb()<{ n: string }[]>`
     select count(*) n from tasks where owner_id = ${ownerId} and type = 'apply'
-    and created_at >= date_trunc('day', now())
+    and created_at >= ${new Date(new Date().setHours(0, 0, 0, 0))}
   `;
   return Number(row.n);
 }

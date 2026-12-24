@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("./auth", () => ({ currentOwnerId: async () => "o" }));
 vi.mock("./db", () => ({ getDb: () => vi.fn() }));
-import { applyRefusal, isApplyLost, isOpen, runStatusForStage } from "./apply-runs";
-import type { Stage } from "./types";
+import { applyRefusal, isApplyLost, isOpen, jobNumber, nextRun, runStatusForStage, salaryAnswer, sentOnDay, stagePatch, withSalary } from "./apply-runs";
+import { addWorkingDays } from "./working-days";
+import type { ApplyRun, ApplyStatus, Stage } from "./types";
 
 const now = new Date("2026-12-24T12:00:00Z");
 describe("apply runs", () => {
@@ -22,12 +23,77 @@ describe("rules around a run", () => {
   });
   it("a session that is still running cannot reopen what the user stopped", () => {
     const at = (stage: Stage) => ({ id: 7, stage });
-    expect(applyRefusal(at("new"), undefined, undefined)).toBeNull();
-    expect(applyRefusal(at("ready"), { status: "working" }, "form")).toBeNull();
-    expect(applyRefusal(at("ready"), { status: "stopped" }, "form")).toMatch(/was stopped/);
-    expect(applyRefusal(at("ready"), { status: "stopped" }, "read")).toBeNull();
-    expect(applyRefusal(at("ready"), { status: "failed" }, "form")).toBeNull();
-    expect(applyRefusal(at("skipped"), { status: "stopped" }, "read")).toMatch(/called it off/);
-    expect(applyRefusal(at("applied"), { status: "sent" }, "audit")).toMatch(/already at "applied"/);
+    const run = (status: ApplyStatus) => ({ status, assistant: "claude" as const, last_report_at: "2026-12-24T11:59:00Z" });
+    expect(applyRefusal(at("new"), undefined, {})).toBeNull();
+    expect(applyRefusal(at("ready"), run("working"), { step: "form" })).toBeNull();
+    expect(applyRefusal(at("ready"), run("stopped"), { step: "form" })).toMatch(/was stopped/);
+    // "tj apply 7 --status needs_you --needs …" has no step.
+    expect(applyRefusal(at("ready"), run("stopped"), { assistant: "claude" })).toMatch(/was stopped/);
+    expect(applyRefusal(at("ready"), run("stopped"), { step: "read" })).toBeNull();
+    expect(applyRefusal(at("ready"), run("failed"), { step: "form" })).toBeNull();
+    expect(applyRefusal(at("skipped"), run("stopped"), { step: "read" })).toMatch(/called it off/);
+    expect(applyRefusal(at("applied"), run("sent"), { step: "audit" })).toMatch(/already at "applied"/);
+    // Skipped by a search while the run was open: nobody told the run.
+    expect(applyRefusal(at("skipped"), run("working"), { step: "form" })).toMatch(/called it off/);
+  });
+  it("one assistant per job: the other one has to start over, or wait until the first is lost", () => {
+    const job = { id: 7, stage: "ready" as Stage };
+    const run = { status: "working" as const, assistant: "claude" as const, last_report_at: "2026-12-24T11:50:00Z" };
+    expect(applyRefusal(job, run, { assistant: "codex", step: "form" }, now)).toMatch(/claude is working on job #7/);
+    expect(applyRefusal(job, run, { assistant: "codex", step: "read" }, now)).toBeNull();
+    expect(applyRefusal(job, run, { assistant: "claude", step: "form" }, now)).toBeNull();
+    expect(applyRefusal(job, { ...run, last_report_at: "2026-12-24T11:00:00Z" }, { assistant: "codex", step: "form" }, now)).toBeNull();
+  });
+});
+
+describe("nextRun", () => {
+  const open: ApplyRun = { id: 1, job_id: 7, assistant: "claude", step: "send", status: "ready", needs: null, form_url: "https://example.com/1", answers: [], blanks: [], started_at: "", last_report_at: "" };
+  it("a report with only answers or a form leaves the run where it is", () => {
+    expect(nextRun(open, { assistant: "claude", answers: [{ question: "Nama", answer: "x" }] })).toMatchObject({ status: "ready", step: "send", form_url: open.form_url });
+    expect(nextRun({ ...open, status: "needs_you", needs: "Login" }, { assistant: "claude", form_url: "https://example.com/2" })).toMatchObject({ status: "needs_you", needs: "Login" });
+  });
+  it("a new step means the assistant works again, and the old request is gone", () => {
+    expect(nextRun({ ...open, status: "needs_you", needs: "Login" }, { assistant: "claude", step: "form" })).toMatchObject({ status: "working", step: "form", needs: null });
+    expect(nextRun(undefined, { assistant: "codex" })).toMatchObject({ status: "working", step: "read", form_url: null });
+  });
+});
+
+describe("marking as sent, and undoing it", () => {
+  const job = { stage: "applied" as Stage, applied_at: "2026-12-24T01:00:00Z", next_action_note: "Follow-up kalau belum dibalas", waiting_on: null, todo: null };
+  it("back to Siap dikirim takes the date and the follow-up off", () => {
+    expect(stagePatch(job, "ready")).toMatchObject({ applied_at: null, next_action_at: null, next_action_note: null });
+    expect(stagePatch({ ...job, next_action_note: "Tanya Rina" }, "ready")).toMatchObject({ next_action_note: "Tanya Rina" });
+  });
+  it("keeps the date when a sent job is skipped, restored or moves on", () => {
+    expect(stagePatch(job, "skipped")).toEqual({});
+    expect(stagePatch({ ...job, stage: "skipped" }, "new")).toEqual({});
+    expect(stagePatch(job, "interview_hr")).toEqual({});
+  });
+  it("the task for sending it is done once it is sent", () => {
+    expect(stagePatch({ ...job, stage: "ready", waiting_on: "me", todo: "Rekam video" }, "applied")).toEqual({ waiting_on: null, todo: null });
+    expect(stagePatch({ ...job, waiting_on: "me", todo: "Ikut tes" }, "assessment")).toEqual({});
+  });
+  it("keeps one salary line", () => {
+    expect(withSalary(null, " Rp 12\n juta ")).toBe("Salary asked: Rp 12 juta");
+    expect(withSalary("Lewat Rina\nSalary asked: 10", "12")).toBe("Lewat Rina\nSalary asked: 12");
+  });
+  it("suggests the salary that was asked for, not the current one", () => {
+    const a = (question: string, answer: string) => ({ question, answer });
+    expect(salaryAnswer([a("Gaji saat ini", "Rp 5 juta"), a("Salary currency", "IDR"), a("Ekspektasi gaji", "Rp 12 juta")])).toBe("Rp 12 juta");
+    expect(salaryAnswer([a("Are you fine with the salary range?", "Yes")])).toBe("");
+  });
+  it("only real days up to today", () => {
+    const at = new Date(2026, 11, 24, 9, 30);
+    expect(sentOnDay("2026-12-24", at)).toEqual(at);
+    expect(sentOnDay("2025-12-31", at)).toEqual(new Date(2025, 11, 31, 9, 30));
+    for (const bad of ["2026-02-31", "2026-13-01", "0202-12-24", "2026-12-26", "2027-01-01", "kemarin", ""]) expect(sentOnDay(bad, at)).toBeNull();
+  });
+  it("follow-ups skip weekends over the year change", () => {
+    // Thursday 24 December 2026 + 7 working days = Monday 4 January 2027.
+    expect(addWorkingDays(new Date(2026, 11, 24, 22), 7)).toEqual(new Date(2027, 0, 4, 9));
+    expect(addWorkingDays(new Date(2027, 0, 2), 1)).toEqual(new Date(2027, 0, 4, 9));
+  });
+  it("reads a job number only when it can be one", () => {
+    expect([jobNumber("12"), jobNumber("0"), jobNumber("-1"), jobNumber("1.5"), jobNumber("abc"), jobNumber("99999999999"), jobNumber(["1", "2"]), jobNumber(undefined)]).toEqual([12, null, null, null, null, null, null, null]);
   });
 });

@@ -7,7 +7,7 @@ import { ApplyRunCard } from "@/components/apply-run-card";
 import { ActionButton, TaskButton } from "@/components/client";
 import { Banner, Chip, CompanyLogo, EmptyState, num, PageHead, StageBadge, timeAgo } from "@/components/ui";
 import { SEND_GROUPS, sendGroup, sortMine, type SendGroup } from "@/lib/applications";
-import { applyCommand, ASSISTANT_LABEL, isApplyLost, latestApplyRuns } from "@/lib/apply-runs";
+import { applyCommand, ASSISTANT_LABEL, isApplyLost, isOpen, jobNumber, latestApplyRuns } from "@/lib/apply-runs";
 import { webUrl } from "@/lib/chrome-tab";
 import { DOCS_TAB_LIMIT, DOCS_TAB_WARN } from "@/lib/config";
 import { docChanges, readCv2Report, type CheckResult } from "@/lib/cv/cv2";
@@ -25,7 +25,7 @@ const kirim = (id: number) => `/lamaran/kirim?job=${id}`;
 
 export default async function KirimPage({ searchParams }: PageProps<"/lamaran/kirim">) {
   const sp = await searchParams;
-  const wanted = Number(sp.job) || null;
+  const asked = jobNumber(sp.job);
   const [ready, runs, automation, usedToday, docs] = await Promise.all([
     repo.listJobs({ stages: ["ready"], sort: "score", limit: 1000 }), latestApplyRuns(), getConfig("automation"), repo.countAppliesToday(), getConfig("cv_docs"),
   ]);
@@ -33,21 +33,26 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
   // A run can be open on a job that is not at "ready" (it was moved by hand meanwhile): show it too.
   const known = new Set(ready.map((j) => j.id));
   const strays = [...runs.values()].filter((r) => sendGroup(r) !== "none" && !known.has(r.job_id)).map((r) => r.job_id);
-  const jobs = [...ready, ...(await Promise.all(strays.map((id) => repo.getJob(id)))).filter((j) => j != null)];
+  const jobs = [...ready, ...(await Promise.all(strays.map((id) => repo.getJob(id)))).filter((j) => j != null && ["new", "shortlisted"].includes(j.stage)) as JobRow[]];
   const groups = SEND_GROUPS.map((g) => ({ ...g, jobs: jobs.filter((j) => sendGroup(runs.get(j.id)) === g.key).sort((a, b) => sortMine(a, b, runs)) }));
   const count = Object.fromEntries(groups.map((g) => [g.key, g.jobs.length])) as Record<SendGroup, number>;
 
-  const other = wanted && !jobs.some((j) => j.id === wanted) ? await repo.getJob(wanted) : undefined;
+  const other = asked && !jobs.some((j) => j.id === asked) ? await repo.getJob(asked) : undefined;
+  // A deleted job or a broken address: show the list, not somebody else's application.
+  const gone = sp.job !== undefined && !other && !jobs.some((j) => j.id === asked);
+  const wanted = gone ? null : asked;
   const selected = jobs.find((j) => j.id === wanted) ?? other ?? groups.flatMap((g) => g.jobs)[0];
   const run = selected ? runs.get(selected.id) : undefined;
   const group = sendGroup(run);
   const lost = !!run && isApplyLost(run);
+  /** The first report can also be that it is impossible, for example because the posting is closed. */
+  const failed = !!other && ["new", "shortlisted"].includes(other.stage) && run?.status === "failed";
   /** The command was just pasted; the first report moves the job to Siap dikirim. */
-  const waiting = !!other && ["new", "shortlisted"].includes(other.stage);
+  const waiting = !!other && ["new", "shortlisted"].includes(other.stage) && !failed;
   const left = Math.max(0, automation.dailyApplyLimit - usedToday);
-  const easy = ready.filter((j) => j.apply_type === "easy_apply").length;
+  const easy = ready.filter((j) => j.apply_type === "easy_apply" && sendGroup(runs.get(j.id)) === "none").length;
 
-  const head = pageTitle({ group: wanted && selected && !other ? group : null, waiting, lost, count });
+  const head = pageTitle({ group: wanted && selected && !other ? group : null, waiting, failed, lost, count });
   const docsFull = docs.tabs >= DOCS_TAB_WARN || docs.waiting.length > 0;
 
   if (!selected) {
@@ -63,7 +68,8 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
 
   return (
     <>
-      {((group === "working" && !lost) || waiting) && <AutoRefresh />}
+      {/* A run that is lost or waits for the user can go on by itself: the assistant reports again. */}
+      {(waiting || failed || (run && isOpen(run.status) && group !== "ready")) && <AutoRefresh every={lost || failed || group === "needs_you" ? 15_000 : 5000} />}
       <PageHead
         back={{ href: "/lamaran", label: "Lamaran" }}
         title={head.title}
@@ -78,6 +84,11 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
         )}
       />
 
+      {gone && (
+        <div className="mb-4">
+          <Banner tone="amber" title="Loker itu nggak ketemu">Mungkin sudah dihapus. Ini lamaran lain yang belum dikirim.</Banner>
+        </div>
+      )}
       {docsFull && (
         <div className="mb-4">
           <Banner tone="amber" title={docs.tabs >= DOCS_TAB_LIMIT ? `Google Docs penuh, ${docs.tabs} tab` : `Google Docs hampir penuh, ${docs.tabs} dari ${DOCS_TAB_LIMIT} tab`} action={<Link href="/profile" className="btn btn-primary">Pilih tab</Link>}>
@@ -121,7 +132,7 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
 
         <div className={wanted ? "" : "max-lg:hidden"}>
           {wanted && <Link href="/lamaran/kirim" scroll={false} className="link mb-3 inline-flex min-h-10 items-center lg:hidden">Lihat semua yang mau dikirim</Link>}
-          {other && !waiting ? <Elsewhere job={other} /> : (
+          {other && !waiting && !failed ? <Elsewhere job={other} /> : (
             <Detail job={selected} run={run} group={group} lost={lost} waiting={waiting} usedToday={usedToday} limit={automation.dailyApplyLimit} />
           )}
         </div>
@@ -130,8 +141,9 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
   );
 }
 
-function pageTitle({ group, waiting, lost, count }: { group: SendGroup | null; waiting: boolean; lost: boolean; count: Record<SendGroup, number> }): { title: string; sub: string } {
+function pageTitle({ group, waiting, failed, lost, count }: { group: SendGroup | null; waiting: boolean; failed: boolean; lost: boolean; count: Record<SendGroup, number> }): { title: string; sub: string } {
   if (waiting) return { title: "Nunggu asisten mulai", sub: "Halaman ini berubah sendiri begitu asisten lapor" };
+  if (failed) return { title: "Asisten gagal nyiapin ini", sub: "Alasannya ada di bawah" };
   const at = group ?? SEND_GROUPS.find((g) => count[g.key] > 0)?.key ?? "none";
   if (at === "ready") return { title: `${num(count.ready)} lamaran tinggal klik kirim`, sub: "Form-nya sudah diisi asisten di Chrome" };
   if (at === "needs_you") return { title: "Asisten butuh lo sebentar", sub: "Ada langkah yang cuma boleh lo kerjain sendiri" };
@@ -195,7 +207,7 @@ async function Detail({ job, run, group, lost, waiting, usedToday, limit }: { jo
           <h2 id="lamaran-dipilih" className="text-[20px] leading-[26px] font-semibold tracking-[-0.012em] [overflow-wrap:anywhere]">
             <Link href={`/jobs/${job.id}`} className="hover:underline">{job.title}</Link>
           </h2>
-          <p className="text-[14px] leading-5 text-muted-foreground">{[job.company, job.location, job.score == null ? null : `${job.score}% cocok`, job.salary].filter(Boolean).join(", ")}</p>
+          <p className="text-[14px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">{[job.company, job.location, job.score == null ? null : `${job.score}% cocok`, job.salary].filter(Boolean).join(", ")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {open && (

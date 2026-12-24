@@ -26,13 +26,18 @@ TrackJob shows your progress only from your reports. Report at the start of each
 
 ```bash
 pnpm -s tj apply <id> --assistant <you> --step read
-pnpm -s tj apply <id> --step cv
-pnpm -s tj apply <id> --step form --form-url "<address of the form>"
-pnpm -s tj apply <id> --step audit --answers <answers.json> --blanks <blanks.json>
-pnpm -s tj apply <id> --status ready
+pnpm -s tj apply <id> --assistant <you> --step cv
+pnpm -s tj apply <id> --assistant <you> --step form --form-url "<address of the form>"
+pnpm -s tj apply <id> --assistant <you> --step audit --answers <answers.json> --blanks <blanks.json>
+pnpm -s tj apply <id> --assistant <you> --status ready
 ```
 
-- The first report needs `--assistant`. It also moves the job to "Siap dikirim".
+- Send `--assistant` with every report. The first report also moves the job to "Siap dikirim".
+- Start with `--step read`, also when you continue a run that the user stopped. Do this only when the user asked you to work on this job. After that, report the step where you are.
+- If the command says that another assistant is working on the job, **stop working on the job**. Take over with `--step read` only when the user asks for it.
+- `--step read` prints a note when there already was a run. If another session is still working on the job, stop and ask the user.
+- A report with only `--answers`, `--blanks` or `--form-url` does not change the step or the status.
+- A misspelled option is an error, and nothing is saved.
 - In a long step, repeat the report at least every 20 minutes. After 30 minutes without one, TrackJob shows the run as disconnected.
 - If the command says that the run was stopped or that the job is skipped, **stop working on the job**. The user called it off in TrackJob.
 - `--status sent` does not exist. Only the user can say that the application is sent.
@@ -40,7 +45,7 @@ pnpm -s tj apply <id> --status ready
 ### When you need the user
 
 ```bash
-pnpm -s tj apply <id> --status needs_you --needs "<one sentence: what the user must do>"
+pnpm -s tj apply <id> --assistant <you> --status needs_you --needs "<one sentence: what the user must do>"
 ```
 
 Write the sentence in the language of the user, for example "Login ke LinkedIn di Chrome". Tell the user the same in the chat. Then wait.
@@ -80,6 +85,7 @@ pnpm -s tj docs                  # where CVs are kept, and the CV Google Doc
 
 1. If `tj docs` prints no document, ask the user for the link to their CV Google Doc, with the tab of the full CV open. Save it: `pnpm -s tj docs link "<link>"`.
    Open the document that `tj docs` prints. If you cannot open it, use the PDF way below and tell the user.
+   If the user's Chrome shows "You need access" or "Access denied", Chrome is signed in to another Google account than the owner of the document. Report `needs_you` with the text "Google Docs-nya kebuka pakai akun Google lain. Ganti akun di Chrome, atau kasih akses ke akun itu". **Never request access and never change the sharing yourself.**
 2. Look at the tab list. Google Docs allows 100 tabs in one document. If it is full, report `needs_you` with the text "Google Docs penuh. Pilih tab lama yang boleh dihapus". **Never delete a tab yourself.**
 3. Read the master tab. It is the only source of facts for the CV.
 4. Add a new tab under the parent tab that fits the role. Name it `CV - <Company> <Short role>`. If that name exists, add `v2`. **Never overwrite an existing tab.**
@@ -136,7 +142,7 @@ Then write two files outside the repository and report them:
 - `answers.json`: `[{"question": "<label on the form>", "answer": "<value on the page>"}]`
 - `blanks.json`: `[{"question": "<label on the form>", "reason": "<why it is empty>"}]`
 
-Never put a password or a code in these files. TrackJob refuses them.
+Never put a password or a code in these files, or in the text of `--needs`. TrackJob refuses the report, and nothing is saved. Remove the line and report again.
 
 ## 5. Hand over
 
@@ -152,4 +158,6 @@ Only when the user says that it is sent. The "Sudah gw kirim" button in TrackJob
 pnpm -s tj stage <id> applied --cv "<CV link>" --cv-label "<CV name>" --salary "<salary entered>"
 ```
 
-This closes the run and sets a follow-up after 7 working days.
+This closes the run and sets a follow-up after the number of working days in Pengaturan (7 at first).
+Add `--date <YYYY-MM-DD>` if it was sent on an earlier day. If one option is wrong, nothing changes: correct it and run the command again.
+If it was not sent after all, `pnpm -s tj stage <id> ready` takes the date and the follow-up off again.

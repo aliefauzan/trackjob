@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { closeApplyRun, isOpen, latestApplyRuns, resumeApplyRun, setMailDone } from "@/lib/apply-runs";
+import { closeApplyRun, isOpen, latestApplyRuns, resumeApplyRun, salaryAnswer, setMailDone } from "@/lib/apply-runs";
 import { requireUser } from "@/lib/auth";
 import { focusChromeTab, type FocusResult } from "@/lib/chrome-tab";
 import * as repo from "@/lib/repo";
@@ -34,7 +34,7 @@ export async function sentDefaults(jobId: number): Promise<SentDefaults | null> 
     cvUrl: job.cv_doc_url ?? "",
     cvLabel: job.cv_doc_label ?? "",
     pdf: pdfs.some((p) => p.kind === "cv"),
-    salary: runs.get(jobId)?.answers.find((a) => /gaji|salary|compensation|remuneration/i.test(a.question))?.answer.slice(0, 80) ?? "",
+    salary: salaryAnswer(runs.get(jobId)?.answers ?? []),
     followUpDays: automation.followUpAfterDays,
   };
 }
