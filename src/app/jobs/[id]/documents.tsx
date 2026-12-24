@@ -98,7 +98,7 @@ function MadeCv({ jobId, doc, tailoring, second, lang, old }: { jobId: number; d
           <details>
             <summary className="cursor-pointer text-[14px] font-medium">Ubah CV ini (JSON)</summary>
             <p className="mt-2 text-[13px] text-muted-foreground">Kalau disimpan, PDF-nya dibikin ulang dan syaratnya dicek lagi. Kalimat yang mau lo pakai di semua CV taruh di content library portfolio lo.</p>
-            <div className="mt-2"><TextDocEditor key={doc.id} label="Isi CV dalam JSON" initial={JSON.stringify(cv2.data, null, 2)} onSave={save} /></div>
+            <div className="mt-2"><TextDocEditor version={doc.created_at} label="Isi CV dalam JSON" initial={JSON.stringify(cv2.data, null, 2)} onSave={save} /></div>
           </details>
         </>
       )}
@@ -108,7 +108,7 @@ function MadeCv({ jobId, doc, tailoring, second, lang, old }: { jobId: number; d
           <details>
             <summary className="cursor-pointer text-[14px] font-medium">Ubah CV ini</summary>
             <div className="mt-3">
-              <CvEditor key={doc.id} initial={cv.data} saveLabel="Simpan dan bikin PDF" onSave={save} />
+              <CvEditor version={doc.created_at} initial={cv.data} saveLabel="Simpan dan bikin PDF" onSave={save} />
               <p className="mt-2 text-[13px] text-muted-foreground">Nemu kalimat yang lebih bagus dari CV utama lo? Salin juga ke Profil, biar CV berikutnya ikut pakai.</p>
             </div>
           </details>
@@ -132,7 +132,7 @@ function Letter({ jobId, doc, tailoring, old }: { jobId: number; doc?: DocumentR
       <div className="mt-4">
         {doc ? (
           <TextDocEditor
-            key={doc.id}
+            version={doc.created_at}
             initial={doc.content}
             onSave={async (text) => {
               "use server";

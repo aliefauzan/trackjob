@@ -19,11 +19,8 @@ import { CvDocLinkForm, CvUpload, SyncFromDocs } from "./forms";
 
 export const metadata = { title: "CV" };
 
-const isRecent = (at: string | null) => !!at && Date.now() - new Date(at).getTime() < 10_000;
-
 export default async function ProfilePage() {
   const [profile, tailoring, docs, answers, tasks] = await Promise.all([getProfile(), getConfig("tailoring"), getConfig("cv_docs"), repo.listAnswers(), repo.listTasks(100)]);
-  const seen = profile.updatedAt;
   const parsing = tasks.some((task) => task.type === "parse_cv" && ["queued", "running"].includes(task.status));
   const last = tasks.find((task) => task.type === "parse_cv");
   const failed = last?.status === "failed" ? failureCard(last.error) : null;
@@ -69,14 +66,10 @@ export default async function ProfilePage() {
               <Fold title="Ubah isi CV" sub={`${summary(cv)}. Terakhir diubah ${timeAgo(profile.updatedAt)}`}>
                 <p className="mb-4 text-[14px] leading-5 text-muted-foreground">Tulis versi paling lengkap: semua proyek, semua poin, semua skill. Tiap lamaran cuma ambil yang cocok.</p>
                 <CvEditor
-                  key={profile.updatedAt ?? "cv"}
+                  version={profile.updatedAt}
                   saveLabel="Simpan CV"
                   initial={cv}
-                  justSaved={isRecent(seen)}
-                  onSave={async (json) => {
-                    "use server";
-                    return saveMasterCv(json, seen);
-                  }}
+                  onSave={saveMasterCv}
                 />
               </Fold>
               <Fold title="Lihat hasilnya" sub="Tampilan CV ini kalau jadi PDF" open={!inDocs}>

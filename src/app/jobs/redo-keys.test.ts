@@ -4,7 +4,7 @@ import type { ContactRow, DocumentRow, JobRow, PrepRow } from "@/lib/types";
 
 /**
  * Editors, tick boxes and selects keep their state in the browser. When the AI makes a new version while the
- * page is open, only a new key makes them start from that version.
+ * page is open, they must start from that version.
  */
 const m = vi.hoisted(() => ({ docs: [] as unknown[] }));
 const act = async () => {};
@@ -36,8 +36,14 @@ it("a new CV starts a new editor, and the preview has the headings of the PDF", 
     m.docs = [{ id, kind: "cv", content: JSON.stringify({ name: "Budi", skills: [{ category: "A", items: ["Go"] }] }), changes_json: "[]", pdf_path: null }, ...older] as DocumentRow[];
     return Documents({ job: { id: 1 } as JobRow, cvHome: "pdf", tailoring: false });
   };
-  const key = async (id: number) => find(await page(id), (e) => e.type === CvEditor)?.key;
-  expect(await key(1)).not.toBe(await key(2));
+  // Not by a key: that would take away what you were typing. The editor compares the versions (new-version.ts).
+  const editor = async (id: number, created_at: string) => {
+    m.docs = [{ ...m.docs[0] as object, id, created_at }];
+    return find(await Documents({ job: { id: 1 } as JobRow, cvHome: "pdf", tailoring: false }), (e) => e.type === CvEditor);
+  };
+  await page(1);
+  expect((await editor(1, "2026-12-01T00:00:00Z"))?.props.version).not.toBe((await editor(2, "2026-12-02T00:00:00Z"))?.props.version);
+  expect((await editor(2, "2026-12-02T00:00:00Z"))?.key).toBeNull();
   expect(find(await page(1), (e) => e.type === "iframe")?.props.srcDoc).toContain("Keahlian Teknis");
   // "Versi yang udah lo ubah tetap kesimpan": so it must be there to open.
   const old = find(await page(2, [{ id: 1, kind: "cv", created_at: "2026-12-01T00:00:00Z", pdf_path: "/x/doc-1/a.pdf" }]), (e) => typeof e.type === "function" && e.type.name === "OldVersions");

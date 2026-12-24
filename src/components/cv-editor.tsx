@@ -3,6 +3,7 @@
 import { Check, Copy, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { cvSchema, type Cv } from "@/lib/types";
+import { newVersion, REPLACED } from "./new-version";
 import { reach, reachError } from "./offline";
 import { useUnsaved } from "./use-unsaved";
 
@@ -13,20 +14,35 @@ import { useUnsaved } from "./use-unsaved";
 export function CvEditor({
   initial,
   onSave,
-  justSaved = false,
+  version,
   saveLabel = "Simpan",
 }: {
   initial: Cv;
-  onSave: (json: string) => Promise<{ ok: boolean; error?: string }>;
-  /** The page starts the editor again from the stored CV after a save, which would take "Tersimpan" away unread. */
-  justSaved?: boolean;
+  /** `seen`: the version that these edits started from. The answer can hold the version that the save made. */
+  onSave: (json: string, seen?: string | null) => Promise<{ ok: boolean; error?: string; version?: string | null }>;
+  /** When `initial` was stored. */
+  version: string | null;
   saveLabel?: string;
 }) {
   const [cv, setCv] = useState<Cv>(initial);
   const [raw, setRaw] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(justSaved ? { ok: true, text: "Tersimpan." } : null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, start] = useTransition();
   const { dirty, markSaved } = useUnsaved(raw ?? JSON.stringify(cv));
+  const [seen, setSeen] = useState(version);
+  /** Starts the form again: its list fields keep what was typed. */
+  const [round, setRound] = useState(0);
+  const other = pending ? null : newVersion(version, seen, dirty);
+  // The AI made another CV while this page was open: show it, unless there are edits of your own.
+  if (other === "show") {
+    setSeen(version);
+    setCv(initial);
+    setRaw(null);
+    setMsg(null);
+    setRound(round + 1);
+    markSaved(JSON.stringify(initial));
+  }
+  const problem = other === "keep" ? REPLACED : msg && !msg.ok ? msg.text : null;
 
   const set = <K extends keyof Cv>(k: K, v: Cv[K]) => setCv((c) => ({ ...c, [k]: v }));
   const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -34,7 +50,9 @@ export function CvEditor({
   const save = () =>
     start(async () => {
       const json = raw ?? JSON.stringify(cv);
-      const res = await reach(onSave(json));
+      const res = await reach(onSave(json, seen));
+      if (res.ok && res.version) setSeen(res.version);
+      if (res.ok) dispatchEvent(new Event("trackjob:tasks"));
       setMsg(res.ok ? { ok: true, text: "Tersimpan." } : { ok: false, text: res.error ?? "Gagal disimpan" });
       if (res.ok && raw) {
         const next = cvSchema.parse(JSON.parse(raw));
@@ -69,11 +87,11 @@ export function CvEditor({
           </button>
         </div>
         <div className="flex items-center gap-3">
-          <span role="status" className={`text-[13px] ${msg && !msg.ok ? "text-destructive" : dirty && !pending ? "font-medium text-warning" : "text-success"}`}>
+          <span role="status" className={`text-[13px] ${problem ? "text-destructive" : dirty && !pending ? "font-medium text-warning" : "text-success"}`}>
             {/* Why it was not saved comes first: a failed save also leaves the edits unsaved. */}
-            {msg && !msg.ok ? msg.text : dirty && !pending ? "Belum disimpan" : msg?.text}
+            {problem ?? (dirty && !pending ? "Belum disimpan" : msg?.text)}
           </span>
-          <button type="button" className="btn btn-primary" onClick={save} disabled={pending}>
+          <button type="button" className="btn btn-primary" onClick={save} disabled={pending || other === "keep"}>
             {pending && <Loader2 className="size-3.5 animate-spin" />} {saveLabel}
           </button>
         </div>
@@ -82,7 +100,7 @@ export function CvEditor({
       {raw !== null ? (
         <textarea aria-label="Isi CV dalam JSON" className="input min-h-[600px] font-mono text-xs" value={raw} onChange={(e) => setRaw(e.target.value)} />
       ) : (
-        <div className="space-y-5">
+        <div key={round} className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Nama" autoComplete="name" value={cv.name} onChange={(v) => set("name", v)} />
             <Field label="Judul singkat" value={cv.headline} onChange={(v) => set("headline", v)} />
@@ -228,29 +246,38 @@ function Field({
   );
 }
 
-export function TextDocEditor({ initial, onSave, label = "Isi surat" }: { initial: string; label?: string; onSave: (text: string) => Promise<{ ok: boolean; error?: string }> }) {
+export function TextDocEditor({ initial, version, onSave, label = "Isi surat" }: { initial: string; /** When this document was made. "Bikin ulang" makes another one. */ version: string; label?: string; onSave: (text: string) => Promise<{ ok: boolean; error?: string }> }) {
   const [text, setText] = useState(initial);
   const [shown, setShown] = useState(initial);
-  // The AI fixed this document while the page was open: show that version, unless there are edits of your own.
-  if (shown !== initial) {
+  const [seen, setSeen] = useState(version);
+  const [msg, setMsg] = useState<string | null>(null);
+  const other = newVersion(version, seen, text !== shown);
+  // The AI changed or replaced this document while the page was open: show that version, unless there are edits of your own.
+  if (other === "show") {
+    setSeen(version);
+    setShown(initial);
+    setText(initial);
+    setMsg(null);
+  } else if (!other && shown !== initial) {
     setShown(initial);
     if (text === shown) setText(initial);
   }
-  const [msg, setMsg] = useState<string | null>(null);
+  useUnsaved(text, initial);
   const [pending, start] = useTransition();
   return (
     <div className="space-y-2">
       <textarea aria-label={label} className="input min-h-[320px] text-[14px] leading-relaxed" value={text} onChange={(e) => setText(e.target.value)} />
       <div className="flex flex-wrap items-center justify-end gap-3">
-        <span role="status" className="text-[13px] text-muted-foreground">{msg}</span>
+        <span role="status" className="text-[13px] text-muted-foreground">{other === "keep" ? REPLACED : msg}</span>
         <CopyButton text={text} />
         <button
           type="button"
           className="btn btn-primary"
-          disabled={pending || text === initial}
+          disabled={pending || other === "keep" || text === initial}
           onClick={() =>
             start(async () => {
               const r = await reach(onSave(text));
+              if (r.ok) dispatchEvent(new Event("trackjob:tasks"));
               setMsg(r.ok ? "Tersimpan. PDF-nya dibikin ulang." : (r.error ?? "Gagal disimpan"));
             })
           }
