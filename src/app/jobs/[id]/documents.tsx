@@ -38,7 +38,8 @@ export async function Documents({ job, cvHome, tailoring }: { job: JobRow; cvHom
 
 const PdfLink = ({ doc }: { doc: DocumentRow }) => {
   const href = fileHref(doc.pdf_path, true);
-  return href ? <a className="btn" href={href}><Download aria-hidden className="size-3.5" /> Unduh PDF</a> : (
+  // `download`: without it the browser takes this for leaving the page, and asks about unsaved text.
+  return href ? <a className="btn" href={href} download><Download aria-hidden className="size-3.5" /> Unduh PDF</a> : (
     <span className="flex flex-wrap items-center gap-2">
       <span className="text-[13px] text-muted-foreground">PDF-nya belum jadi</span>
       {/* The task that makes it can fail or be cancelled. While it still runs, this starts no second one. */}

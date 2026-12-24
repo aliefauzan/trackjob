@@ -11,6 +11,17 @@ export function leavesTo(e: MouseEvent): string | null {
   return a.pathname + a.search + a.hash;
 }
 
+/** The click that got a "yes". A page can hold two editors with unsaved text, and one click is one question. */
+let agreed: Event | null = null;
+
+/** Whether a click may go through: it asks first when the click takes the page, and the unsaved text, away. */
+export function mayLeave(e: MouseEvent): boolean {
+  if (e === agreed || !leavesTo(e)) return true;
+  if (!window.confirm("Ketikan lo belum disimpan. Kalau pindah sekarang, ketikannya hilang. Tetap pindah?")) return false;
+  agreed = e;
+  return true;
+}
+
 /**
  * Tracks whether a form's value differs from what was last saved, and asks before
  * leaving the page with unsaved edits. Call markSaved(value) after a successful save, or pass what is `stored`.
@@ -23,7 +34,7 @@ export function useUnsaved(current: string, stored?: string) {
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     // A menu or tab link does not unload the page, so the browser asks nothing. Capture on window: before Next's own link handler.
     const click = (e: MouseEvent) => {
-      if (!leavesTo(e) || window.confirm("Ketikan lo belum disimpan. Kalau pindah sekarang, ketikannya hilang. Tetap pindah?")) return;
+      if (mayLeave(e)) return;
       e.preventDefault();
       e.stopPropagation();
     };

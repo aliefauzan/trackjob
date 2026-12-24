@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { leavesTo } from "./use-unsaved";
+import { leavesTo, mayLeave } from "./use-unsaved";
 
 const link = (href: string, extra: { target?: string; download?: boolean } = {}) => {
   const u = new URL(href, "http://127.0.0.1:3000/jobs/7?tab=documents");
@@ -24,4 +24,15 @@ it("asks nothing when the page stays", () => {
   expect(leavesTo(click(link("/jobs", { target: "_blank" })))).toBeNull();
   expect(leavesTo(click(link("https://docs.google.com/document/d/x")))).toBeNull();
   expect(leavesTo(click(link("/jobs"), { metaKey: true }))).toBeNull();
+});
+
+it("asks once per click, also with unsaved text in two editors", () => {
+  const confirm = vi.fn(() => true);
+  vi.stubGlobal("window", { confirm });
+  const leave = click(link("/jobs"));
+  expect([mayLeave(leave), mayLeave(leave)]).toEqual([true, true]);
+  expect(confirm).toHaveBeenCalledTimes(1);
+  confirm.mockReturnValue(false);
+  expect(mayLeave(click(link("/jobs")))).toBe(false);
+  expect(confirm).toHaveBeenCalledTimes(2);
 });
