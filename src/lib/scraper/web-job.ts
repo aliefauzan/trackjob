@@ -27,11 +27,15 @@ export function isListPage(title: string): boolean {
   );
 }
 
+/** Sells or gives lessons instead of a job: "Bootcamp Data", "Program Backend Golang membekali kamu …". */
+export function isCourse(title: string, text: string): boolean {
+  return /\b(bootcamp|kursus|kelas online)\b/i.test(title) || /\bprogram\b[^\n.]{0,60}\bmembekali (?:kamu|anda|peserta)\b/i.test(text);
+}
+
 /** Closed, or the last day to apply has passed. */
 export function isClosedPage(text: string, now: Date = new Date()): boolean {
   if (/\b(telah|sudah) kedaluwarsa\b|no longer accepting applications|this job (has )?expired|lowongan (ini )?((sudah|telah) )?ditutup/i.test(text)) return true;
-  const line = /(?:batas (?:waktu )?(?:lamaran|melamar)|deadline|end date)\W*([^\n]{8,30})/i.exec(text);
-  const last = line && readDate(line[1]);
+  const last = [...text.matchAll(/(?:batas (?:waktu )?(?:lamaran|melamar)|deadline|closing date|tanggal berakhir|end date|validThrough)\W*([^\n]{8,30})/gi)].map((m) => readDate(m[1])).find(Boolean);
   // The whole last day still counts.
   return !!last && last.getTime() + 86_400_000 < now.getTime();
 }

@@ -1,18 +1,20 @@
 import { Check, ChevronDown, CircleX, ExternalLink, Plus, Search, Star } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { setJobStage, setStar } from "@/app/actions";
 import { ApplyButton } from "@/components/apply-button";
 import { ActionButton, TaskButton } from "@/components/client";
 import { Popover, POPOVER_ITEM } from "@/components/popover";
 import { Banner, CompanyLogo, EmptyState, num, PageHead, Score, StageBadge, Tabs } from "@/components/ui";
-import { appliedRoleKeys, bestMatches, fitFor } from "@/lib/best-matches";
+import { appliedRoleKeys, bestMatches, fitFor, hiddenTwins } from "@/lib/best-matches";
+import { sourceLabel } from "@/lib/config";
 import { FIRST_DIR, readQuery, readSort, SORT_KEYS, sortJobs, type SortKey } from "@/lib/job-sort";
 import { pay, place, skipReason } from "@/lib/job-text";
 import { NO_FIT, type QuickFit } from "@/lib/quick-fit";
 import { activeRun } from "@/lib/hunt/store";
 import * as repo from "@/lib/repo";
 import { roleKey } from "@/lib/role-key";
+import type { Twin } from "@/lib/same-vacancy";
 import { failureReason, taskFailed } from "@/lib/task-failure";
 import type { JobRow, Stage } from "@/lib/types";
 
@@ -58,7 +60,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const sorted = typeof sp.sort === "string" && (SORT_KEYS as readonly string[]).includes(sp.sort);
   const { key: sortKey, dir, then } = readSort(sp, "score");
   const page = Math.max(1, Number.parseInt(String(sp.page ?? "1"), 10) || 1);
-  const [listed, matches, allMatches, counts, unscoredJobs, fit, applied, lastRating] = await Promise.all([
+  const [listed, matches, allMatches, counts, unscoredJobs, fit, applied, twins, lastRating] = await Promise.all([
     tab.key === "matches" ? Promise.resolve([]) : repo.listJobs({ stages: tab.stages, starredOnly: tab.key === "saved", q: q || undefined, sort: "score", limit: 10_000 }),
     // No argument without a search: cache() then shares the work with the layout.
     q ? bestMatches(q) : bestMatches(),
@@ -67,6 +69,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     repo.listJobs({ stages: ["new"], unscoredOnly: true, limit: 1000 }),
     fitFor(),
     appliedRoleKeys(),
+    hiddenTwins(),
     repo.lastTask("score"),
   ]);
   const ratingFailed = lastRating && taskFailed(lastRating) ? failureReason(lastRating.error ?? (await repo.lastScoringError())) : null;
@@ -76,7 +79,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     tab.key === "matches"
       ? matches.jobs
       : listed
-          .filter((j) => tab.key !== "new" || !matchIds.has(j.id))
+          .filter((j) => tab.key !== "new" || (!matchIds.has(j.id) && !twins.has(j.id)))
           .map((j) => {
             // Skipped rows never show an estimate; don't spend time computing one.
             if (j.stage === "skipped") return { ...j, fit: NO_FIT, rank: j.score ?? -2 };
@@ -90,13 +93,14 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
   const all = sorted || then ? sortJobs(ranked, sortKey, dir, then) : ranked;
   const pages = Math.max(1, Math.ceil(all.length / PAGE_SIZE));
   const current = Math.min(page, pages);
+  const copies = [...twins.values()];
   const jobs = all.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const skipNotes = await repo.skipNotes(jobs.filter((j) => j.stage === "skipped" && !j.filter_reason).map((j) => j.id));
 
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   const tabCount: Record<string, number | undefined> = {
     matches: allMatches.jobs.length,
-    new: counts.new + counts.shortlisted - allMatches.jobs.length,
+    new: counts.new + counts.shortlisted - allMatches.jobs.length - twins.size,
     skipped: counts.skipped,
     ready: counts.ready,
     all: total,
@@ -253,7 +257,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
             <span>Loker</span><span>Lokasi</span><span>Gaji</span><span>{tab.key === "skipped" ? "Alasan" : "Cocok"}</span><span />
           </div>
           <ul aria-label={tab.label} className="max-[1099px]:grid max-[1099px]:gap-3 md:max-[1099px]:grid-cols-2">
-            {jobs.map((j) => <JobItem key={j.id} job={j} tab={tab.key} reason={j.stage === "skipped" ? skipReason(j.filter_reason ?? skipNotes.get(j.id)) : null} />)}
+            {jobs.map((j) => <JobItem key={j.id} job={j} tab={tab.key} copies={["matches", "new"].includes(tab.key) ? copies.filter((c) => c.shownId === j.id) : []} reason={j.stage === "skipped" ? skipReason(j.filter_reason ?? skipNotes.get(j.id)) : null} />)}
           </ul>
         </div>
       )}
@@ -279,7 +283,7 @@ const ROW_GRID = `${GRID} min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)
 const SKIP_GRID = `${GRID} min-[1100px]:grid-cols-[minmax(0,1fr)_minmax(0,9rem)_minmax(0,10rem)_minmax(0,13rem)_10rem]`;
 
 /** One job: a table row on wide screens, a card on narrow ones. */
-function JobItem({ job: j, tab, reason: why }: { job: Row; tab: string; reason: string | null }) {
+function JobItem({ job: j, tab, copies, reason: why }: { job: Row; tab: string; copies: Twin[]; reason: string | null }) {
   // Only Dilewati has a column for it; elsewhere it goes next to the stage.
   const reason = tab === "skipped" ? why : null;
   const at = `${j.title} di ${j.company}`;
@@ -293,6 +297,11 @@ function JobItem({ job: j, tab, reason: why }: { job: Row; tab: string; reason: 
         <div className="min-w-0 flex-1">
           <Link href={`/jobs/${j.id}`} className="title-link line-clamp-2 text-[15px] leading-[21px] max-[1099px]:after:absolute max-[1099px]:after:inset-0">{j.title}</Link>
           <p className="line-clamp-1 text-[14px] leading-5 text-muted-foreground">{j.company}</p>
+          {copies.length > 0 && (
+            <p className="relative text-[13px] leading-5 text-muted-foreground">
+              Ada juga di {copies.map((c, i) => <Fragment key={c.id}>{i > 0 && ", "}<Link href={`/jobs/${c.id}`} className="underline underline-offset-2 hover:text-foreground">{sourceLabel(c.source)}</Link></Fragment>)}
+            </p>
+          )}
           {(j.repost || ((tab === "all" || tab === "saved") && !open)) && (
             <div className="mt-1.5">{j.repost ? <span className="badge">Posisi ini udah pernah lo lamar</span> : <StageBadge stage={j.stage} />}{!reason && why && <span className="ml-2 text-[13px] text-muted-foreground">{why}</span>}</div>
           )}

@@ -30,7 +30,7 @@ vi.mock("./db", () => ({
   },
 }));
 vi.mock("./settings", () => ({ getConfig: async () => ({}) }));
-vi.mock("./filters", async () => ({ addedByHand: (await vi.importActual<typeof import("./filters")>("./filters")).addedByHand, filterReason: (r: { title: string }) => (r.title.includes("Intern") ? "title word (intern)" : null) }));
+vi.mock("./filters", async (actual) => ({ ...(await actual<typeof import("./filters")>()), filterReason: (r: { title: string }) => (r.title.includes("Intern") ? "title word (intern)" : null) }));
 vi.mock("./scraper/linkedin", () => ({
   fetchDetail: h.fetchDetail,
   politeDelay: async () => {},
@@ -39,7 +39,7 @@ vi.mock("./scraper/linkedin", () => ({
 
 import { refilterJobs } from "./refilter";
 
-const row = (id: number, o: Record<string, unknown>) => ({ id, source: "linkedin", external_id: String(id), url: "u", title: "Engineer", company: "c", description_text: null, seniority: null, posted_at: iso(day), ...o });
+const row = (id: number, o: Record<string, unknown>) => ({ id, source: "linkedin", external_id: String(id), url: "u", title: "Engineer", company: "c", description_text: null, seniority: null, posted_at: iso(day), scraped_at: iso(day), ...o });
 const opts = { days: 30, sinceHours: 0, dry: false, open: true, checkLinkedin: true };
 
 beforeEach(() => {
@@ -51,6 +51,19 @@ beforeEach(() => {
 });
 
 describe("refilterJobs", () => {
+  it("takes off a list page, a course, an ad past its last day, and an old ad without a date", async () => {
+    h.rows = [
+      row(1, { source: "agentreach", title: "15 Node.js Developer jobs in Indonesia (Dec 2026)" }),
+      row(2, { description_text: "Program Backend Golang membekali kamu pemahaman backend." }),
+      row(3, { description_text: "Backend Engineer\n\nDeadline\n\n21 November 2025\n\nQuota" }),
+      row(4, { posted_at: null, scraped_at: iso(40 * day) }),
+      row(5, { description_text: "You can meet a tight deadline." }),
+    ];
+    const res = await refilterJobs({ ...opts, open: false }, () => {});
+    expect(res.tally).toEqual({ "not a job posting": 2, "no longer accepting applications": 1, "too old": 1 });
+    expect(res.unchanged).toBe(1);
+  });
+
   it("tallies old, filtered and closed jobs and counts the rest as unchanged", async () => {
     const lines: string[] = [];
     const res = await refilterJobs(opts, (m) => lines.push(m));

@@ -254,6 +254,12 @@ describe("threadsQueries", () => {
 });
 
 describe("isThreadsJobPost", () => {
+  it("reads the role from the title too, and knows other ways to say that a company hires", () => {
+    expect(isThreadsJobPost({ title: "Fullstack Programmer", company: "Acme", description_text: "Lowongan. Kirim CV ke hr@example.com" })).toBeNull();
+    expect(isThreadsJobPost({ company: "@x", description_text: "PT Contoh is looking for talented individuals for these positions: Golang Developer" })).toBeNull();
+    expect(isThreadsJobPost({ company: "@x", description_text: "Kami membuka kesempatan bagi profesional IT: iOS Developer" })).toBeNull();
+  });
+
   const post = (company: string, description_text: string) => ({ company, description_text });
   it("keeps Indonesian and English tech job ads", () => {
     expect(isThreadsJobPost(post("@loker.jogja", "WE ARE HIRING – FULLSTACK DEVELOPER Lokasi: Yogyakarta"))).toBeNull();

@@ -6,6 +6,7 @@ const m = vi.hoisted(() => ({
   scrape: vi.fn(),
   scoreJobs: vi.fn(),
   refilterJobs: vi.fn(),
+  expireStaleJobs: vi.fn(async () => 0),
   enrichLinkedin: vi.fn(),
   enrichAds: vi.fn(),
   finishRun: vi.fn(async () => {}),
@@ -19,6 +20,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock("../pipeline", () => ({ scrape: m.scrape, scoreJobs: m.scoreJobs }));
+vi.mock("../filters", () => ({ expireStaleJobs: m.expireStaleJobs }));
 vi.mock("../refilter", () => ({ refilterJobs: m.refilterJobs }));
 vi.mock("../enrich", () => ({ enrichLinkedin: m.enrichLinkedin, enrichAds: m.enrichAds }));
 vi.mock("./store", () => ({ finishRun: m.finishRun }));
@@ -162,6 +164,8 @@ describe("runHunt", () => {
   it("re-checks only this run's jobs", async () => {
     const f = fakeReporter(42);
     await runHunt(opts(), () => {}, f.reporter);
+    // The ads found earlier are only read again in the database: no page is opened for them.
+    expect(m.expireStaleJobs).toHaveBeenCalledOnce();
     expect(m.refilterJobs).toHaveBeenCalledWith(expect.objectContaining({ runId: 42, dry: false, open: true }), expect.any(Function), expect.anything());
   });
 

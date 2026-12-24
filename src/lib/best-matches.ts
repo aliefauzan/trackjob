@@ -3,6 +3,7 @@ import { getConfig, getProfile } from "./settings";
 import * as repo from "./repo";
 import { NO_FIT, quickFit, skillTokens, type QuickFit, type QuickFitContext } from "./quick-fit";
 import { roleKey } from "./role-key";
+import { twins } from "./same-vacancy";
 import { STAGES, type JobRow, type Stage } from "./types";
 
 /** Places that count as "home" when the searches target Indonesia (job boards rarely add the country). */
@@ -56,26 +57,30 @@ const DECIDED: Stage[] = STAGES.filter((s) => !["new", "shortlisted", "skipped"]
 /** Role keys of jobs you already decided to apply to (for spotting reposts). */
 export const appliedRoleKeys = cache(async () => new Set((await repo.listJobs({ stages: DECIDED, sort: "recent", limit: 5000 })).map(roleKey)));
 
+/** One vacancy that two sites carry is shown once. Keyed by the id of the copy that is left out. */
+export const hiddenTwins = cache(async () => twins(await repo.waitingVacancies(), (await getConfig("automation")).shortlistMinScore));
+
 /** Instant estimates are rougher than AI ratings, so they need a higher bar to count as a match. */
 export const ESTIMATE_MARGIN = 10;
 
 /**
  * Best matches = jobs still waiting for a decision (New or Shortlisted) whose AI rating reaches
  * the shortlist bar, or, when not rated yet, whose instant estimate reaches a slightly higher bar.
- * Reposts of a role you already applied to are left out. Everything else stays in "Not reviewed".
+ * Reposts of a role you already applied to are left out, and so is the second copy of one vacancy. Everything else stays in "Not reviewed".
  */
 export const bestMatches = cache(async (q?: string): Promise<{ jobs: RankedJob[]; min: number; estimateMin: number }> => {
   const min = (await getConfig("automation")).shortlistMinScore;
   // Every page counts its matches in the menu. Loading and estimating the jobs that the AI already
   // rated too low took most of the time of every page and every click.
-  const [ctx, rows, applied] = await Promise.all([
+  const [ctx, rows, applied, hidden] = await Promise.all([
     fitContext(),
     repo.listJobs({ stages: ["new", "shortlisted"], q, sort: "score", scoreFrom: min, limit: 5000 }),
     appliedRoleKeys(),
+    hiddenTwins(),
   ]);
   const estimateMin = Math.min(100, min + ESTIMATE_MARGIN);
   const jobs = rows
-    .filter((job) => !applied.has(roleKey(job)))
+    .filter((job) => !hidden.has(job.id) && !applied.has(roleKey(job)))
     .map((job) => {
       const fit = job.score == null ? quickFit(job, ctx) : NO_FIT;
       return { ...job, fit, rank: rankScore(job, fit) };

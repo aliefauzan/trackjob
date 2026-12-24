@@ -1,5 +1,6 @@
 import { SENIORITY_LABEL, type SearchConfig } from "./config";
 import * as repo from "./repo";
+import { isClosedPage, isCourse, isListPage } from "./scraper/web-job";
 import { getConfig } from "./settings";
 import type { JobRow } from "./types";
 
@@ -50,20 +51,47 @@ export function requiredYears(text: string): { years: number; snippet: string } 
 export const ADDED_BY_HAND = "Added by hand";
 export const addedByHand = (job: { source?: string; search_query?: string | null }) => job.source === "manual" || !!job.search_query?.startsWith(ADDED_BY_HAND);
 
-/** In Indonesia "Staff IT" or "Fullstack Developer Staff" is a plain employee, not the level above senior ("Staff Engineer"). */
-const PLAIN_STAFF = /\bstaff\s+(?:it|web|programmer)\b|\b(?:it|web|programmer|developer|engineer)\s+staff\b(?!\s+(?:\w+\s+)?(?:engineer|developer)\b)/i;
+/** In Indonesia "Staff IT", "IT Support Staff" or "Fullstack Developer Staff" is a plain employee, not the level above senior ("Staff Engineer"). */
+const PLAIN_STAFF = /\bstaff\s+(?:it|web|programmer)\b|\b(?:it|web|programmer|developer|engineer)\s+staff\b(?!\s+(?:\w+\s+)?(?:engineer|developer)\b)|\bit\b.*\bstaff\s*$|\bmember of technical staff\b/i;
+/** "Staff Backend Developer" at a "PT …" or "CV …" is the same plain employee. */
+const LOCAL_COMPANY = /^(?:pt|cv)\b/i;
+const JUNIOR_TITLE = /\b(?:junior|jr|intern(?:ship)?|magang|fresh ?grad(?:uate)?s?|entry[- ]level)\b/i;
+
+/** The title without level words that do not raise the bar: "Staff IT", "Software Architect Intern", "Junior & Senior Web Developer". */
+export function plainTitle(title: string, company = ""): string {
+  let t = title;
+  if (PLAIN_STAFF.test(t) || (LOCAL_COMPANY.test(company.trim()) && /^staff\b.*\b(?:developer|programmer)\b/i.test(t.trim()))) t = t.replace(/\bstaff\b/gi, " ");
+  if (JUNIOR_TITLE.test(t)) t = t.replace(/\b(?:senior|sr|lead|principal|architect|expert)\b/gi, " ");
+  return t;
+}
+
+/** The ad itself is open to beginners. LinkedIn puts "Mid-Senior level" on many of these: it is the default of its form. */
+export function openToJuniors(job: { title: string; description_text?: string | null }): boolean {
+  if (JUNIOR_TITLE.test(job.title)) return true;
+  const desc = job.description_text ?? "";
+  const asked = requiredYears(desc);
+  return asked ? asked.years <= 2 : /\bfresh ?grad(?:uate)?s?\b[^.\n]{0,40}\b(?:welcome|dipersilakan|silakan|bisa|boleh)\b|\b(?:open to|welcome|terbuka (?:untuk|bagi))\b[^.\n]{0,20}\bfresh ?grad/i.test(desc);
+}
+
+/** What the stored ad says about itself: the last day to apply passed since it was found, or it is a page of many jobs or a course. */
+export function notOpenReason(job: { title: string; description_text?: string | null }): string | null {
+  if (isListPage(job.title)) return "not a job posting (a list of jobs)";
+  if (isCourse(job.title, job.description_text ?? "")) return "not a job posting (a course)";
+  return isClosedPage(job.description_text ?? "") ? "no longer accepting applications" : null;
+}
 
 export function filterReason(
   job: { title: string; company: string; description_text?: string | null; seniority?: string | null },
   cfg: SearchConfig,
 ): string | null {
-  const t = cfg.excludeTitleKeywords.find((k) => containsWord(job.title, k) && !(k.trim().toLowerCase() === "staff" && PLAIN_STAFF.test(job.title)));
+  const title = plainTitle(job.title, job.company);
+  const t = cfg.excludeTitleKeywords.find((k) => containsWord(title, k));
   if (t) return `title contains "${t}"`;
   const c = cfg.excludeCompanies.find((k) => job.company.toLowerCase().includes(k.trim().toLowerCase()) && k.trim());
   if (c) return `excluded company "${c}"`;
   const s = job.seniority?.trim().toLowerCase();
   const senior = s ? cfg.excludeSeniority.find((k) => SENIORITY_LABEL[k].toLowerCase() === s) : undefined;
-  if (senior) return `seniority "${SENIORITY_LABEL[senior]}"`;
+  if (senior && !(senior === "mid_senior" && openToJuniors(job))) return `seniority "${SENIORITY_LABEL[senior]}"`;
   const desc = job.description_text ?? "";
   const d = cfg.excludeDescriptionKeywords.find((k) => containsWord(desc, k));
   if (d) return `description contains "${d}"`;
@@ -115,14 +143,15 @@ export function ageDays(job: { posted_at: string | null; scraped_at: string }): 
   return Number.isNaN(t) ? 0 : (Date.now() - t) / 86_400_000;
 }
 
-/** Older than maxJobAgeDays → Skipped. Only New/Shortlisted; anything you've moved further stays. */
+/** Older than maxJobAgeDays, or no longer open by its own words → Skipped. Only New/Shortlisted; anything you've moved further stays. */
 export async function expireStaleJobs(): Promise<number> {
   const days = (await getConfig("search")).maxJobAgeDays;
-  if (!days) return 0;
-  // Posted dates are day-precision, so allow the rest of the last day.
-  const stale = (await repo.listJobs({ stages: ["new", "shortlisted"], limit: 5000 })).filter((j) => !j.starred && !addedByHand(j) && ageDays(j) > days + 1);
-  const reason = `posted more than ${days} days ago`;
   let moved = 0;
-  for (const j of stale) if (await repo.skipJob(j.id, reason, `Expired: ${reason}`)) moved++;
+  for (const j of await repo.listJobs({ stages: ["new", "shortlisted"], limit: 5000 })) {
+    if (addedByHand(j)) continue;
+    // Posted dates are day-precision, so allow the rest of the last day.
+    const reason = notOpenReason(j) ?? (days && !j.starred && ageDays(j) > days + 1 ? `posted more than ${days} days ago` : null);
+    if (reason && (await repo.skipJob(j.id, reason, `Expired: ${reason}`))) moved++;
+  }
   return moved;
 }
