@@ -425,9 +425,11 @@ async function scrapeExtraSources(cfg: SearchConfig, stats: ScrapeStats, progres
   // JobStreet and Glints search cards only have a teaser: fetch the full ad for the new jobs.
   if (needFullAd.length) {
     try {
-      const r = await enrichFullAds(needFullAd, progress);
+      // Three seconds a page: Stop has to work here too, and the check keeps the run alive.
+      const r = await enrichFullAds(needFullAd, progress, () => reporter.checkStop());
       if (r.failed || r.closed) progress(`Full job ads: ${r.updated} fetched, ${r.closed} closed (skipped), ${r.failed} failed (teaser kept)`);
     } catch (e) {
+      if (e instanceof StopRequested) throw e;
       stats.errors++;
       progress(`Full job ads failed — ${(e as Error).message.slice(0, 200)}`);
     }

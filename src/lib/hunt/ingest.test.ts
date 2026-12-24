@@ -27,6 +27,7 @@ vi.mock("playwright", () => {
 });
 
 import { ingestSourceJobs } from "./ingest";
+import { StopRequested } from "./reporter";
 import { fetchExtraSources } from "@/lib/scraper/sources";
 import { scrape } from "@/lib/pipeline";
 
@@ -200,5 +201,18 @@ describe("fetchExtraSources onSource", () => {
     expect(stats.errors).toBe(1);
     expect(lines).toContain('Source failed — web search "backend threads jobs": Exa HTTP 500');
     expect(foldEvents(events).nodes.web).toMatchObject({ status: "failed", counts: { errors: 1 } });
+  });
+
+  it("Stop also works while the full ads are fetched, after the last site", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const search = searchConfigSchema.parse({ queries: [], remoteBoards: { enabled: false }, extraSources: { glintsBrowser: true, keywords: ["Backend", "Go"] } });
+    settings.getConfig.mockImplementation(async (name: string) => (name === "search" ? search : { requestDelayMs: 0 }));
+    const { reporter, events } = memoryReporter();
+    let checks = 0;
+    // The check right after the site passes; the user presses Stop then.
+    reporter.checkStop = async () => {
+      if (foldEvents(events).nodes.glints?.status === "done" && ++checks > 1) throw new StopRequested();
+    };
+    await expect(scrape(() => {}, {}, reporter)).rejects.toThrow(StopRequested);
   });
 });
