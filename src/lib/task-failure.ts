@@ -19,9 +19,12 @@ const KNOWN: [RegExp, string][] = [
   [/no enabled search quer/i, "Belum ada kata kunci atau situs yang nyala. Nyalain dulu di Pengaturan."],
   [/no master cv yet|add your (master )?cv/i, "CV utama lo belum ada. Tambahin dulu di Profil."],
   [/^job \d+ not found/i, "Lokernya sudah dihapus."],
+  [/^CV text is empty|that (cv )?file has no text/i, "Nggak ada teks di file itu. Kalau CV lo hasil scan atau gambar, tempel isinya sebagai teks di Profil."],
+  [/no password given|PasswordException/i, "PDF-nya dikunci kata sandi. Simpan ulang tanpa kata sandi, lalu upload lagi."],
+  [/invalid pdf/i, "File PDF-nya rusak atau bukan PDF. Simpan ulang sebagai PDF, lalu upload lagi."],
   [/still not signed in/i, "Login-nya belum selesai."],
   [/\b429\b|rate.?limit/i, "Situsnya lagi membatasi pencarian. Coba lagi nanti."],
-  [/usage limit|quota|credit balance/i, "Jatah asisten lo lagi habis. Coba lagi nanti."],
+  [/(usage|session|weekly|5-hour) limit|hit your limit|quota|credit balance/i, "Jatah asisten lo lagi habis. Coba lagi nanti."],
   [/timed? ?out|ETIMEDOUT/i, "Kelamaan nggak ada jawaban, jadi dihentikan."],
   [/ECONNREFUSED|ENOTFOUND|fetch failed|ECONNRESET/i, "Koneksinya putus. Cek internet dan database lo."],
 ];
@@ -29,9 +32,12 @@ const KNOWN: [RegExp, string][] = [
 /** A plain-language reason for a failed task, with the fix when we know it. */
 export function failureReason(error: string | null | undefined): string {
   const e = (error ?? "").replace(/Claude error \(success\)/g, "Claude error");
+  // Before the login check: these quote the answer, and an answer can hold any words.
+  if (/gave (unexpected output|an empty answer)|doesn't match the schema|invalid structured data|returned non-JSON/.test(e)) return "Jawaban asisten nggak kebaca. Coba lagi.";
   // Tasks keep only text, and assistant errors carry the name: "Codex error: …", "Codex CLI not found …".
   const named = Object.values(ASSISTANTS).find((a) => new RegExp(`\\b${a.short} (error|CLI)\\b`).test(e));
   if (!named && /\bAPI error 401\b/.test(e)) return "API key-nya ditolak. Cek di Pengaturan, Asisten AI.";
+  if (!named && /\bAPI error 429\b/.test(e)) return "Batas API lo lagi kena, atau saldonya habis. Cek akun penyedia API lo.";
   const { short, loginCommand, installHint } = named ?? ASSISTANTS.claude;
   if (isLoginError(e) || /loggedIn/i.test(e)) return `${short} belum login. Jalanin \`${loginCommand}\` di terminal, lalu coba lagi.`;
   if (/ENOENT|not found/i.test(e) && (named || /claude/i.test(e))) return `Program ${short} nggak ketemu. Pasang dulu (${installHint}), atau isi alamatnya di Pengaturan, Asisten AI.`;

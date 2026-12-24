@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { mergeEdits, type ConfigKey, type ConfigOf } from "@/lib/config";
+import { llmConfigSchema, mergeEdits, type ConfigKey, type ConfigOf } from "@/lib/config";
 import { getConfig, hasLlmApiKey, setConfig, setLlmApiKey } from "@/lib/settings";
 import { skipStaleJobs } from "@/lib/stale-jobs";
 import { cronProblem } from "./cron-problem";
@@ -32,6 +32,7 @@ export async function saveAi(base: ConfigOf<"llm">, value: ConfigOf<"llm">, apiK
     if (usesApi && !apiKey.trim() && (removeKey || !(await hasLlmApiKey()))) {
       return { ok: false, error: "API key wajib diisi kalau lo pakai API. Isi key-nya, atau ganti ke Asisten." };
     }
+    llmConfigSchema.parse(value);
     if (apiKey.trim()) await setLlmApiKey(apiKey);
     const res = await saveSection("llm", base, value);
     if (res.ok && removeKey && !apiKey.trim()) await setLlmApiKey("");
