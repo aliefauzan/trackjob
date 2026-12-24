@@ -149,6 +149,7 @@ Honesty rules — these are absolute:
 - You MAY: rewrite the headline and summary for this role; reorder and rephrase bullets to foreground relevant work using the job's vocabulary where it truthfully applies; drop or shorten irrelevant bullets/projects; reorder and regroup skills so the relevant ones come first; choose which projects to include.
 - If the job asks for something the candidate lacks, leave it out. Do not imply it.
 - Keep dates, company names and job titles exactly as in the master CV.
+- Name and contact come from <candidate_contact>: it is newer than the master CV. Keep the other links of the master CV.
 - Keep it to what fits on 1–2 pages: at most ~5 bullets for recent roles, ~2 for older ones.
 - Prefer bullets that carry a real figure (counts, %, time, team size, users). Keep every figure exactly as in the master CV; never estimate or add one that isn't there.
 
@@ -166,6 +167,7 @@ ${language}${extra}`,
       email: applicant.email || cv.contact.email,
       phone: applicant.phone || cv.contact.phone,
       location: applicant.city || cv.contact.location,
+      ...Object.fromEntries(Object.entries({ LinkedIn: applicant.linkedinUrl, GitHub: applicant.githubUrl, Portfolio: applicant.portfolioUrl }).filter(([, url]) => url)),
     })}\n</candidate_contact>${facts(declared)}${facts(candidateFacts)}`,
     timeoutMs: 360_000,
   }));
