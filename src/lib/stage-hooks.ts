@@ -33,5 +33,5 @@ export async function markSent(jobId: number, message?: string) {
   await changeStage(jobId, "applied", message);
   if (!before || (before.next_action_at && !["new", "shortlisted", "ready", "skipped"].includes(before.stage))) return;
   const { followUpAfterDays } = await getConfig("automation");
-  await updateJob(jobId, { next_action_at: addWorkingDays(new Date(), followUpAfterDays).toISOString(), next_action_note: before.next_action_note || FOLLOW_UP_NOTE });
+  await updateJob(jobId, { next_action_at: addWorkingDays(new Date(), followUpAfterDays).toISOString(), next_action_note: { ...before, ...stagePatch(before, "applied") }.next_action_note || FOLLOW_UP_NOTE });
 }

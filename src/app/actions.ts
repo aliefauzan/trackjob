@@ -18,7 +18,7 @@ import {
   setProfile,
 } from "@/lib/settings";
 import { readJobFields } from "@/lib/job-fields";
-import { FOLLOW_UP_NOTE, sentOnDay, withSalary } from "@/lib/apply-rules";
+import { FOLLOW_UP_NOTE, sentOnDay, stagePatch, withSalary } from "@/lib/apply-rules";
 
 import { webUrl } from "@/lib/chrome-tab";
 import { changeStage, markSent } from "@/lib/stage-hooks";
@@ -117,7 +117,8 @@ export async function setJobStage(jobId: number, stage: Stage, message?: string,
     const now = (await repo.getJob(jobId))?.stage;
     // New to Terpilih is the AI rating at work, not a decision.
     const same = (a: Stage | undefined, b: Stage) => a === b || (a != null && [a, b].every((s) => s === "new" || s === "shortlisted"));
-    if (!same(now, seen)) {
+    // Somebody made the same choice already: nothing to refuse, and nothing to do.
+    if (now !== stage && !same(now, seen)) {
       refresh();
       return { ok: false as const, error: now ? `Nggak jadi disimpan: loker ini sudah pindah ke ${STAGE_LABEL[now]}. Halamannya sudah diperbarui.` : JOB_GONE };
     }
@@ -158,12 +159,14 @@ export async function markApplied(jobId: number, formData: FormData) {
     // Emptied in the dialog: the linked CV is not the one that went out.
     if (before.cv_doc_url && formData.has("cv_doc_url")) Object.assign(patch, { cv_doc_url: null, cv_doc_label: text("cv_doc_label").slice(0, 120) || null });
   }
+  // What is left on the job once it is sent: the note about sending it has moved to the notes.
+  const sent = { ...before, ...stagePatch(before, "applied") };
   const salary = text("salary_asked").slice(0, 80);
-  if (salary) patch.notes = withSalary(before.notes, salary);
+  if (salary) patch.notes = withSalary(sent.notes, salary);
   const days = Math.max(0, Math.min(60, Math.round(Number(text("follow_up_days") || 0))));
   if (days > 0) {
     patch.next_action_at = addWorkingDays(patch.applied_at ? new Date(patch.applied_at) : new Date(), days).toISOString();
-    patch.next_action_note = before.next_action_note || FOLLOW_UP_NOTE;
+    patch.next_action_note = sent.next_action_note || FOLLOW_UP_NOTE;
   } else patch.next_action_at = null;
   await changeStage(jobId, "applied", "Lo kirim sendiri");
   if (Object.keys(patch).length) await repo.updateJob(jobId, patch);

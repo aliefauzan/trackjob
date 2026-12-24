@@ -57,6 +57,10 @@ it("an application marked as sent outside the dialog gets a follow-up too, but k
   m.job = { id: 1, stage: "applied", next_action_at: "2027-01-04T02:00:00Z" };
   await markSent(1, "x");
   expect(m.updateJob).not.toHaveBeenCalled();
+  m.job = { id: 1, stage: "ready", applied_at: null, next_action_note: "Klik Kirim di LinkedIn" };
+  await markSent(1, "x");
+  expect(m.updateJob).toHaveBeenLastCalledWith(1, { next_action_at: expect.any(String), next_action_note: "Follow-up kalau belum dibalas" });
+  m.updateJob.mockClear();
   // This one said when to send it: as a follow-up it was late the moment you sent.
   m.job = { id: 1, stage: "ready", applied_at: null, next_action_at: "2026-12-01T02:00:00Z" };
   await markSent(1, "x");
