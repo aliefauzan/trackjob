@@ -51,7 +51,11 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
   /** The command was just pasted; the first report moves the job to Siap dikirim. */
   const waiting = !!other && ["new", "shortlisted"].includes(other.stage) && !failed;
 
-  const head = pageTitle({ group: wanted && selected && !other ? group : null, waiting, failed, lost, count });
+  /** Just marked as sent, or from an old link: the title is not about the next one in the list. */
+  const elsewhere = !!other && !waiting && !failed;
+  const head = elsewhere
+    ? { title: "Kirim lamaran", sub: jobs.length ? `${num(jobs.length)} lamaran lain belum dikirim` : "Semua lamaran yang disiapin sudah terkirim" }
+    : pageTitle({ group: wanted && selected && !other ? group : null, waiting, failed, lost, count });
   const docsFull = docs.tabs >= DOCS_TAB_WARN || docs.waiting.length > 0;
 
   if (!selected) {
@@ -123,7 +127,7 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
 
         <div className={wanted ? "" : "max-lg:hidden"}>
           {wanted && <Link href="/lamaran/kirim" scroll={false} className="link mb-3 inline-flex min-h-10 items-center lg:hidden">Lihat semua yang mau dikirim</Link>}
-          {other && !waiting && !failed ? <Elsewhere job={other} /> : (
+          {elsewhere ? <Elsewhere job={other} /> : (
             <Detail job={selected} run={run} group={group} lost={lost} waiting={waiting} />
           )}
         </div>
