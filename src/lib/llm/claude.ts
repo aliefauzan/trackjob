@@ -76,7 +76,7 @@ export async function runClaude<T extends z.ZodType>(
       : "";
     // The CLI reports subtype "success" even for API errors such as an expired login.
     const kind = envelope.subtype && envelope.subtype !== "success" ? ` (${envelope.subtype})` : "";
-    throw new ClaudeError(`Claude error${kind}: ${msg.slice(0, 1000)}${hint}`, login ? "login" : "other");
+    throw new ClaudeError(`Claude error${kind}: ${msg.slice(0, 1000)}${hint}`, login ? "login" : envelope.subtype === "error_max_structured_output_retries" ? "answer" : "other");
   }
 
   const raw = envelope.structured_output ?? parseJsonObject(String(envelope.result ?? ""));
