@@ -84,25 +84,40 @@ export function chromePids(ps: string): string[] {
   });
 }
 
-// JavaScript for Automation: AppleScript cannot address one process. A process id never starts Chrome.
-export const LIST_TABS = `function run(argv) {
+/**
+ * ScriptingBridge, because it is the only one that really talks to a process: with two copies open,
+ * AppleScript's `application id` and JavaScript's `Application(pid)` both answer from whichever they
+ * like. It stays silent when macOS refuses, so `Application(pid)` goes first, for the error it throws.
+ * A process id never starts Chrome.
+ */
+const CHROME = `ObjC.import("ScriptingBridge");
+function chromeWindows(pid) {
+  Application(pid).windows.length;
+  const app = $.SBApplication.applicationWithProcessIdentifier(pid);
+  const list = app.valueForKey("windows").get;
+  return { app, windows: Array.from({ length: list.count }, (_, i) => list.objectAtIndex(i)) };
+}
+const texts = (w, name) => ObjC.deepUnwrap(w.valueForKey("tabs").arrayByApplyingSelector(name)).map(String);
+`;
+
+export const LIST_TABS = `${CHROME}function run(argv) {
   const out = [];
-  for (const w of Application(Number(argv[0])).windows()) {
-    const ids = w.tabs.id(), urls = w.tabs.url();
+  for (const w of chromeWindows(Number(argv[0])).windows) {
+    const ids = texts(w, "id"), urls = texts(w, "URL");
     ids.forEach((id, i) => out.push(id + "\\t" + urls[i]));
   }
   return out.join("\\n");
 }`;
 
-export const FOCUS_TAB = `function run(argv) {
-  const chrome = Application(Number(argv[0]));
-  for (const w of chrome.windows()) {
-    const i = w.tabs.id().findIndex((id) => String(id) === argv[1]);
+export const FOCUS_TAB = `${CHROME}function run(argv) {
+  const { app, windows } = chromeWindows(Number(argv[0]));
+  for (const w of windows) {
+    const i = texts(w, "id").indexOf(argv[1]);
     if (i < 0) continue;
-    w.activeTabIndex = i + 1;
-    if (w.minimized()) w.minimized = false;
-    w.index = 1;
-    chrome.activate();
+    w.setValueForKey($(i + 1), "activeTabIndex");
+    if (ObjC.unwrap(w.valueForKey("minimized"))) w.setValueForKey($(false), "minimized");
+    w.setValueForKey($(1), "index");
+    app.activate;
     return "ok";
   }
   return "closed";
