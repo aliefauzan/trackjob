@@ -34,6 +34,7 @@ describe("taskResult", () => {
     ["score", { scored: 70, failed: 2, shortlisted: [4, 5] }, "70 loker dinilai, 2 cocok, 2 gagal"],
     ["score", { runId: 9, status: "done", result: { scored: 0, failed: 0 } }, "Nggak ada loker yang perlu dinilai"],
     ["pipeline", { expired: 0, scraped: { inserted: 4, errors: 0 }, scored: { scored: 4, failed: 0 }, tailored: 1 }, "4 loker baru, 4 loker dinilai, 1 CV jadi"],
+    ["pipeline", { scraped: { inserted: 9, errors: 0 }, scored: { scored: 4, failed: 1, untried: 4, error: "Claude error: Not logged in" }, tailored: 0 }, "9 loker baru, 4 loker dinilai, 1 gagal, 4 belum dicoba. Claude belum login. Jalanin `claude auth login` di terminal, lalu coba lagi."],
     ["refilter", { runId: 1, status: "done", result: { checked: 40, tally: { "too old": 3, closed: 1 }, unchanged: 36 } }, "40 loker dicek, 4 dilewati"],
     ["enrich", { runId: 1, status: "done" }, "Selesai"],
     ["tailor", { cvDocId: 1, clDocId: 2 }, "CV dan surat lamaran jadi"],

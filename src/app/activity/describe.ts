@@ -1,5 +1,5 @@
 import { sourceLabel } from "@/lib/config";
-import { taskFailed } from "@/lib/task-failure";
+import { failureReason, taskFailed } from "@/lib/task-failure";
 import type { TaskRow, TaskType } from "@/lib/types";
 
 /** Turns a background task's raw payload and result into the short lines Aktivitas shows. */
@@ -84,6 +84,12 @@ function scoreLine(r: Obj): string {
   return `${scored ? `${num(scored)} loker dinilai` : failed ? "" : "Nggak ada loker yang perlu dinilai"}${good ? `, ${num(good)} cocok` : ""}${failed ? `${scored ? ", " : ""}${num(failed)} gagal` : ""}`;
 }
 
+/** Why a search rated only a part of what it found: the assistant was logged out, or its limit was reached. */
+function leftLine(r: Obj): string {
+  const left = count(r.untried) ?? 0;
+  return left ? `${num(left)} belum dicoba. ${failureReason(text(r.error))}` : "";
+}
+
 function resultLine(type: TaskType, r: Obj): string {
   switch (type) {
     case "hunt": {
@@ -99,7 +105,8 @@ function resultLine(type: TaskType, r: Obj): string {
       return scoreLine(r);
     case "pipeline": {
       const cvs = count(r.tailored) ?? 0;
-      return [scrapeLine(obj(r.scraped) ?? {}), scoreLine(obj(r.scored) ?? {}), cvs ? `${num(cvs)} CV jadi` : ""].filter(Boolean).join(", ");
+      const scored = obj(r.scored) ?? {};
+      return [scrapeLine(obj(r.scraped) ?? {}), scoreLine(scored), cvs ? `${num(cvs)} CV jadi` : "", leftLine(scored)].filter(Boolean).join(", ");
     }
     case "refilter": {
       const checked = count(r.checked);

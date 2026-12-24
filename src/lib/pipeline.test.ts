@@ -45,7 +45,7 @@ vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, declaredSkil
 vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv", tailorForJob: m.tailorForJob }));
 
 import { AssistantError } from "./llm/cli";
-import { runPipeline, scoreJobs, scrape } from "./pipeline";
+import { runPipeline, scoreJobs, scrape, wholeRating } from "./pipeline";
 import { RateLimitedError } from "./scraper/linkedin";
 
 function fakeReporter() {
@@ -194,6 +194,9 @@ describe("scoreJobs", () => {
     expect(res.scored).toBe(10);
     expect(res.failed).toBeLessThanOrEqual(3);
     expect(notes.at(-1)).toMatch(/scoring calls failed, 18\d not tried: Claude error: Not logged in/);
+    // The task ends as failed, so the page says why and offers "Coba lagi".
+    expect(() => wholeRating(res)).toThrow(/after 10 rated, \d failed, 18\d not tried: Claude error: Not logged in/);
+    expect(wholeRating({ scored: 2, failed: 1 })).toEqual({ scored: 2, failed: 1 });
   });
 
   it("a job ad that quotes a login error does not stop the queue", async () => {

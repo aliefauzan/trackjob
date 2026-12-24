@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { refilterJobs } from "../refilter";
 import { requireThisComputer } from "../this-computer";
-import { runPipeline, scoreJobs, scrape, scrapeAll } from "../pipeline";
+import { runPipeline, scoreJobs, scrape, scrapeAll, wholeRating } from "../pipeline";
 import { busyMessage, withRun, type RunSpec } from "./lifecycle";
 import { pickHuntOptions, withinSchema } from "./options";
 import { dbReporter, noopReporter } from "./reporter";
@@ -102,7 +102,9 @@ export async function enrichTask(taskId: number, progress: Progress) {
 
 /** `score` `{ jobIds?, huntRun: true }`: rate as a run on the graph. */
 export async function rateTask(taskId: number, payload: { jobIds?: number[] }, progress: Progress) {
-  return locked(() => withRun({ kind: "rate", origin: "button", params: { jobIds: payload.jobIds ?? null }, taskId }, (r) => scoreJobs(progress, payload.jobIds, r), progress));
+  const out = await locked(() => withRun({ kind: "rate", origin: "button", params: { jobIds: payload.jobIds ?? null }, taskId }, (r) => scoreJobs(progress, payload.jobIds, r), progress));
+  if (out.result) wholeRating(out.result);
+  return out;
 }
 
 /** `scrape` (Search now): every enabled source with the saved settings. Returns the scrape stats as before. */

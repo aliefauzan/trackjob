@@ -7,7 +7,7 @@ const m = vi.hoisted(() => ({
   finishRun: vi.fn(async () => {}),
   appendEvents: vi.fn(async () => {}),
 }));
-vi.mock("../pipeline", () => ({ scrape: vi.fn(), scoreJobs: vi.fn(), runPipeline: m.runPipeline }));
+vi.mock("../pipeline", () => ({ scrape: vi.fn(), scoreJobs: vi.fn(), wholeRating: vi.fn(), runPipeline: m.runPipeline }));
 vi.mock("../refilter", () => ({ refilterJobs: vi.fn() }));
 vi.mock("../enrich", () => ({ enrichLinkedin: vi.fn(), enrichAds: vi.fn() }));
 vi.mock("./store", () => ({ acquireRun: m.acquireRun, finishRun: m.finishRun, listRuns: vi.fn(), appendEvents: m.appendEvents, isStopRequested: vi.fn(), stopReason: vi.fn(async () => null), RunBusyError: class extends Error {} }));
