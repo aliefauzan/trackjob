@@ -104,7 +104,7 @@ const LIST_COLUMNS = [
   "employment_type", "seniority", "industries", "job_function", "null::text as description_html", "description_text", "posted_at",
   "applicants", "salary", "search_query", "scraped_at", "score", "match_json", "scored_at", "filter_reason", "stage", "stage_updated_at",
   "applied_at", "interview_at", "next_action_at", "next_action_note", "notes", "contact_name", "contact_email", "salary_offer", "starred",
-  "cv_doc_url", "cv_doc_label",
+  "cv_doc_url", "cv_doc_label", "waiting_on", "todo",
 ].join(", ");
 
 export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
@@ -566,6 +566,28 @@ export async function sourceStats(shortlistMinScore: number): Promise<SourceStat
     avgScore: row.avgScore == null ? null : Number(row.avgScore), maxScore: row.maxScore == null ? null : Number(row.maxScore),
     good: Number(row.good), lastSeen: row.lastSeen == null ? null : String(row.lastSeen),
   }));
+}
+
+/** Sent, rejected and moved-on applications per source, counted like `applicationTotals`. */
+export async function sourceOutcomes(): Promise<{ source: string; sent: number; rejected: number; advanced: number }[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()<{ source: string; sent: number; rejected: number; advanced: number }[]>`
+    select source, count(*)::int as sent,
+      count(*) filter (where stage = 'rejected')::int as rejected,
+      count(*) filter (where stage in ('screening','assessment','interview_hr','interview_user','interview_final','offer','accepted'))::int as advanced
+    from jobs where owner_id = ${ownerId} and (applied_at is not null
+      or stage in ('applied','screening','assessment','interview_hr','interview_user','interview_final','offer','accepted','rejected'))
+    group by source order by sent desc
+  `;
+}
+
+/** When each application was sent, oldest first. Applications without a date are not in it. */
+export async function appliedDates(): Promise<string[]> {
+  const ownerId = await currentOwnerId();
+  const rows = await getDb()<{ applied_at: string }[]>`
+    select applied_at from jobs where owner_id = ${ownerId} and applied_at is not null order by applied_at
+  `;
+  return rows.map((r) => r.applied_at);
 }
 
 /** Worker-only settings scan used to maintain one cron per signed-up owner. */

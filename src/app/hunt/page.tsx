@@ -91,7 +91,7 @@ function History({ runs }: { runs: HuntRun[] }) {
               {runs.map((r) => {
                 const outcome = runOutcome(r, r.status === "running" && isRunDead(r.last_event_at, now));
                 return (
-                  <tr key={r.id} className="relative">
+                  <tr key={r.id} className="relative max-[1099px]:grid-cols-3">
                     <td className="w-[23%]">
                       <Link href={`/hunt?run=${r.id}`} className="font-semibold after:absolute after:inset-0">{fmtDateTime(r.started_at)}</Link>
                     </td>
