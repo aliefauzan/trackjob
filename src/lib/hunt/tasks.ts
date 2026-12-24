@@ -5,6 +5,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { refilterJobs } from "../refilter";
+import { requireThisComputer } from "../this-computer";
 import { runPipeline, scoreJobs, scrape, scrapeAll } from "../pipeline";
 import { busyMessage, withRun, type RunSpec } from "./lifecycle";
 import { pickHuntOptions, withinSchema } from "./options";
@@ -127,6 +128,8 @@ export async function pipelineTask(taskId: number, payload: { scheduled?: boolea
 export async function signinTask(payload: { site: SigninSite }, progress: Progress) {
   const site = payload.site;
   if (site !== "threads" && site !== "linkedin") throw new Error(`signin takes threads or linkedin, not ${String(site)}`);
+  // The window opens on this computer, in the browser profile of its owner.
+  await requireThisComputer();
   const [latest] = await listRuns(1);
   const reporter = latest ? dbReporter(latest.id) : noopReporter;
   const nodeId: NodeId = site === "threads" ? "threads_login" : "linkedin_login";

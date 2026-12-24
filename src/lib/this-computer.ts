@@ -1,4 +1,5 @@
 import type { ConfigKey, ConfigOf } from "./config";
+import { currentOwnerId } from "./auth";
 import { getDb } from "./db";
 
 /**
@@ -18,6 +19,15 @@ export async function ownsThisComputer(ownerId: string): Promise<boolean> {
   }
   return known.id === ownerId;
 }
+
+/**
+ * For the code that does the work, whichever way a request came in: a page, a route, or a row in `tasks`. The entrances
+ * ask `ownsThisComputer` too, only to answer sooner.
+ */
+export async function requireThisComputer(): Promise<void> {
+  if (!(await ownsThisComputer(await currentOwnerId()))) throw new Error(NOT_YOURS);
+}
+export const NOT_YOURS = "Ini cuma bisa dipakai pemilik komputer yang jalanin TrackJob.";
 
 /** The settings that name a program or a folder on this computer. */
 const PLACES: Partial<Record<ConfigKey, string[]>> = {

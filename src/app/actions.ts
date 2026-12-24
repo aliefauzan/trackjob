@@ -26,12 +26,12 @@ import { addWorkingDays } from "@/lib/working-days";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
 import { cvSourceKind, docxText, fetchGoogleDocText } from "@/lib/cv/read-source";
 import { fullLink } from "@/lib/cv/safe-href";
-import { applicantFromCv, cvFromMasterData, loadMasterData, normalizeCvDocUrl } from "@/lib/cv/master-docs";
+import { applicantFromCv, cvFromMasterData, normalizeCvDocUrl, ownMasterData } from "@/lib/cv/master-docs";
 import { ACTIVE_STAGES, cvSchema, STAGE_LABEL, STAGES, TASK_TYPES, type JobRow, type Stage, type TaskType } from "@/lib/types";
 import { refilterJobs } from "@/lib/filters";
 import { saveAnswerSeeds } from "@/lib/answer-seeds";
 import { currentOwnerId } from "@/lib/auth";
-import { ownsThisComputer } from "@/lib/this-computer";
+import { NOT_YOURS, ownsThisComputer } from "@/lib/this-computer";
 import { applySourcePreset } from "@/lib/onboarding";
 import { readSessionStatus, type SessionSiteName } from "@/lib/session-status";
 import { appendMessage, asRelation, cleanProfileUrl, readThread } from "@/lib/outreach";
@@ -93,6 +93,7 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
   if (typeof type !== "string" || !TASK_TYPES.includes(type) || type === "parse_cv" || !payload || typeof payload !== "object" || Array.isArray(payload)) {
     return { ok: false as const, error: "Permintaannya nggak dikenal. Muat ulang halamannya." };
   }
+  if (type === "signin" && !(await ownsThisComputer(await currentOwnerId()))) return { ok: false as const, error: NOT_YOURS };
   if (["tailor", "score", "prep", "message", "outreach", "pipeline"].includes(type) && !(await getProfile()).cv) {
     return { ok: false as const, error: "Isi CV utama lo dulu di Profil." };
   }
@@ -340,10 +341,8 @@ export async function saveMasterCv(json: string) {
 /** Replace the master CV with the data behind the CV Google Doc, and fill blank applicant fields. */
 export async function syncCvFromDocs() {
   try {
-    // The file is the CV of the person who set up this computer.
-    if (!(await ownsThisComputer(await currentOwnerId()))) return { ok: false as const, error: "Cuma pemilik komputer yang jalanin TrackJob yang bisa pakai file ini." };
     const current = await getProfile();
-    const cv = cvFromMasterData(loadMasterData(), current.cv);
+    const cv = cvFromMasterData(await ownMasterData(), current.cv);
     // The old imported text no longer matches the Doc, so it is dropped rather than kept stale.
     await setProfile({ cv, rawText: "" });
     await setConfig("applicant", applicantFromCv(cv, await getConfig("applicant")));

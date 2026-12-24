@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { requireThisComputer } from "./this-computer";
 
 /**
  * Brings a tab that is already open in the user's Chrome to the front. The assistant leaves the
@@ -125,14 +126,16 @@ export const FOCUS_TAB = `${CHROME}function run(argv) {
 
 export type Run = (file: string, args: string[]) => Promise<string>;
 
-const exec: Run = (file, args) =>
-  new Promise((resolve, reject) => {
+const exec: Run = async (file, args) => {
+  await requireThisComputer();
+  return new Promise((resolve, reject) => {
     // The first call waits for the macOS permission question, so the limit is generous.
     execFile(file, args, { timeout: 30_000, maxBuffer: 8_000_000 }, (error, stdout, stderr) => {
       if (error) reject(new Error(stderr || error.message));
       else resolve(stdout);
     });
   });
+};
 const script = (run: Run, source: string, args: string[]) => run("/usr/bin/osascript", ["-l", "JavaScript", "-e", source, ...args]);
 
 export function parseTabs(out: string): ChromeTab[] {

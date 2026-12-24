@@ -42,7 +42,7 @@ async function main() {
   const db = docker && (await dbUp());
   line(db, "Database answers", `cd ${dir} && supabase start   (pnpm launch does this for you)`);
   if (db && (await databaseOpenToNetwork())) {
-    line("warn", "Other computers on your network may be able to open the database", "Docker Desktop: Settings → Resources → Network → Port binding behavior → localhost, then restart Docker. Or switch on the macOS firewall with \"Block all incoming connections\"");
+    line("warn", "Other computers on your network may be able to open the database", `Docker Desktop: set "Port binding behavior" in the network settings to localhost, then: cd ${dir} && supabase stop && supabase start   (your data stays). Or turn on "Block all incoming connections" in the macOS firewall`);
   }
 
   // Without a database there is no saved choice: check the default assistant.

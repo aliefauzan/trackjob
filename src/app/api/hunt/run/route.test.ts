@@ -7,10 +7,12 @@ const m = vi.hoisted(() => ({
   pendingHuntTask: vi.fn(),
   enqueueTask: vi.fn(),
   getConfig: vi.fn(),
+  owns: vi.fn(),
 }));
 vi.mock("@/lib/auth", () => ({ getCurrentUser: m.user }));
 vi.mock("@/lib/hunt/store", () => ({ activeRun: m.activeRun, pendingHuntTask: m.pendingHuntTask }));
 vi.mock("@/lib/repo", () => ({ enqueueTask: m.enqueueTask }));
+vi.mock("@/lib/this-computer", () => ({ NOT_YOURS: "not yours", ownsThisComputer: m.owns }));
 vi.mock("@/lib/settings", () => ({ getConfig: m.getConfig }));
 
 import { POST } from "./route";
@@ -21,6 +23,7 @@ const RUN = { id: 7, kind: "hunt", origin: "schedule", started_at: "2026-12-21T0
 beforeEach(() => {
   vi.resetAllMocks();
   m.user.mockResolvedValue({ id: "u1" });
+  m.owns.mockResolvedValue(true);
   m.activeRun.mockResolvedValue(null);
   m.pendingHuntTask.mockResolvedValue(null);
   m.enqueueTask.mockResolvedValue(42);
@@ -107,6 +110,13 @@ describe("POST /api/hunt/run", () => {
     await post({ action: "enrich" });
     await post({ action: "rate" });
     expect(m.enqueueTask.mock.calls).toEqual([["refilter", {}], ["enrich", {}], ["score", { huntRun: true }]]);
+  });
+
+  it("opens no sign-in window for an account that does not own this computer", async () => {
+    m.owns.mockResolvedValue(false);
+    expect((await post({ action: "signin", site: "threads" })).status).toBe(403);
+    expect(m.owns).toHaveBeenCalledWith("u1");
+    expect(m.enqueueTask).not.toHaveBeenCalled();
   });
 
   it("signin runs beside an active run", async () => {

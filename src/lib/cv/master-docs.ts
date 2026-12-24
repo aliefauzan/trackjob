@@ -3,6 +3,7 @@ import { fullLink } from "./safe-href";
 import fs from "node:fs";
 import vm from "node:vm";
 import type { ApplicantConfig } from "../config";
+import { requireThisComputer } from "../this-computer";
 import { cvSchema, type Cv } from "../types";
 
 /**
@@ -57,6 +58,12 @@ export function loadMasterData(file = CV_MASTER_DATA_PATH): MasterData {
     throw new Error("cv_master_data.js did not export the expected CV object.");
   }
   return data;
+}
+
+/** The file from .env.local. It is the CV of the person who set up this computer, so nobody else gets it. */
+export async function ownMasterData(): Promise<MasterData> {
+  await requireThisComputer();
+  return loadMasterData();
 }
 
 /** "JANE MARIE DOE" -> "Jane Marie Doe". */

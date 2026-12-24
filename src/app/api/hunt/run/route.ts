@@ -7,6 +7,7 @@ import type { NodeId } from "@/lib/hunt/types";
 import { z } from "zod";
 import * as repo from "@/lib/repo";
 import { getConfig } from "@/lib/settings";
+import { NOT_YOURS, ownsThisComputer } from "@/lib/this-computer";
 
 const NODE_IDS = [
   "start", "linkedin_guest", "linkedin_login", "remote", "kalibrr", "jobstreet", "glints", "web", "threads", "threads_login",
@@ -24,7 +25,8 @@ const bodySchema = z
 
 /** Run buttons on the hunt graph. Enqueues a worker task; the worker takes the real lock. */
 export async function POST(request: Request) {
-  if (!(await getCurrentUser())) return Response.json({ error: "Authentication required" }, { status: 401 });
+  const user = await getCurrentUser();
+  if (!user) return Response.json({ error: "Authentication required" }, { status: 401 });
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Bad request" }, { status: 400 });
   const body = parsed.data;
@@ -65,6 +67,7 @@ export async function POST(request: Request) {
       break;
     default:
       if (!body.site) return Response.json({ error: "site must be threads or linkedin" }, { status: 400 });
+      if (!(await ownsThisComputer(user.id))) return Response.json({ error: NOT_YOURS }, { status: 403 });
       taskId = await repo.enqueueTask("signin", { site: body.site });
   }
   return Response.json({ taskId }, { status: 202 });
