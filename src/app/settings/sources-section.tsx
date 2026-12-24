@@ -186,7 +186,7 @@ function Accounts({ fallback, onChange, initial }: { fallback: Extra["sessionFal
               <SiteLogo name={name} size={36} />
               <div className="min-w-0 flex-1">
                 <div className="text-[15px] leading-[21px] font-semibold">{name}</div>
-                <div className="text-[14px] leading-5 text-muted-foreground">{state}{risk && !st?.signedInAt && !st?.neededAt ? `. ${risk}` : ""}</div>
+                <div suppressHydrationWarning className="text-[14px] leading-5 text-muted-foreground">{`${state}${risk && !st?.signedInAt && !st?.neededAt ? `. ${risk}` : ""}`}</div>
               </div>
               {!st?.signedInAt && (
                 <button type="button" className="btn btn-primary" disabled={pending || !info.local} aria-label={`Login ke ${name}`} onClick={() => start(async () => {
@@ -346,7 +346,7 @@ function SourceDetails({ stats, minScore }: { stats: SourceStat[]; minScore: num
                   <td data-label="Rata-rata">{s.avgScore == null ? "–" : `${s.avgScore}%`}</td>
                   <td data-label="Tertinggi">{s.maxScore == null ? "–" : `${s.maxScore}%`}</td>
                   <td data-label="Cocok" className={s.good ? "font-semibold text-success" : "text-muted-foreground"}>{num(s.good)}</td>
-                  <td data-label="Terakhir" className="whitespace-nowrap text-muted-foreground">{fmtDate(s.lastSeen)}</td>
+                  <td data-label="Terakhir" suppressHydrationWarning className="whitespace-nowrap text-muted-foreground">{fmtDate(s.lastSeen)}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,7 +1,7 @@
 import { Check, ChevronDown, CircleX, ExternalLink, Plus, Search, Star } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { setJobStage, toggleStar } from "@/app/actions";
+import { setJobStage, setStar } from "@/app/actions";
 import { ApplyButton } from "@/components/apply-button";
 import { ActionButton, TaskButton } from "@/components/client";
 import { Popover, POPOVER_ITEM } from "@/components/popover";
@@ -9,7 +9,7 @@ import { Banner, CompanyLogo, EmptyState, num, PageHead, Score, StageBadge, Tabs
 import { appliedRoleKeys, bestMatches, fitFor } from "@/lib/best-matches";
 import { FIRST_DIR, readQuery, readSort, SORT_KEYS, sortJobs, type SortKey } from "@/lib/job-sort";
 import { pay, place, skipReason } from "@/lib/job-text";
-import type { QuickFit } from "@/lib/quick-fit";
+import { NO_FIT, type QuickFit } from "@/lib/quick-fit";
 import { activeRun } from "@/lib/hunt/store";
 import * as repo from "@/lib/repo";
 import { roleKey } from "@/lib/role-key";
@@ -79,8 +79,9 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
           .filter((j) => tab.key !== "new" || !matchIds.has(j.id))
           .map((j) => {
             // Skipped rows never show an estimate; don't spend time computing one.
-            if (j.stage === "skipped") return { ...j, fit: { score: 0, matched: [], gaps: [] }, rank: j.score ?? -2 };
-            const f = fit(j);
+            if (j.stage === "skipped") return { ...j, fit: NO_FIT, rank: j.score ?? -2 };
+            // Only an unrated job shows its estimate, and reading thousands of ads for the others is slow.
+            const f = j.score == null ? fit(j) : NO_FIT;
             // A repost of a role you already applied to is not a lead: say so and sink it.
             if (["new", "shortlisted"].includes(j.stage) && applied.has(roleKey(j))) return { ...j, fit: f, rank: -1, repost: true };
             return { ...j, fit: f, rank: j.score ?? f.score };
@@ -323,7 +324,7 @@ function RowIcons({ job: j, at }: { job: Row; at: string }) {
   return (
     <>
       {j.url && <a href={j.url} target="_blank" rel="noreferrer" className={ICON_BTN} aria-label={`Buka iklan aslinya: ${at} (tab baru)`} title="Buka iklan aslinya"><ExternalLink aria-hidden className="size-4" strokeWidth={1.7} /></a>}
-      <ActionButton action={toggleStar.bind(null, j.id)} className={ICON_BTN} label={`Simpan ${at}`} pressed={!!j.starred}>
+      <ActionButton action={setStar.bind(null, j.id, !j.starred)} className={ICON_BTN} label={`Simpan ${at}`} pressed={!!j.starred}>
         <Star aria-hidden className={`size-4 ${j.starred ? "fill-amber-400 text-amber-500" : ""}`} strokeWidth={1.7} />
       </ActionButton>
     </>
@@ -335,9 +336,9 @@ function RowButtons({ job: j, at, open }: { job: Row; at: string; open: boolean 
   return (
     <div className="flex items-center gap-2 max-[1099px]:grid max-[1099px]:w-full max-[1099px]:auto-cols-fr max-[1099px]:grid-flow-col">
       {(open || j.stage === "ready") && (
-        <ActionButton action={setJobStage.bind(null, j.id, "skipped", "Skipped manually")} className={`btn ${size}`} label={`Lewati ${at}`}>Lewati</ActionButton>
+        <ActionButton action={setJobStage.bind(null, j.id, "skipped", "Skipped manually", j.stage)} className={`btn ${size}`} label={`Lewati ${at}`}>Lewati</ActionButton>
       )}
-      {j.stage === "skipped" && <ActionButton action={setJobStage.bind(null, j.id, "new", "Restored")} className={`btn ${size}`} label={`Balikin ${at}`}>Balikin</ActionButton>}
+      {j.stage === "skipped" && <ActionButton action={setJobStage.bind(null, j.id, "new", "Restored", j.stage)} className={`btn ${size}`} label={`Balikin ${at}`}>Balikin</ActionButton>}
       {open && (j.score != null
         ? <ApplyButton job={{ id: j.id, title: j.title, company: j.company, score: j.score }} className={`btn btn-primary ${size}`} />
         : <TaskButton type="score" payload={{ jobIds: [j.id] }} className={`btn btn-primary ${size}`} label={`Nilai ${at}`}>Nilai</TaskButton>)}

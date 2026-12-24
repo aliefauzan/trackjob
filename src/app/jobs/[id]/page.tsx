@@ -2,7 +2,7 @@ import { BookOpen, ChevronRight, ExternalLink, RefreshCw, Star } from "lucide-re
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { setJobStage, toggleStar } from "@/app/actions";
+import { setJobStage, setStar } from "@/app/actions";
 import { ApplyButton, MarkSentButton, OpenFormButton } from "@/components/apply-button";
 import { ApplyRunCard } from "@/components/apply-run-card";
 import { ActionButton, PostedAgo, TaskButton } from "@/components/client";
@@ -137,10 +137,10 @@ function HeaderActions({ job, dialogJob, formUrl }: { job: JobRow; dialogJob: Di
       <JobMenu job={dialogJob} />
       {UNDECIDED.includes(job.stage) && (
         <>
-          <ActionButton action={toggleStar.bind(null, job.id)} pressed={!!job.starred} className="btn btn-lg max-md:hidden md:order-2">
+          <ActionButton action={setStar.bind(null, job.id, !job.starred)} pressed={!!job.starred} className="btn btn-lg max-md:hidden md:order-2">
             <Star aria-hidden className={`size-4 ${job.starred ? "fill-amber-400 text-amber-500" : ""}`} strokeWidth={1.8} /> {job.starred ? "Disimpan" : "Simpan"}
           </ActionButton>
-          <ActionButton action={setJobStage.bind(null, job.id, "skipped", "Skipped manually")} className={`btn btn-lg md:order-1 ${grow}`}>Lewati</ActionButton>
+          <ActionButton action={setJobStage.bind(null, job.id, "skipped", "Skipped manually", job.stage)} className={`btn btn-lg md:order-1 ${grow}`}>Lewati</ActionButton>
           <ApplyButton job={apply} className={`btn btn-primary btn-lg order-3 ${grow}`} />
         </>
       )}
@@ -150,7 +150,7 @@ function HeaderActions({ job, dialogJob, formUrl }: { job: JobRow; dialogJob: Di
           <MarkSentButton job={apply} className={`btn btn-primary btn-lg ${grow}`} />
         </>
       )}
-      {job.stage === "skipped" && <ActionButton action={setJobStage.bind(null, job.id, "new", "Restored")} className={`btn btn-primary btn-lg ${grow}`}>Balikin ke Loker</ActionButton>}
+      {job.stage === "skipped" && <ActionButton action={setJobStage.bind(null, job.id, "new", "Restored", job.stage)} className={`btn btn-primary btn-lg ${grow}`}>Balikin ke Loker</ActionButton>}
       {!UNDECIDED.includes(job.stage) && !["ready", "skipped"].includes(job.stage) && <StageButton job={dialogJob} className={`btn btn-lg ${grow}`} />}
     </div>
   );

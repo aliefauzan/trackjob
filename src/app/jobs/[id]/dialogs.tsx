@@ -2,7 +2,7 @@
 
 import { Check, ChevronDown, Ellipsis, ExternalLink, ListChecks, Loader2, Pencil, Star, Trash2, X } from "lucide-react";
 import { Fragment, useState, useTransition, type ReactNode } from "react";
-import { addNote, deleteJob, setJobStage, toggleStar, updateJobDetails } from "@/app/actions";
+import { addNote, deleteJob, setJobStage, setStar, updateJobDetails } from "@/app/actions";
 import { ActionButton } from "@/components/client";
 import { Modal } from "@/components/modal";
 import { reach, reachError } from "@/components/offline";
@@ -49,7 +49,7 @@ function StageDialog({ job, open, onClose }: { job: DialogJob; open: boolean; on
                   if (on) return onClose();
                   setPicked(s);
                   start(async () => {
-                    const failed = reachError(await reach(setJobStage(job.id, s)));
+                    const failed = reachError(await reach(setJobStage(job.id, s, undefined, job.stage)));
                     setError(failed);
                     if (!failed) onClose();
                   });
@@ -217,7 +217,7 @@ export function JobMenu({ job, className = "btn btn-lg w-10 px-0" }: { job: Dial
       <Popover label="Pilihan lain" className={className} trigger={<Ellipsis aria-hidden className="size-4" />} width="w-60" side="left-0 md:right-0 md:left-auto">
         <button type="button" className={POPOVER_ITEM} onClick={() => setDialog("stage")}><ListChecks aria-hidden className="size-4" /> Ganti tahap</button>
         <button type="button" className={POPOVER_ITEM} onClick={() => setDialog("edit")}><Pencil aria-hidden className="size-4" /> Ubah info</button>
-        <ActionButton action={toggleStar.bind(null, job.id)} pressed={!!job.starred} className={POPOVER_ITEM}>
+        <ActionButton action={setStar.bind(null, job.id, !job.starred)} pressed={!!job.starred} className={POPOVER_ITEM}>
           <Star aria-hidden className={`size-4 ${job.starred ? "fill-amber-400 text-amber-500" : ""}`} /> {job.starred ? "Batal simpan" : "Simpan"}
         </ActionButton>
         {job.url && <a href={job.url} target="_blank" rel="noreferrer" className={POPOVER_ITEM}><ExternalLink aria-hidden className="size-4" /> Buka iklan aslinya</a>}

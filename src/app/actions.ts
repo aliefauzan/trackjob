@@ -105,8 +105,18 @@ export async function cancelTask(id: number) {
 // --- Jobs ------------------------------------------------------------------
 
 
-export async function setJobStage(jobId: number, stage: Stage, message?: string) {
+/** `seen` is the stage the button was drawn for. A tab left open must not undo what happened to the job since. */
+export async function setJobStage(jobId: number, stage: Stage, message?: string, seen?: Stage) {
   if (!STAGES.includes(stage)) throw new Error("Invalid stage");
+  if (seen) {
+    const now = (await repo.getJob(jobId))?.stage;
+    // New to Terpilih is the AI rating at work, not a decision.
+    const same = (a: Stage | undefined, b: Stage) => a === b || (a != null && [a, b].every((s) => s === "new" || s === "shortlisted"));
+    if (!same(now, seen)) {
+      refresh();
+      return { ok: false as const, error: now ? `Nggak jadi disimpan: loker ini sudah pindah ke ${STAGE_LABEL[now]}. Halamannya sudah diperbarui.` : JOB_GONE };
+    }
+  }
   // Also after a rejection by mistake: the follow-up went away with it.
   await (stage === "applied" ? markSent(jobId, message) : changeStage(jobId, stage, message));
   refresh();
@@ -197,9 +207,9 @@ export async function addNote(jobId: number, formData: FormData) {
   refresh();
 }
 
-export async function toggleStar(jobId: number) {
-  const job = await repo.getJob(jobId);
-  if (job) await repo.updateJob(jobId, { starred: job.starred ? 0 : 1 });
+/** Takes what the button promised, not "the other way round": the star may have changed in another tab. */
+export async function setStar(jobId: number, on: boolean) {
+  await repo.updateJob(jobId, { starred: on ? 1 : 0 });
   refresh();
 }
 
