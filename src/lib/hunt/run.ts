@@ -16,7 +16,7 @@ import { refilterJobs } from "../refilter";
 import { formatDuration, taskProgress } from "../task-progress";
 import { stoppedLine, stoppedNote, trackStates, type TrackedReporter } from "./lifecycle";
 import { StopRequested, type Reporter } from "./reporter";
-import { resolveScrapeOverrides } from "./scrape-args";
+import { parseArgs, resolveScrapeOverrides } from "./scrape-args";
 import { finishRun } from "./store";
 import type { NodeId, RunOrigin, RunStatus, StopReason } from "./types";
 
@@ -37,7 +37,7 @@ export interface HuntBest {
   id: number;
   title: string;
   company: string;
-  location: string;
+  location: string | null;
   score: number | null;
   source: string;
 }
@@ -48,7 +48,12 @@ export interface HuntSummary {
   best: HuntBest[];
 }
 
-/** `pnpm hunt` flags: --within, --top, --no-score, --no-refilter; everything after `--` goes to scrape. */
+const HUNT_FLAGS = ["--within", "--top", "--no-score", "--no-refilter"];
+
+/**
+ * `pnpm hunt` flags: --within, --top, --no-score, --no-refilter; everything after `--` goes to scrape.
+ * A wrong flag fails here: a hunt takes half an hour, and "--only threads" without the `--` searched every site.
+ */
 export function parseHuntArgs(argv: string[]): HuntOptions {
   const dashdash = argv.indexOf("--");
   const own = dashdash === -1 ? argv : argv.slice(0, dashdash);
@@ -60,13 +65,21 @@ export function parseHuntArgs(argv: string[]): HuntOptions {
     if (!v || v.startsWith("--")) throw new Error(`${name} needs a value, e.g. ${name} ${fallback}`);
     return v;
   };
-  return {
+  for (const [i, a] of own.entries()) {
+    if (HUNT_FLAGS.includes(a) || (i > 0 && ["--within", "--top"].includes(own[i - 1]))) continue;
+    throw new Error(`Unknown flag: ${a}. pnpm hunt takes ${HUNT_FLAGS.join(", ")}. Flags of pnpm scrape go after "--", e.g. pnpm hunt -- --only threads`);
+  }
+  const top = Number(value("--top", String(DEFAULT_HUNT_OPTIONS.top)));
+  if (!Number.isInteger(top) || top < 1) throw new Error("--top must be a whole number, 1 or more");
+  const options: HuntOptions = {
     within: value("--within", DEFAULT_HUNT_OPTIONS.within),
     score: !own.includes("--no-score"),
     refilter: !own.includes("--no-refilter"),
-    top: Number(value("--top", String(DEFAULT_HUNT_OPTIONS.top))) || DEFAULT_HUNT_OPTIONS.top,
+    top,
     scrapeExtra,
   };
+  parseArgs(huntScrapeArgs(options));
+  return options;
 }
 
 /** The scrape flags a hunt uses: Threads is on unless the run is narrowed with --only / --linkedin. */
@@ -233,24 +246,25 @@ async function rateStep(opts: HuntOptions, progress: Progress, t: TrackedReporte
   }
 }
 
-/** What is new in this run: count per source and the best matches. */
-async function whatsNew(opts: HuntOptions, progress: Progress, owner: string, since: string) {
+/** What is new in this run: count per source and the best matches. Not the jobs that came in another way meanwhile. */
+async function whatsNew(opts: HuntOptions, progress: Progress, owner: string, since: string, runId: number | null) {
   const sql = getDb();
+  const mine = runId != null ? sql`hunt_run_id = ${runId}` : sql`scraped_at >= ${since}`;
   const rows = await sql<{ source: string; n: number }[]>`
     select source, count(*)::int as n from jobs
-    where owner_id = ${owner} and scraped_at >= ${since} and filter_reason is null and stage in ('new','shortlisted')
+    where owner_id = ${owner} and ${mine} and filter_reason is null and stage in ('new','shortlisted')
     group by source order by n desc`;
   const total = rows.reduce((a, r) => a + r.n, 0);
   progress(total ? `${total} new jobs: ${rows.map((r) => `${r.source} ${r.n}`).join(", ")}` : "No new jobs this run.");
   const best = await sql<HuntBest[]>`
     select id, title, company, location, score, source from jobs
-    where owner_id = ${owner} and scraped_at >= ${since} and filter_reason is null and stage in ('new','shortlisted')
+    where owner_id = ${owner} and ${mine} and filter_reason is null and stage in ('new','shortlisted')
     order by score desc nulls last, posted_at desc nulls last limit ${opts.top}`;
   if (best.length) {
     progress(best.some((b) => b.score !== null) ? "\nBest matches:" : "\nNewest (not rated yet):");
     const appUrl = localAppUrl();
     for (const b of best) {
-      progress(`  ${b.score !== null ? String(b.score).padStart(3) : "  –"}  ${b.title} — ${b.company} · ${b.location} [${b.source}]  ${appUrl}/jobs/${b.id}`);
+      progress(`  ${b.score !== null ? String(b.score).padStart(3) : "  –"}  ${b.title} — ${b.company} · ${b.location ?? "location not stated"} [${b.source}]  ${appUrl}/jobs/${b.id}`);
     }
   }
   return { perSource: Object.fromEntries(rows.map((r) => [r.source, r.n])) as Record<string, number>, best: [...best], total };
@@ -346,7 +360,7 @@ export async function runHunt(opts: HuntOptions, progress: Progress, reporter: R
     const shortlist = t.node("shortlist");
     shortlist.state("running");
     try {
-      summary = await whatsNew(opts, progress, owner, since);
+      summary = await whatsNew(opts, progress, owner, since, t.runId);
       for (const b of summary.best) shortlist.job(b.id);
       shortlist.state("done", undefined, { total: summary.total, perSource: summary.perSource });
     } catch (e) {
@@ -366,7 +380,7 @@ export async function runHunt(opts: HuntOptions, progress: Progress, reporter: R
     // Still show what was saved before the stop.
     if (!summary && owner) {
       step(5, "What's new");
-      summary = await whatsNew(opts, progress, owner, since).catch(() => null);
+      summary = await whatsNew(opts, progress, owner, since, t.runId).catch(() => null);
     }
     await finish("stopped", {}, e.reason);
     return { status: "stopped", perSource: summary?.perSource ?? {}, best: summary?.best ?? [] };

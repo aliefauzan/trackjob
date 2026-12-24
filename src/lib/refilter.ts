@@ -1,9 +1,10 @@
 import { getConfig } from "./settings";
 import { getDb } from "./db";
-import { filterReason } from "./filters";
+import { addedByHand, filterReason } from "./filters";
 import { noopReporter, type Reporter } from "./hunt/reporter";
 import { fetchDetail, politeDelay, RateLimitedError } from "./scraper/linkedin";
 import { isThreadsJobPost, threadsPostedAt } from "./scraper/sources";
+import { openChrome } from "./scraper/chrome";
 import { closedReason } from "./scraper/full-ads";
 
 export type Progress = (msg: string) => void;
@@ -35,12 +36,12 @@ export function jobPostingDates(html: string): { postedAt: string | null; validT
   return { postedAt: ok(posted) ? new Date(posted!).toISOString() : null, validThrough: ok(valid) ? valid!.slice(0, 10) : null };
 }
 
-type Row = { id: number; source: string; external_id: string; url: string; title: string; company: string; description_text: string | null; seniority: string | null; posted_at: string | null };
+type Row = { id: number; source: string; external_id: string; url: string; title: string; company: string; description_text: string | null; seniority: string | null; posted_at: string | null; search_query: string | null };
 
 /**
  * Re-check jobs still waiting for review (stage new / shortlisted) and move the old, closed or
  * filtered ones to Skipped. Must run inside `runAsOwner`. A `StopRequested` from the reporter
- * propagates before anything is written.
+ * propagates; what was found before it stays saved (a full check opens hundreds of pages).
  */
 export async function refilterJobs(opts: RefilterOptions, progress: Progress, reporter: Reporter = noopReporter): Promise<RefilterResult> {
   const { days, sinceHours, dry, open, checkLinkedin, runId } = opts;
@@ -51,16 +52,19 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
   const sql = getDb();
   const cfg = await getConfig("search");
   const rows = await sql<Row[]>`
-    select id, source, external_id, url, title, company, description_text, seniority, posted_at::text
+    select id, source, external_id, url, title, company, description_text, seniority, posted_at::text, search_query
     from jobs where stage in ('new', 'shortlisted')
     ${sinceHours > 0 ? sql`and scraped_at > now() - make_interval(hours => ${sinceHours})` : sql``}
     ${runId != null ? sql`and hunt_run_id = ${runId}` : sql``}
     order by id`;
   const skip = new Map<number, string>();
   const tally: Record<string, number> = {};
-  const mark = (id: number, reason: string) => {
+  // Saved at once: a check that is stopped, or a closed terminal, must not lose an hour of work.
+  // Only jobs still waiting for review: one you moved on (tailored, applied…) while this ran stays put.
+  const mark = async (id: number, reason: string) => {
     if (skip.has(id)) return;
     skip.set(id, reason);
+    if (!dry) await sql`update jobs set stage = 'skipped', filter_reason = ${reason}, stage_updated_at = now() where id = ${id} and stage in ('new', 'shortlisted')`;
     const key = reason.startsWith("posted") ? "too old" : reason.split(" (")[0];
     tally[key] = (tally[key] ?? 0) + 1;
   };
@@ -72,14 +76,15 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
       r.posted_at = threadsPostedAt(r.external_id);
       if (r.posted_at && !dry) await sql`update jobs set posted_at = ${r.posted_at} where id = ${r.id}`;
     }
-    if (r.posted_at && Date.now() - new Date(r.posted_at).getTime() > days * 86_400_000) mark(r.id, `posted over ${days} days ago`);
+    if (r.posted_at && Date.now() - new Date(r.posted_at).getTime() > days * 86_400_000) await mark(r.id, `posted over ${days} days ago`);
   }
 
   // 2. Current filters, and Threads posts that are not tech job ads.
   for (const r of rows) {
     await reporter.checkStop();
+    if (addedByHand(r)) continue;
     const reason = filterReason(r, cfg) ?? (r.source === "threads" ? isThreadsJobPost(r) : null);
-    if (reason) mark(r.id, reason);
+    if (reason) await mark(r.id, reason);
   }
 
   // 3. Closed postings.
@@ -91,10 +96,11 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
       await reporter.checkStop();
       // One graph event per posting, so a long check does not look dead.
       node.progress(`Checking LinkedIn postings ${i + 1}/${linkedin.length}`);
+      if (i && i % 25 === 0) progress(`  ${i} of ${linkedin.length} checked`);
       try {
         const d = await fetchDetail(r.external_id);
-        if (!d) mark(r.id, "posting removed");
-        else if (d.closed) mark(r.id, "no longer accepting applications");
+        if (!d) await mark(r.id, "posting removed");
+        else if (d.closed) await mark(r.id, "no longer accepting applications");
       } catch (e) {
         if (e instanceof RateLimitedError) {
           rateLimited = true;
@@ -111,14 +117,14 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
     if (others.length) {
       progress(`Checking ${others.length} Glints/JobStreet/Kalibrr postings in headless Chrome…`);
       node.progress(`Checking ${others.length} Glints/JobStreet/Kalibrr postings`);
-      const { chromium } = await import("playwright");
-      const browser = await chromium.launch({ headless: true, channel: "chrome" }).catch(() => chromium.launch({ headless: true }));
+      const browser = await openChrome();
       try {
         // A desktop Chrome user agent: Glints' firewall answers 403 to the headless default.
         const page = await browser.newPage({ userAgent: UA, locale: "en-US" });
         for (const [i, r] of others.entries()) {
           await reporter.checkStop();
           node.progress(`Checking Glints/JobStreet/Kalibrr postings ${i + 1}/${others.length}`);
+          if (i && i % 25 === 0) progress(`  ${i} of ${others.length} checked`);
           try {
             const res = await page.goto(r.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
             await page.waitForTimeout(2_500);
@@ -130,9 +136,9 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
               if (!dry) await sql`update jobs set posted_at = ${postedAt} where id = ${r.id}`;
             }
             const closed = closedReason(res?.status() ?? null, title, text);
-            if (closed) mark(r.id, closed);
-            else if (validThrough && validThrough < new Date().toISOString().slice(0, 10)) mark(r.id, "no longer accepting applications");
-            else if (r.posted_at && Date.now() - new Date(r.posted_at).getTime() > days * 86_400_000) mark(r.id, `posted over ${days} days ago`);
+            if (closed) await mark(r.id, closed);
+            else if (validThrough && validThrough < new Date().toISOString().slice(0, 10)) await mark(r.id, "no longer accepting applications");
+            else if (r.posted_at && Date.now() - new Date(r.posted_at).getTime() > days * 86_400_000) await mark(r.id, `posted over ${days} days ago`);
           } catch (e) {
             // A page that will not load is left as it is.
             errors++;
@@ -146,10 +152,6 @@ export async function refilterJobs(opts: RefilterOptions, progress: Progress, re
   }
 
   await reporter.checkStop();
-  if (!dry) {
-    // Only jobs still waiting for review: one you moved on (tailored, applied…) while this ran stays put.
-    for (const [id, reason] of skip) await sql`update jobs set stage = 'skipped', filter_reason = ${reason}, stage_updated_at = now() where id = ${id} and stage in ('new', 'shortlisted')`;
-  }
   progress(`${dry ? "Would skip" : "Skipped"} ${skip.size} of ${rows.length}: ${JSON.stringify(tally)}`);
 
   const result: RefilterResult = { checked: rows.length, tally, unchanged: rows.length - skip.size };

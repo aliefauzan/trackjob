@@ -12,6 +12,7 @@
  */
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
+import { readFlags } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { enrichLinkedin } from "../lib/enrich";
 import { busyMessage, runIdFromEnv, withRun } from "../lib/hunt/lifecycle";
@@ -19,9 +20,8 @@ import { RunBusyError } from "../lib/hunt/store";
 
 nextEnv.loadEnvConfig(process.cwd());
 
-const all = process.argv.includes("--all");
-
 async function main() {
+  const all = !!readFlags(process.argv.slice(2), { switches: ["--all"] })["--all"];
   const sql = getDb();
   const [owner] = await sql<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
   if (!owner) throw new Error("No user found. Sign in once first.");
@@ -34,7 +34,7 @@ async function main() {
 main()
   .catch((error) => {
     if (error instanceof RunBusyError) console.log(busyMessage(error.run));
-    else console.error(error);
+    else console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
   })
   .finally(() => closeDb());

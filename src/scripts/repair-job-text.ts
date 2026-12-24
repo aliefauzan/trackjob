@@ -12,6 +12,7 @@
  * Usage: pnpm repair:text [--dry]
  */
 import nextEnv from "@next/env";
+import { readFlags } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { htmlToText } from "../lib/scraper/linkedin";
 import { jobPostingFromText, postHeadline, postTitle } from "../lib/scraper/sources";
@@ -23,7 +24,7 @@ nextEnv.loadEnvConfig(process.cwd());
 type Row = { id: number; source: string; url: string; title: string; company: string; location: string | null; description_html: string | null; description_text: string | null; salary: string | null; posted_at: string | null };
 
 async function main() {
-  const dry = process.argv.includes("--dry");
+  const dry = !!readFlags(process.argv.slice(2), { switches: ["--dry"] })["--dry"];
   const db = getDb();
   const tally = { mojibake: 0, remoteokSalary: 0, jsonLd: 0, postTitle: 0, webFields: 0, repeatedText: 0 };
   const save = async (id: number, patch: Partial<Row>) => {

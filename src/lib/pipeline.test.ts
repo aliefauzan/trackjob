@@ -4,6 +4,7 @@ import type { NodeId, NodeStatus } from "./hunt/types";
 
 const m = vi.hoisted(() => ({
   autoScore: true,
+  fetchExtraSources: vi.fn(async () => {}),
   listJobs: vi.fn(async (): Promise<unknown[]> => []),
   getJob: vi.fn(),
   saveMatch: vi.fn(async () => {}),
@@ -37,12 +38,12 @@ vi.mock("./repo", () => ({
   jobExists: vi.fn(), findDuplicate: vi.fn(), insertJob: vi.fn(),
 }));
 vi.mock("./scraper/linkedin", () => ({ searchPage: async () => [], fetchDetail: vi.fn(), politeDelay: async () => {}, RateLimitedError: class extends Error {} }));
-vi.mock("./scraper/sources", () => ({ fetchExtraSources: async () => {} }));
+vi.mock("./scraper/sources", () => ({ fetchExtraSources: m.fetchExtraSources }));
 vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, declaredSkills: async () => "<declared_skills>Terraform</declared_skills>", portfolioEvidence: vi.fn() }));
 vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv", tailorForJob: m.tailorForJob }));
 
 import { AssistantError } from "./llm/cli";
-import { runPipeline, scoreJobs } from "./pipeline";
+import { runPipeline, scoreJobs, scrape } from "./pipeline";
 
 function fakeReporter() {
   const states: { node: NodeId; status: NodeStatus }[] = [];
@@ -68,6 +69,16 @@ beforeEach(() => {
   m.scoreJob.mockImplementation(async (j: { id: number }) => ({ score: j.id === 1 ? 90 : 40 }));
   m.latestDocument.mockResolvedValue({ id: 1 });
   m.addEvent.mockResolvedValue(undefined);
+});
+
+describe("scrape", () => {
+  it("--linkedin reads no other site, also no career pages", async () => {
+    m.fetchExtraSources.mockClear();
+    await scrape(() => {}, { linkedinOnly: true });
+    expect(m.fetchExtraSources).not.toHaveBeenCalled();
+    await scrape(() => {});
+    expect(m.fetchExtraSources).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("runPipeline reporting", () => {

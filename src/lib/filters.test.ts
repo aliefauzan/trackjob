@@ -26,6 +26,13 @@ describe("requiredYears", () => {
     expect(requiredYears("Pengalaman 1 s/d 5 tahun sebagai programmer")?.years).toBe(1);
   });
 
+  it("does not read the company's own age as a requirement", () => {
+    expect(requiredYears("We are an IT consulting company with more than 10 years of consolidated experience in the sector.")).toBeNull();
+    expect(requiredYears("We have over 12 years of industry experience.")).toBeNull();
+    expect(requiredYears("We are looking for a developer with more than 5 years of experience.")?.years).toBe(5);
+    expect(requiredYears("You worked at a product company. At least 5 years of professional experience.")?.years).toBe(5);
+  });
+
   it("ignores an upper limit", () => {
     expect(requiredYears("IPK min. 2,75 serta masa studi S1 max. 6 tahun. Lebih disukai memiliki pengalaman")).toBeNull();
   });
@@ -53,6 +60,13 @@ describe("requiredYears", () => {
 });
 
 describe("filterReason", () => {
+  it("knows the Indonesian Staff, a plain employee, from the Staff level", () => {
+    const c = cfg({ excludeTitleKeywords: ["Staff"] });
+    const reason = (title: string) => filterReason({ title, company: "Acme" }, c);
+    for (const t of ["Staff IT Programmer", "Fullstack Developer Staff", "Web & IT Staff", "STAFF IT (Programmer)"]) expect(reason(t)).toBeNull();
+    for (const t of ["Staff Software Engineer", "Staff Backend Developer", "Web Staff Engineer", "IT Staff Software Engineer", "Kitchen Staff (Cloud Kitchen)"]) expect(reason(t)).toBe('title contains "Staff"');
+  });
+
   const job = { title: "iOS Developer", company: "Acme", description_text: "Swift and SwiftUI. 1 year of experience.", seniority: "Entry level" };
 
   it("passes a job that matches no rule", () => {

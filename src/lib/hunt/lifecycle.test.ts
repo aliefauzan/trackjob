@@ -5,13 +5,14 @@ const m = vi.hoisted(() => ({
   finishRun: vi.fn(async () => {}),
   appendEvents: vi.fn(async () => {}),
   isStopRequested: vi.fn(async () => false),
+  requestStop: vi.fn(async () => {}),
   stopReason: vi.fn(async () => null),
 }));
 vi.mock("./store", async () => {
   const actual = await vi.importActual<typeof import("./store")>("./store");
-  return { RunBusyError: actual.RunBusyError, acquireRun: m.acquireRun, finishRun: m.finishRun, appendEvents: m.appendEvents, isStopRequested: m.isStopRequested, stopReason: m.stopReason };
+  return { RunBusyError: actual.RunBusyError, acquireRun: m.acquireRun, finishRun: m.finishRun, appendEvents: m.appendEvents, isStopRequested: m.isStopRequested, requestStop: m.requestStop, stopReason: m.stopReason };
 });
-vi.mock("../auth", () => ({ currentOwnerId: async () => "owner-1" }));
+vi.mock("../auth", () => ({ currentOwnerId: async () => "owner-1", runAsOwner: (_id: string, fn: () => unknown) => fn() }));
 vi.mock("../db", () => ({ getDb: vi.fn() }));
 
 import { busyMessage, runIdFromEnv, stopSignalHandler, trackStates, withRun } from "./lifecycle";
@@ -125,6 +126,21 @@ describe("withRun", () => {
     expect(m.acquireRun).not.toHaveBeenCalled();
     expect(m.finishRun).not.toHaveBeenCalled();
     expect(m.appendEvents).toHaveBeenCalledWith(33, expect.any(Array));
+  });
+
+  it("closes a terminal run when its window is closed", async () => {
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => {}) as never);
+    const before = process.listenerCount("SIGHUP");
+    let end = () => {};
+    const done = withRun({ kind: "scrape", origin: "terminal" }, () => new Promise<void>((r) => (end = r)));
+    await vi.waitFor(() => expect(process.listenerCount("SIGHUP")).toBe(before + 1));
+    process.emit("SIGHUP");
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(129));
+    expect(m.finishRun).toHaveBeenCalledWith(9, "stopped", { note: "quit from the terminal" });
+    end();
+    await done;
+    expect(process.listenerCount("SIGHUP")).toBe(before);
+    exit.mockRestore();
   });
 
   it("passes RunBusyError through", async () => {

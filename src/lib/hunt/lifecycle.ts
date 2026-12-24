@@ -2,8 +2,9 @@
  * Run lifecycle shared by the hunt runner, the scripts and the worker: take the one-run lock,
  * report through a buffered reporter, and always close the run (and any node left running).
  */
+import { currentOwnerId, runAsOwner } from "../auth";
 import { dbReporter, StopRequested, type NodeReporter, type Reporter } from "./reporter";
-import { acquireRun, finishRun } from "./store";
+import { acquireRun, finishRun, requestStop } from "./store";
 import type { HuntRun, NodeId, NodeStatus, RunKind, RunOrigin, StopReason } from "./types";
 
 type Progress = (msg: string) => void;
@@ -89,6 +90,7 @@ export async function withRun<T>(spec: RunSpec, fn: (reporter: TrackedReporter) 
   const attached = spec.attachTo != null;
   const runId = attached ? spec.attachTo! : (await acquireRun(spec.kind, spec.origin, spec.params ?? {}, spec.taskId)).id;
   const reporter = trackStates(dbReporter(runId));
+  const unwatch = !attached && spec.origin === "terminal" ? await watchQuit(runId, reporter, progress) : undefined;
   try {
     const result = await fn(reporter);
     await reporter.flush();
@@ -105,6 +107,8 @@ export async function withRun<T>(spec: RunSpec, fn: (reporter: TrackedReporter) 
     if (!stopped) throw e;
     progress?.(stoppedLine(runId, reason));
     return { runId, status: "stopped", result: null };
+  } finally {
+    unwatch?.();
   }
 }
 
@@ -123,10 +127,11 @@ export interface StopSignalDeps {
 
 /**
  * Signal handling for a terminal run. The first Ctrl-C asks for a stop at the next checkpoint. A
- * second Ctrl-C, or SIGTERM, closes the run as `stopped` (waiting 2 s at most) and exits with
- * 130 (SIGINT) or 143 (SIGTERM), so the run does not stay open until it counts as dead.
+ * second Ctrl-C, SIGTERM, or SIGHUP (the terminal window was closed) closes the run as `stopped`
+ * (waiting 2 s at most) and exits with 130, 143 or 129, so the run does not stay open until it
+ * counts as dead.
  */
-export function stopSignalHandler(deps: StopSignalDeps): (signal: "SIGINT" | "SIGTERM") => Promise<void> {
+export function stopSignalHandler(deps: StopSignalDeps): (signal: QuitSignal) => Promise<void> {
   let interrupted = false;
   let quitting = false;
   const quit = async (code: number) => {
@@ -151,6 +156,33 @@ export function stopSignalHandler(deps: StopSignalDeps): (signal: "SIGINT" | "SI
       await deps.requestStop().catch(() => quit(130));
       return;
     }
-    await quit(signal === "SIGTERM" ? 143 : 130);
+    await quit(QUIT_CODES[signal]);
+  };
+}
+
+const QUIT_CODES = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
+export type QuitSignal = keyof typeof QUIT_CODES;
+
+/**
+ * Closes the run of this terminal when the user quits it. Without this, every later hunt is refused
+ * for 10 minutes ("Another hunt is running"). Returns how to stop watching. Call inside `runAsOwner`.
+ */
+export async function watchQuit(runId: number, reporter: Pick<Reporter, "flush">, log: Progress = () => {}): Promise<() => void> {
+  const ownerId = await currentOwnerId();
+  const onSignal = stopSignalHandler({
+    requestStop: () => runAsOwner(ownerId, () => requestStop(runId)),
+    flush: () => reporter.flush(),
+    finishStopped: () => runAsOwner(ownerId, () => finishRun(runId, "stopped", { note: "quit from the terminal" })),
+    log,
+    exit: (code) => process.exit(code),
+  });
+  const listeners = (Object.keys(QUIT_CODES) as QuitSignal[]).map((signal) => [signal, () => void onSignal(signal)] as const);
+  for (const [signal, listener] of listeners) process.on(signal, listener);
+  // A closed window cannot be written to: that error must not end the process before the run is closed.
+  const ignore = () => {};
+  process.stdout.on("error", ignore);
+  process.stderr.on("error", ignore);
+  return () => {
+    for (const [signal, listener] of listeners) process.off(signal, listener);
   };
 }

@@ -2,6 +2,7 @@ import { usableLogo } from "../company-logo";
 import { execFile } from "node:child_process";
 import { type ExtraSource, type ExtraSourcesConfig, type SearchConfig } from "../config";
 import type { NodeId } from "../hunt/types";
+import { openChrome } from "./chrome";
 import { agoToTimestamp, htmlToText } from "./linkedin";
 import { isClosedPage, isListPage, webJobFields } from "./web-job";
 
@@ -242,8 +243,7 @@ const READ_JOBSTREET_CARDS = `(() => {
 
 /** JobStreet's search API answers 403 to scripts; the search page in headless Chrome still works. */
 async function jobstreetBrowser(keywords: string[], window: SearchConfig["postedWithin"], progress: (m: string) => void): Promise<SourceJob[]> {
-  const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ headless: true, channel: "chrome" }).catch(() => chromium.launch({ headless: true }));
+  const browser = await openChrome();
   const out: SourceJob[] = [];
   const blocked: string[] = [];
   try {
@@ -424,9 +424,8 @@ const READ_GLINTS_CARDS = `(() => {
 })()`;
 
 async function glintsBrowser(keywords: string[], progress: (m: string) => void): Promise<SourceJob[]> {
-  const { chromium } = await import("playwright");
   // Installed Chrome first: Glints' firewall lets it through, and it needs no Playwright download.
-  const browser = await chromium.launch({ headless: true, channel: "chrome" }).catch(() => chromium.launch({ headless: true }));
+  const browser = await openChrome();
   const out: SourceJob[] = [];
   try {
     const page = await browser.newPage({ userAgent: UA, locale: "en-US" });

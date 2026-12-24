@@ -117,12 +117,27 @@ export async function isStopRequested(runId: number): Promise<boolean> {
   return (await stopReason(runId)) !== null;
 }
 
+/** The database did not answer, so the same query can work a moment later. */
+const isAway = (e: unknown) => /^(ECONN|EPIPE|ETIMEDOUT|CONNECT|57P0)/.test(String((e as { code?: unknown } | null)?.code ?? ""));
+
+/**
+ * Closes a run. Waits for a database that is away for a moment (about a minute): often that is what ended the run, and
+ * a run that stays open refuses every new hunt for 10 minutes.
+ */
 export async function finishRun(runId: number, status: Exclude<RunStatus, "running">, totals: Record<string, unknown> = {}): Promise<void> {
   const ownerId = await currentOwnerId();
-  await getDb()`
-    update hunt_runs set status = ${status}, finished_at = now(), totals = ${getDb().json(totals as never)}
-    where owner_id = ${ownerId} and id = ${runId}
-  `;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await getDb()`
+        update hunt_runs set status = ${status}, finished_at = now(), totals = ${getDb().json(totals as never)}
+        where owner_id = ${ownerId} and id = ${runId}
+      `;
+      return;
+    } catch (e) {
+      if (attempt >= 6 || !isAway(e)) throw e;
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** Math.min(attempt, 4)));
+    }
+  }
 }
 
 /**

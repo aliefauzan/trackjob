@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
+import { readFlags } from "../lib/cli-flags";
 import { fullLink } from "../lib/cv/safe-href";
 import { readCvSource } from "../lib/cv/read-source";
 import { closeDb, getDb } from "../lib/db";
@@ -23,17 +24,14 @@ import { getConfig, getProfile, setConfig } from "../lib/settings";
 
 nextEnv.loadEnvConfig(process.cwd());
 
-function arg(name: string): string | undefined {
-  const i = process.argv.indexOf(name);
-  return i === -1 ? undefined : process.argv[i + 1];
-}
 const log = (m: string) => console.log(`[firstrun] ${m}`);
 
 async function main() {
+  const flags = readFlags(process.argv.slice(2), { values: ["--cv", "--location"] });
   const [owner] = await getDb()<{ id: string }[]>`select id from auth.users order by created_at limit 1`;
   if (!owner) throw new Error("No user found. Run ./setup.sh, which creates the local account.");
   await runAsOwner(owner.id, async () => {
-    const cvArg = arg("--cv");
+    const cvArg = flags["--cv"];
     if (cvArg) {
       const isLink = /^https?:\/\//i.test(cvArg.trim());
       const source = isLink ? cvArg.trim() : path.resolve(cvArg.replace(/^~(?=\/)/, os.homedir()));
@@ -68,7 +66,7 @@ async function main() {
         log("Applicant details filled from the CV. Check them in Profil dan CV.");
       }
       try {
-        const kw = await setKeywordsFromCv(arg("--location") ?? "Indonesia");
+        const kw = await setKeywordsFromCv(flags["--location"] ?? "Indonesia");
         if (kw.length) log(`Search keywords from your CV: ${kw.join(", ")}. Change them in Pengaturan.`);
       } catch (e) {
         log(`Could not suggest keywords: ${(e as Error).message.split("\n")[0].slice(0, 160)}. Set them in Pengaturan.`);

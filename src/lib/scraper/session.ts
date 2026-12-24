@@ -5,6 +5,7 @@ import { currentOwnerId } from "../auth";
 import type { SearchConfig } from "../config";
 import { BROWSER_PROFILE_DIR } from "../db";
 import { noteSession } from "../session-status";
+import { OWN_SIGNALS } from "./chrome";
 import { htmlToText, type JobCard, type JobDetail } from "./linkedin";
 import { isThreadsJobPost, mapThreads, type SourceJob } from "./sources";
 
@@ -50,7 +51,7 @@ export async function openSession(opts: { headless: boolean; ownerId?: string })
   const profileDir = path.join(BROWSER_PROFILE_DIR, opts.ownerId ?? (await currentOwnerId()));
   fs.mkdirSync(profileDir, { recursive: true });
   const launch = (channel?: string) =>
-    chromium.launchPersistentContext(profileDir, { headless: opts.headless, viewport: opts.headless ? { width: 1280, height: 900 } : null, ...(channel ? { channel } : {}), args: opts.headless ? [] : ["--start-maximized"] });
+    chromium.launchPersistentContext(profileDir, { headless: opts.headless, ...(opts.headless ? OWN_SIGNALS : {}), viewport: opts.headless ? { width: 1280, height: 900 } : null, ...(channel ? { channel } : {}), args: opts.headless ? [] : ["--start-maximized"] });
   try {
     // Installed Chrome first: sites trust it more than the bundled Chromium.
     return await launch("chrome").catch(() => launch());

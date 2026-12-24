@@ -22,7 +22,7 @@ vi.mock("../pipeline", () => ({ scrape: m.scrape, scoreJobs: m.scoreJobs }));
 vi.mock("../refilter", () => ({ refilterJobs: m.refilterJobs }));
 vi.mock("../enrich", () => ({ enrichLinkedin: m.enrichLinkedin, enrichAds: m.enrichAds }));
 vi.mock("./store", () => ({ finishRun: m.finishRun }));
-vi.mock("./scrape-args", () => ({ resolveScrapeOverrides: m.resolveScrapeOverrides }));
+vi.mock("./scrape-args", async () => ({ ...(await vi.importActual<object>("./scrape-args")), resolveScrapeOverrides: m.resolveScrapeOverrides }));
 vi.mock("../auth", () => ({ currentOwnerId: async () => "owner-1" }));
 vi.mock("../llm/assistants", () => ({ activeAssistant: m.activeAssistant, checkAssistant: m.checkAssistant }));
 vi.mock("../db", () => ({
@@ -350,5 +350,12 @@ describe("parseHuntArgs", () => {
       scrapeExtra: ["--only", "kalibrr"],
     });
     expect(() => parseHuntArgs(["--within"])).toThrow("--within needs a value");
+  });
+  it("refuses a wrong flag before half an hour of searching", () => {
+    expect(() => parseHuntArgs(["--only", "threads"])).toThrow("pnpm hunt -- --only threads");
+    expect(() => parseHuntArgs(["--no-scores"])).toThrow("Unknown flag: --no-scores");
+    expect(() => parseHuntArgs(["--within", "yesterday"])).toThrow("--within must be one of");
+    expect(() => parseHuntArgs(["--", "--only", "indeed"])).toThrow("--only takes");
+    expect(() => parseHuntArgs(["--top", "many"])).toThrow("--top must be a whole number");
   });
 });

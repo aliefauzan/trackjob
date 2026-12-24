@@ -14,7 +14,7 @@ vi.mock("../lib/pipeline", () => ({
 }));
 vi.mock("../lib/hunt/store", () => ({ acquireRun: m.acquireRun, finishRun: m.finishRun, appendEvents: vi.fn(async () => {}), stopReason: m.stopReason, RunBusyError: class extends Error {} }));
 vi.mock("../lib/settings", () => ({ getConfig: vi.fn() }));
-vi.mock("../lib/auth", () => ({ runAsOwner: vi.fn() }));
+vi.mock("../lib/auth", () => ({ currentOwnerId: async () => "owner-1", runAsOwner: vi.fn() }));
 
 describe("scrape parseArgs", async () => {
   const { parseArgs } = await import("./scrape");
