@@ -8,7 +8,7 @@ import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import type { ApplicantConfig, ConfigKey } from "@/lib/config";
+import { mergeEdits, type ApplicantConfig } from "@/lib/config";
 import { uploadDir } from "@/lib/upload-path";
 import * as repo from "@/lib/repo";
 import {
@@ -44,11 +44,12 @@ const JOB_GONE = "Loker ini sudah dihapus. Muat ulang halamannya.";
 
 // --- Config ----------------------------------------------------------------
 
-export async function saveConfig(key: ConfigKey, value: unknown) {
+/** `base`: what the form was loaded with. Only what changed since then is saved, so a tab left open keeps what the CLI saved. */
+export async function saveApplicant(base: ApplicantConfig, value: ApplicantConfig) {
   try {
-    const before = key === "applicant" ? await getConfig(key) : null;
-    const saved = await setConfig(key, value);
-    if (before) await followApplicant(before, saved as ApplicantConfig);
+    const before = await getConfig("applicant");
+    const saved = await setConfig("applicant", mergeEdits(base, value, before));
+    await followApplicant(before, saved);
     refresh();
     return { ok: true as const };
   } catch (e) {

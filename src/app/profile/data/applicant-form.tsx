@@ -3,7 +3,7 @@
 import { fullLink } from "@/lib/cv/safe-href";
 import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
-import { saveConfig } from "@/app/actions";
+import { saveApplicant } from "@/app/actions";
 import { MenuBack } from "@/components/menu-back";
 import { Toggle } from "@/components/modal";
 import { ProfileTabs } from "@/components/profile-tabs";
@@ -44,6 +44,8 @@ const WORK: FieldDef[] = [
 /** The details every application form asks for. Answers for English forms stay in English. */
 export function ApplicantForm({ initial, answers }: { initial: ApplicantConfig; answers: number }) {
   const [value, setValue] = useState(initial);
+  /** What is stored as far as this form knows. */
+  const [base, setBase] = useState(initial);
   // Kept as typed: splitting on every key would eat the space after a comma.
   const [places, setPlaces] = useState(initial.preferredLocations.join(", "));
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -55,12 +57,15 @@ export function ApplicantForm({ initial, answers }: { initial: ApplicantConfig; 
   const save = () =>
     start(async () => {
       const text = Object.fromEntries([...CONTACT, ...WORK].map((f) => [f.key, f.link ? fullLink(value[f.key]) : value[f.key].trim()]));
-      const res = await saveConfig("applicant", { ...value, ...text, preferredLocations: places.split(",").map((s) => s.trim()).filter(Boolean) }).catch(() => ({ ok: false as const, error: "TrackJob nggak bisa dihubungi" }));
+      const res = await saveApplicant(base, { ...value, ...text, preferredLocations: places.split(",").map((s) => s.trim()).filter(Boolean) }).catch(() => ({ ok: false as const, error: "TrackJob nggak bisa dihubungi" }));
       setMsg(res.ok ? { ok: true, text: "Tersimpan" } : { ok: false, text: `Gagal disimpan: ${res.error.slice(0, 200)}` });
       if (res.ok) {
-        const saved = { ...value, ...text };
+        const saved = res.value;
+        const at = saved.preferredLocations.join(", ");
         setValue(saved);
-        markSaved(JSON.stringify([saved, places]));
+        setBase(saved);
+        setPlaces(at);
+        markSaved(JSON.stringify([saved, at]));
       }
     });
 
