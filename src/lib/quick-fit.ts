@@ -1,4 +1,5 @@
-import { requiredYears } from "./filters";
+import { openToJuniors, plainTitle, requiredYears } from "./filters";
+import { isListPage } from "./scraper/web-job";
 import type { JobRow } from "./types";
 
 /**
@@ -38,8 +39,22 @@ const REMOTE = /\b(remote|wfh|work from home|anywhere|worldwide)\b/i;
 const NOT_A_JOB =
   /^(send me a dm|loker )|\bdm\b.*\bpost\b|^\d[\d,.]*\+?\s.*\bjobs?\b.*\b(in|di)\b|\blowongan\b.*\bterbaru\b|\bjobs? (in|di) [a-z]+\s*(\(|$|-|–|\|)|\bcertification\b|^how to\b|\broadmap\b|\bcareer guide\b/i;
 
+/** Factory automation ("Automation Engineer" who programs a PLC) is electrical work, not software. Two such words, so one PLC mention in a backend job is fine. */
+const FACTORY = /\b(plc|mechatronics?|mekatronika|pneumati[ck]s?|scada|hmi|instrumentation|instrumentasi|omron|siemens|mitsubishi|keyence)\b/gi;
+/** The level that some employers print above the ad on JobStreet: "Permanent - Full time, Mid-senior". */
+const LEVEL_LINE = /\b(?:full|part) time,\s+(?:mid-senior|senior|lead|director|executive)\b/i;
+
+/** Words that only an ad in another language is full of, against the same kind of words in English and Indonesian. */
+const OTHER_WORDS = /\b(und|der|die|das|mit|für|wir|nous|vous|les|des|une|pour|avec|dans|el|los|las|una|para|con|você|uma|com|em|della|che|sono|nel|het|een|och|att)\b/gi;
+const OUR_WORDS = /\b(the|and|to|of|with|for|you|dan|yang|untuk|dengan|di|dari|atau)\b/gi;
+const OTHER_SCRIPT = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff]/g;
+function otherLanguage(text: string): boolean {
+  const n = (re: RegExp) => text.match(re)?.length ?? 0;
+  return n(OTHER_SCRIPT) > text.length * 0.2 || n(OTHER_WORDS) > 10 + n(OUR_WORDS);
+}
+
 /** Job boards and aggregators that show up as the "company": a re-listing, not the employer. */
-const JOB_BOARD = /learn4good|karirhub|dapatkan pekerjaan|jobleads|loker\.id|kazokku|foundit|jooble|careerjet|glassdoor|indeed|talent\.com|jobstreet|lokerpintar|career center/i;
+export const JOB_BOARD = /learn4good|karirhub|dapatkan pekerjaan|jobleads|loker\.id|kazokku|foundit|jooble|careerjet|glassdoor|indeed|talent\.com|jobstreet|lokerpintar|career center/i;
 
 /** Skill spellings that mean the same thing; counted once under the first name. */
 const SKILL_ALIASES: string[][] = [["Go", "Golang"], ["Google Cloud", "GCP"], ["Kubernetes", "K8s"], ["PostgreSQL", "Postgres"]];
@@ -132,7 +147,7 @@ export function quickFit(
   const gaps: string[] = [];
   let score = 20;
 
-  if (NOT_A_JOB.test(title.trim())) return { score: 5, matched, gaps: ["not a single job posting"] };
+  if (NOT_A_JOB.test(title.trim()) || isListPage(title.trim())) return { score: 5, matched, gaps: ["not a single job posting"] };
 
   // Role fit from the title.
   const pats = patterns(ctx);
@@ -145,14 +160,17 @@ export function quickFit(
   } else {
     gaps.push("role not in your searches");
   }
-  const nonTech = NON_TECH.test(title) || (NON_TECH_SOFT.test(title) && !roleHit);
+  const factory = (!roleHit || roleHit.startsWith("automation")) && (text.match(FACTORY)?.length ?? 0) >= 2;
+  const nonTech = NON_TECH.test(title) || (NON_TECH_SOFT.test(title) && !roleHit) || factory;
   if (nonTech) gaps.push("non-engineering title");
 
   // Seniority: the title, the board's level, and any "N years" ask in the text.
   const titleYears = /\b(\d{1,2})\s*(?:-|–|to)?\s*\d{0,2}\+?\s*(?:years?|yrs?|tahun)\b/i.exec(title);
   const years = requiredYears(desc) ?? (titleYears ? { years: Number(titleYears[1]), snippet: title } : null);
   const asksYears = years && years.years >= 2;
-  if (SENIOR.test(title) || /\b(ii|iii|2|3)\s*$/i.test(title.replace(/[,(].*$/, "").trim()) || /senior|lead|manager|director/i.test(job.seniority ?? "")) {
+  const level = plainTitle(title, job.company);
+  const senior = (/senior|lead|manager|director/i.test(job.seniority ?? "") && !openToJuniors(job)) || LEVEL_LINE.test(desc);
+  if (SENIOR.test(level) || /\b(ii|iii|2|3)\s*$/i.test(title.replace(/[,(].*$/, "").trim()) || senior) {
     score -= 30;
     gaps.push("senior role");
   } else if (!asksYears && (JUNIOR.test(title) || /entry|intern|associate/i.test(job.seniority ?? ""))) {
@@ -224,5 +242,11 @@ export function quickFit(
   }
 
   if (nonTech) score = Math.min(score, 15);
+  // Many skill words in the ad must not lift a job that you cannot take above the ones that you can.
+  if (gaps.includes("onsite abroad") || gaps.includes("other region only")) score = Math.min(score, 40);
+  if (otherLanguage(text)) {
+    score = Math.min(score, 30);
+    gaps.push("another language");
+  }
   return { score: Math.max(0, Math.min(100, Math.round(score))), matched, gaps };
 }

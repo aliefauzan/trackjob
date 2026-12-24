@@ -12,6 +12,7 @@ import { ASSISTANTS } from "../llm/assistant-info";
 import { localAppUrl } from "../local-stack";
 import { activeAssistant, checkAssistant } from "../llm/assistants";
 import { scoreJobs, scrape, type ScrapeStats } from "../pipeline";
+import { expireStaleJobs } from "../filters";
 import { refilterJobs } from "../refilter";
 import { formatDuration, taskProgress } from "../task-progress";
 import { stoppedLine, stoppedNote, trackStates, type TrackedReporter } from "./lifecycle";
@@ -327,6 +328,9 @@ export async function runHunt(opts: HuntOptions, progress: Progress, reporter: R
       const hours = Math.max(1, Math.ceil((Date.now() - t0) / 3_600_000) + 1);
       step(3, `Re-check jobs found in the last ${hours}h (closed, too old, filtered)`);
       try {
+        // Ads found earlier: too old by the setting, or their last day to apply has passed meanwhile.
+        const expired = await expireStaleJobs();
+        if (expired) progress(`Moved ${expired} old or closed job(s) to Skipped`);
         await refilterJobs({ days: 30, sinceHours: hours, dry: false, open: true, checkLinkedin: true, runId: t.runId }, progress, t);
       } catch (e) {
         if (e instanceof StopRequested) throw e;

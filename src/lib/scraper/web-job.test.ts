@@ -22,6 +22,8 @@ describe("isClosedPage", () => {
     expect(isClosedPage("Batas waktu lamaran 22 Des 2026", now)).toBe(true);
     expect(isClosedPage("Batas waktu lamaran 24 Des 2026", now)).toBe(false);
     expect(isClosedPage("Deadline: March 18, 2027", now)).toBe(false);
+    expect(isClosedPage('"datePosted":"2026-10-07","validThrough":"2026-07-24"', now)).toBe(true);
+    expect(isClosedPage("Can work with a tight deadline.\n\nClosing Date: 4 Desember 2026", now)).toBe(true);
     expect(isClosedPage("Loker telah kedaluwarsa", now)).toBe(true);
     expect(isClosedPage("Backend Engineer, Jakarta", now)).toBe(false);
   });

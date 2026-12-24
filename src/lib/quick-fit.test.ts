@@ -28,6 +28,33 @@ describe("skillTokens", () => {
 });
 
 describe("quickFit", () => {
+  const many = "We use Go, TypeScript, Docker, Kubernetes, PostgreSQL, GCP and Node.js. ";
+
+  it("keeps an onsite job abroad below the jobs that you can take, however many skills it names", () => {
+    expect(quickFit(job({ location: "Brest, Brittany, France", description_text: many }), ctx).score).toBeLessThanOrEqual(40);
+    expect(quickFit(job({ location: "Jakarta, Indonesia", description_text: many }), ctx).score).toBeGreaterThan(80);
+  });
+
+  it("puts an ad in another language low", () => {
+    const fr = "Nous recherchons un ingénieur pour intervenir auprès de notre client dans la défense. Vous participerez avec les équipes et des outils pour une mission. ".repeat(3);
+    expect(quickFit(job({ description_text: many + fr }), ctx)).toMatchObject({ gaps: expect.arrayContaining(["another language"]) });
+    expect(quickFit(job({ title: "システムエンジニア", description_text: "生成AIの導入プロジェクトを担当します。GoとDockerを使います。" }), ctx).score).toBeLessThanOrEqual(30);
+    expect(quickFit(job({ description_text: "Kami mencari engineer yang paham Go dan Docker untuk tim di Jakarta." }), ctx).gaps).not.toContain("another language");
+  });
+
+  it("knows factory automation from software", () => {
+    const auto = { ...ctx, roles: [...ctx.roles, "Automation Engineer"] };
+    expect(quickFit(job({ title: "Automation Engineer", description_text: "Program and set up PLC (Omron, Siemens), Docker." }), auto).score).toBeLessThanOrEqual(15);
+    expect(quickFit(job({ title: "Automation Engineer", description_text: "Playwright, Docker and TypeScript." }), auto).score).toBeGreaterThan(50);
+    expect(quickFit(job({ description_text: "Go backend that reads PLC and SCADA data." }), auto).score).toBeGreaterThan(50);
+  });
+
+  it("reads the level from the ad: a level line, or a junior ad that LinkedIn calls mid-senior", () => {
+    expect(quickFit(job({ description_text: "Permanent - Full time, Mid-senior\nWe use Go." }), ctx).gaps).toContain("senior role");
+    expect(quickFit(job({ title: "Junior DevOps Engineer", seniority: "Mid-Senior level" }), ctx).gaps).not.toContain("senior role");
+    expect(quickFit(job({ title: "Staff IT Developer" }), ctx).gaps).not.toContain("senior role");
+  });
+
   it("rates a searched role with CV skills in a home location high", () => {
     const fit = quickFit(job({}), ctx);
     expect(fit.score).toBeGreaterThanOrEqual(75);
