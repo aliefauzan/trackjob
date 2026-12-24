@@ -19,6 +19,8 @@ import { CvDocLinkForm, CvUpload, SyncFromDocs } from "./forms";
 
 export const metadata = { title: "CV" };
 
+const isRecent = (at: string | null) => !!at && Date.now() - new Date(at).getTime() < 10_000;
+
 export default async function ProfilePage() {
   const [profile, tailoring, docs, answers, tasks] = await Promise.all([getProfile(), getConfig("tailoring"), getConfig("cv_docs"), repo.listAnswers(), repo.listTasks(100)]);
   const seen = profile.updatedAt;
@@ -70,6 +72,7 @@ export default async function ProfilePage() {
                   key={profile.updatedAt ?? "cv"}
                   saveLabel="Simpan CV"
                   initial={cv}
+                  justSaved={isRecent(seen)}
                   onSave={async (json) => {
                     "use server";
                     return saveMasterCv(json, seen);

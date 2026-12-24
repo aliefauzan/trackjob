@@ -13,15 +13,18 @@ import { useUnsaved } from "./use-unsaved";
 export function CvEditor({
   initial,
   onSave,
+  justSaved = false,
   saveLabel = "Simpan",
 }: {
   initial: Cv;
   onSave: (json: string) => Promise<{ ok: boolean; error?: string }>;
+  /** The page starts the editor again from the stored CV after a save, which would take "Tersimpan" away unread. */
+  justSaved?: boolean;
   saveLabel?: string;
 }) {
   const [cv, setCv] = useState<Cv>(initial);
   const [raw, setRaw] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(justSaved ? { ok: true, text: "Tersimpan." } : null);
   const [pending, start] = useTransition();
   const { dirty, markSaved } = useUnsaved(raw ?? JSON.stringify(cv));
 
