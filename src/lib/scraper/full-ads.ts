@@ -7,6 +7,7 @@
  * with a short tag whitelist and every text escaped: the app renders description_html as is.
  */
 import type { Page } from "playwright";
+import { openChrome } from "./chrome";
 
 /** Marks a description that already holds the full ad, so it is not fetched again. */
 export const fullAdMark = (source: string) => `<!-- ${source}:full -->`;
@@ -243,8 +244,7 @@ export async function enrichFullAds(jobs: FullAdJob[], progress: (m: string) => 
   const todo = jobs.filter((j) => (FULL_AD_SOURCES as readonly string[]).includes(j.source));
   if (!todo.length) return { updated: 0, closed: 0, failed: 0 };
   const repo = await import("../repo");
-  const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ headless: true, channel: "chrome" }).catch(() => chromium.launch({ headless: true }));
+  const browser = await openChrome();
   let updated = 0;
   let closed = 0;
   let failed = 0;
