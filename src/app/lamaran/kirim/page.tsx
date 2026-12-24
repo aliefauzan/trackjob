@@ -61,8 +61,8 @@ export default async function KirimPage({ searchParams }: PageProps<"/lamaran/ki
   if (!selected) {
     return (
       <>
-        <PageHead back={{ href: "/lamaran", label: "Lamaran" }} title="Nggak ada yang perlu dikirim" sub="Semua lamaran yang disiapin sudah terkirim" />
-        <EmptyState icon={<Check />} title="Semua sudah beres" action={<Link href="/jobs" className="btn btn-lg btn-primary">Lihat loker</Link>}>
+        <PageHead back={{ href: "/lamaran", label: "Lamaran" }} title="Nggak ada yang perlu dikirim" sub="Lamaran yang disiapin asisten muncul di sini" />
+        <EmptyState icon={<Check />} title="Lagi kosong" action={<Link href="/jobs" className="btn btn-lg btn-primary">Lihat loker</Link>}>
           Klik Lamar di loker yang cocok. Prosesnya kelihatan di sini.
         </EmptyState>
       </>

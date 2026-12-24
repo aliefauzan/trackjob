@@ -1,9 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ closeApplyRun: vi.fn(async () => {}), reopenSentRun: vi.fn(async () => {}), setStage: vi.fn(async () => undefined), updateJob: vi.fn(async () => {}), cancelQueuedForJob: vi.fn(async () => {}), enqueueTask: vi.fn(async () => 1), job: undefined as object | undefined, waiting: [] as object[] }));
+const m = vi.hoisted(() => ({ closeApplyRun: vi.fn(async () => {}), reopenSentRun: vi.fn(async () => {}), setStage: vi.fn(async () => undefined), updateJob: vi.fn(async () => {}), cancelQueuedForJob: vi.fn(async () => {}), enqueueTask: vi.fn(async () => 1), job: undefined as object | undefined, waiting: [] as object[], cv: {} as object | null }));
 vi.mock("./auth", () => ({ currentOwnerId: async () => "o" }));
 vi.mock("./db", () => ({ getDb: () => vi.fn() }));
-vi.mock("./settings", () => ({ getConfig: async () => ({ autoPrepOnInterview: true, followUpAfterDays: 7, shortlistMinScore: 60 }) }));
+vi.mock("./settings", () => ({ getProfile: async () => ({ cv: m.cv }), getConfig: async () => ({ autoPrepOnInterview: true, followUpAfterDays: 7, shortlistMinScore: 60 }) }));
 vi.mock("./repo", () => ({ getJob: async () => m.job, setStage: m.setStage, updateJob: m.updateJob, enqueueTask: m.enqueueTask, cancelQueuedForJob: m.cancelQueuedForJob, waitingVacancies: async () => m.waiting }));
 vi.mock("./apply-runs", async () => ({ ...(await vi.importActual<object>("./apply-runs")), closeApplyRun: m.closeApplyRun, reopenSentRun: m.reopenSentRun }));
 
@@ -24,6 +24,13 @@ it("still queues interview prep, not for a test", async () => {
   await changeStage(1, "interview_hr");
   await changeStage(1, "assessment");
   expect(m.enqueueTask.mock.calls).toEqual([["prep", { jobId: 1, stage: "interview_hr" }]]);
+});
+
+it("queues no interview prep without a CV: it could only fail", async () => {
+  m.cv = null;
+  await changeStage(1, "interview_hr");
+  m.cv = {};
+  expect(m.enqueueTask).not.toHaveBeenCalled();
 });
 
 it("undoes a wrong \"sent\": no date, no follow-up, and the filled-in form is back", async () => {

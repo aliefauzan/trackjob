@@ -1,7 +1,7 @@
 import { closeApplyRun, FOLLOW_UP_NOTE, reopenSentRun, runStatusForStage, stagePatch } from "./apply-runs";
 import { cancelQueuedForJob, enqueueTask, getJob, setStage, updateJob, waitingVacancies } from "./repo";
 import { copiesOf } from "./same-vacancy";
-import { getConfig } from "./settings";
+import { getConfig, getProfile } from "./settings";
 import { INTERVIEW_STAGES, type Stage } from "./types";
 import { addWorkingDays } from "./working-days";
 
@@ -24,7 +24,8 @@ export async function changeStage(jobId: number, stage: Stage, message?: string)
   if (runStatus) await closeApplyRun(jobId, runStatus);
   if (["accepted", "rejected", "withdrawn", "skipped"].includes(stage)) await cancelQueuedForJob(jobId);
   if (unsent && stage === "ready") await reopenSentRun(jobId);
-  if (before.stage !== stage && automation.autoPrepOnInterview && INTERVIEW_STAGES.includes(stage) && stage !== "assessment") {
+  // Without a CV the prep can only fail, and a red card for something nobody asked for confuses.
+  if (before.stage !== stage && automation.autoPrepOnInterview && INTERVIEW_STAGES.includes(stage) && stage !== "assessment" && (await getProfile()).cv) {
     await enqueueTask("prep", { jobId, stage });
   }
   return after;
