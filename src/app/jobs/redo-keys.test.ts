@@ -50,6 +50,16 @@ it("a new CV starts a new editor, and the preview has the headings of the PDF", 
   expect((old?.props.docs as DocumentRow[]).map((d) => d.id)).toEqual([1]);
 });
 
+it("a CV and a letter without a PDF each have a button that makes it", async () => {
+  m.docs = [{ id: 7, kind: "cv", content: "{}" }, { id: 8, kind: "cover_letter", content: "Halo" }];
+  const page = await Documents({ job: { id: 1 } as JobRow, cvHome: "pdf", tailoring: false });
+  const links: unknown[] = [];
+  const look = (e: El) => typeof e.type === "function" && e.type.name === "PdfLink" && links.push(e) < 0;
+  find(page, look);
+  find((page.props.children as El[]).flat().filter((e) => (e.type as { name?: string }).name === "Letter").map((e) => (e.type as (p: unknown) => ReactNode)(e.props)), look);
+  expect(links.map((l) => find(((l as El).type as (p: unknown) => ReactNode)((l as El).props), (e) => e.props.type === "render_cv")?.props.payload)).toEqual([{ docId: 7 }, { docId: 8 }]);
+});
+
 it("ticks of the old interview pack do not move to the new one", () => {
   const key = (id: number) => find(PrepView({ row: { id, content: JSON.stringify({ checklist: ["Cek kamera"] }), checklist_done: "[]" } as PrepRow }), (e) => e.type === Checklist)?.key;
   expect(key(1)).not.toBe(key(2));
