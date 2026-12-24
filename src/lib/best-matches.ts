@@ -14,7 +14,7 @@ const INDONESIA_PLACES = [
 ];
 
 export async function fitContext(): Promise<QuickFitContext> {
-  const [search, { cv }] = await Promise.all([getConfig("search"), getProfile()]);
+  const [search, { cv }, { city }] = await Promise.all([getConfig("search"), getProfile(), getConfig("applicant")]);
   const roles = [
     ...search.queries.filter((q) => q.enabled).map((q) => q.keywords),
     ...search.extraSources.keywords,
@@ -33,8 +33,9 @@ export async function fitContext(): Promise<QuickFitContext> {
   const home = new Set<string>();
   const targets = new Set<string>();
   for (const parts of places) for (const p of parts) (parts.at(-1) === homeCountry ? home : targets).add(p);
-  if (home.has("indonesia")) INDONESIA_PLACES.forEach((p) => home.add(p));
-  if (cv?.contact.location) home.add(cv.contact.location.toLowerCase().split(",")[0].trim());
+  for (const at of [cv?.contact.location, city]) if (at) home.add(at.toLowerCase().split(",")[0].trim());
+  // "Jakarta" alone names the country too: a job in Bandung is not abroad.
+  if (INDONESIA_PLACES.some((p) => home.has(p))) INDONESIA_PLACES.forEach((p) => home.add(p));
   return {
     roles,
     skills,

@@ -30,7 +30,7 @@ export function People({ job, contacts, drafting }: { job: JobRow; contacts: Con
             <TaskForm
               action={async (fd: FormData) => {
                 "use server";
-                await addContact(job.id, fd);
+                return addContact(job.id, fd);
               }}
             >
               <ContactFields id="new" />
@@ -90,7 +90,7 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
           <TaskForm
             action={async (fd: FormData) => {
               "use server";
-              await updateContactDetails(contact.id, fd);
+              return updateContactDetails(contact.id, fd);
             }}
           >
             <ContactFields contact={contact} id={`edit-${contact.id}`} />
@@ -160,7 +160,7 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
         }}
       >
         <label className="label" htmlFor={`${id}-text`}>Catat pesan</label>
-        <textarea id={`${id}-text`} name="text" rows={2} className="input" placeholder="Tempel balasan dia, atau pesan yang lo tulis sendiri" />
+        <textarea id={`${id}-text`} name="text" rows={2} required className="input" placeholder="Tempel balasan dia, atau pesan yang lo tulis sendiri" />
         <div className="mt-2 flex flex-wrap gap-2">
           <button className="btn" name="from" value="them">Ini balasan dia</button>
           <button className="btn" name="from" value="me">Ini pesan gw</button>

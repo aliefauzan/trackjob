@@ -226,7 +226,7 @@ async function Overview({ job, rating, children }: { job: JobRow; rating: boolea
           {job.description_html ? (
             <div className="prose-job" dangerouslySetInnerHTML={{ __html: sanitizeJobHtml(upgradeMarkdown(job.description_html)) }} />
           ) : (
-            <p className="text-[14px] leading-6 whitespace-pre-line text-muted-foreground">{job.description_text || "Isi lokernya nggak kesimpan. Buka aslinya buat baca lengkapnya."}</p>
+            <p className="text-[14px] leading-6 whitespace-pre-line text-muted-foreground">{job.description_text || `Isi lokernya nggak kesimpan.${job.url ? " Buka aslinya buat baca lengkapnya." : ""}`}</p>
           )}
         </div>
         {(job.industries || job.job_function || job.search_query) && (

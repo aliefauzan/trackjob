@@ -94,11 +94,12 @@ export function ListMemory() {
 /** "‹ Loker": back to the list as you left it, or to `href` if you came from elsewhere. */
 export function BackLink({ href, label }: { href: string; label: string }) {
   const [target, setTarget] = useState(href);
+  // Also when `href` changes: a job that was just sent goes back to Lamaran, no longer to Loker.
   useEffect(() => {
     const saved = read(href);
     // Reading sessionStorage needs the browser, so the remembered URL can only be set after mount.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (saved) setTarget(saved.url);
+    setTarget(saved?.url ?? href);
   }, [href]);
   return (
     <Link href={target} scroll={false} onClick={() => sessionStorage.setItem(RESTORE, "1")} className="mb-3 inline-flex items-center gap-1.5 text-[14px] font-medium text-[#45413f] hover:text-foreground max-md:min-h-10">

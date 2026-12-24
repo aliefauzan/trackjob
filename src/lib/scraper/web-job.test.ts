@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { mapWeb } from "./sources";
-import { isClosedPage, isListPage, readDate, webJobFields } from "./web-job";
+import { isClosedPage, isCourse, isListPage, readDate, webJobFields } from "./web-job";
 
 const web = (url: string, title: string, description: string) => mapWeb({ url, title, description }, "agentreach", "q");
+
+describe("isCourse", () => {
+  it("is a page that sells lessons, not work at a school and not an internship", () => {
+    expect(isCourse("IT Bootcamp Software Developer", "")).toBe(true);
+    expect(isCourse("Golang Backend Engineer", "Program Backend Golang membekali kamu pemahaman backend.")).toBe(true);
+    expect(isCourse("Bootcamp Instructor Web Development", "")).toBe(false);
+    expect(isCourse("Backend Developer Intern", "Program ini membekali kamu dengan pengalaman kerja.")).toBe(false);
+    expect(isCourse("Software Engineer", "Program magang ini akan membekali peserta dengan pengalaman kerja nyata.")).toBe(false);
+  });
+});
 
 describe("isListPage", () => {
   it.each([
