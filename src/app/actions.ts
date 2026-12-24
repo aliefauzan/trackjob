@@ -92,6 +92,10 @@ export async function runTask(type: TaskType, payload: Record<string, unknown> =
   }
   const jobId = typeof payload.jobId === "number" ? payload.jobId : Array.isArray(payload.jobIds) && payload.jobIds.length === 1 ? Number(payload.jobIds[0]) : null;
   if (jobId != null && !(await repo.getJob(jobId))) return { ok: false as const, error: JOB_GONE };
+  // The page can send any payload, and the worker opens this file: only what `uploadCv` stored.
+  if (type === "parse_cv" && payload.pdfPath != null && !path.resolve(String(payload.pdfPath)).startsWith(UPLOAD_DIR + path.sep)) {
+    return { ok: false as const, error: "File CV-nya nggak ketemu. Upload lagi di Profil." };
+  }
   const id = await repo.enqueueTask(type, payload);
   refresh();
   return { ok: true as const, taskId: id };
@@ -229,8 +233,9 @@ export async function addManualJob(formData: FormData) {
     location: String(formData.get("location") ?? "").trim() || null,
     description_text: description || null,
     description_html: description ? description.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`).join("") : null,
-    stage,
   });
+  // Through the same door as every other move, or an application you already sent has no date and no follow-up.
+  if (id && stage !== "new") await (stage === "applied" ? markSent(id) : changeStage(id, stage));
   if (id && formData.get("score") === "on" && (await getProfile()).cv) await repo.enqueueTask("score", { jobIds: [id] });
   refresh();
   if (id) redirect(`/jobs/${id}`);
