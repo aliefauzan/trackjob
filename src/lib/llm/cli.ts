@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import type { z } from "zod";
 
+export { isLoginError } from "./assistant-info";
+
 /** What every assistant CLI adapter shares: the call, the errors, and running the process. */
 
 export interface AssistantCall<T extends z.ZodType> {
@@ -36,14 +38,6 @@ export class AssistantError extends Error {
 }
 
 export const DEFAULT_TIMEOUT_MS = 300_000;
-
-/**
- * Does this text say that the login is missing, expired or revoked? Use it on the CLI's own error
- * text, or to word a message. To decide what to do next, use `AssistantError.kind`.
- */
-export function isLoginError(message: string): boolean {
-  return /\b401\b|authenticat|not logged in|logged out|revoked|sign in again/i.test(message);
-}
 
 /** Every following call would fail the same way, so a queue should stop instead of trying each job. */
 export function blocksEveryCall(e: unknown): boolean {
