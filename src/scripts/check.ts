@@ -11,7 +11,7 @@ import { closeDb, getDb } from "../lib/db";
 import { ASSISTANTS } from "../lib/llm/assistant-info";
 import { claudeLosesLogin } from "../lib/llm/cli-version";
 import { checkAssistant, probeAssistant, type AssistantStatus } from "../lib/llm/assistants";
-import { appUp, dbUp, dockerUp, has, localAppUrl, localDir, pendingMigrations } from "../lib/local-stack";
+import { appUp, databaseOpenToNetwork, dbUp, dockerUp, has, localAppUrl, localDir, pendingMigrations } from "../lib/local-stack";
 import { readSessionStatus } from "../lib/session-status";
 import { getConfig } from "../lib/settings";
 
@@ -41,6 +41,9 @@ async function main() {
   line(fs.existsSync(path.join(dir, "supabase", "config.toml")), `Supabase folder ${dir}`, "Run ./setup.sh: it creates the folder and links the migrations");
   const db = docker && (await dbUp());
   line(db, "Database answers", `cd ${dir} && supabase start   (pnpm launch does this for you)`);
+  if (db && (await databaseOpenToNetwork())) {
+    line("warn", "Other computers on your network may be able to open the database", "Docker Desktop: Settings → Resources → Network → Port binding behavior → localhost, then restart Docker. Or switch on the macOS firewall with \"Block all incoming connections\"");
+  }
 
   // Without a database there is no saved choice: check the default assistant.
   let llm = llmConfigSchema.parse({});

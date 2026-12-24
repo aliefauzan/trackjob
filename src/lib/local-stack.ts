@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -64,6 +65,35 @@ export async function dbUp(): Promise<boolean> {
   } finally {
     await sql.end({ timeout: 2 }).catch(() => {});
   }
+}
+
+/** Answers something on this port at one of these addresses? */
+export async function answers(port: number, hosts: string[]): Promise<boolean> {
+  const tries = hosts.map((host) => new Promise<boolean>((resolve) => {
+    const socket = net.connect({ host, port, timeout: 1500 });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.on("connect", () => done(true)).on("timeout", () => done(false)).on("error", () => done(false));
+  }));
+  return (await Promise.all(tries)).includes(true);
+}
+
+/**
+ * Docker publishes the ports of a container on every network of this computer, and the local Supabase has a password that
+ * everybody knows: on a shared Wi-Fi the database would be open. Only Docker's own settings can change that.
+ */
+export async function databaseOpenToNetwork(databaseUrl = process.env.SUPABASE_DATABASE_URL ?? "", hosts?: string[]): Promise<boolean> {
+  let url: URL;
+  try {
+    url = new URL(databaseUrl);
+  } catch {
+    return false;
+  }
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return false;
+  const own = Object.values(os.networkInterfaces()).flatMap((list) => list ?? []).filter((a) => a.family === "IPv4" && !a.internal).map((a) => a.address);
+  return answers(Number(url.port) || 5432, hosts ?? own);
 }
 
 /** Start the Supabase containers if the database does not answer. */
