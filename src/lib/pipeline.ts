@@ -646,6 +646,8 @@ async function tailorWithLibrary(jobId: number, assets: PortfolioAssets, progres
       await repo.updateDocument(cvDocId, { changes_json: JSON.stringify({ ...report, check }) });
       break;
     }
+    // The user saved this CV while the AI was fixing it: their text stays.
+    if ((await repo.getDocument(cvDocId))?.content !== doc.content) break;
     report.changes = [...report.changes, ...fix.changes.map((c) => `Perbaikan ${round + 1}: ${c}`)];
     report.revisions = round + 1;
     await repo.updateDocument(cvDocId, { content: JSON.stringify(fix.cv), changes_json: JSON.stringify({ ...report, check }) });
