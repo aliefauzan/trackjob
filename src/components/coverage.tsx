@@ -12,8 +12,8 @@ export function QuantBadge({ q }: { q: Quant | null }) {
   if (!q || !q.total) return null;
   const pct = Math.round((q.withNumber / q.total) * 100);
   return (
-    <span className={`badge ${pct >= 70 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`} title="Experience/project bullets that contain a number">
-      Bullets with numbers {q.withNumber}/{q.total} ({pct}%)
+    <span className={`badge ${pct >= 70 ? "bg-tone-green text-success" : "bg-tone-amber text-warning"}`} title="Poin pengalaman dan proyek yang ada angkanya">
+      Poin yang ada angkanya {q.withNumber}/{q.total} ({pct}%)
     </span>
   );
 }
@@ -21,19 +21,19 @@ export function QuantBadge({ q }: { q: Quant | null }) {
 /** Compact coverage pill for lists (approval queue). */
 export function CoverageBadge({ report, cv }: { report: Cv2Report; cv?: Cv2 | null }) {
   const c = report.check;
-  if (!c) return <span className="badge bg-zinc-100 text-zinc-600">Coverage not checked</span>;
+  if (!c) return <span className="badge">Syarat belum dicek</span>;
   const pct = c.supportable ? Math.round((c.covered / c.supportable) * 100) : 100;
   return (
     <span className="inline-flex flex-wrap gap-2">
-      <span className={`badge ${c.pass ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
-        Coverage {c.covered}/{c.supportable} ({pct}%){c.gaps ? ` · ${c.gaps} gap${c.gaps > 1 ? "s" : ""}` : ""}
+      <span className={`badge ${c.pass ? "bg-tone-green text-success" : "bg-tone-amber text-warning"}`}>
+        Syarat yang kejawab {c.covered}/{c.supportable} ({pct}%){c.gaps ? `, ${c.gaps} belum punya` : ""}
       </span>
       <QuantBadge q={quantOf(report, cv)} />
     </span>
   );
 }
 
-const PRIORITY: Record<string, string> = { must: "Must", nice: "Nice", resp: "Resp" };
+const PRIORITY: Record<string, string> = { must: "Wajib", nice: "Nilai plus", resp: "Tugas" };
 
 /** Requirement → coverage table from the job-apply-cv checker, plus gaps and the tailoring moves. */
 export function CoverageReport({ report, cv }: { report: Cv2Report; cv?: Cv2 | null }) {
@@ -46,23 +46,23 @@ export function CoverageReport({ report, cv }: { report: Cv2Report; cv?: Cv2 | n
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <CoverageBadge report={report} cv={cv} />
         {c?.pass ? (
-          <span className="badge bg-emerald-50 text-emerald-700">PASS</span>
+          <span className="badge bg-tone-green text-success">Lolos</span>
         ) : c ? (
-          <span className="badge bg-red-50 text-red-700">{c.failures.length} unresolved</span>
+          <span className="badge bg-tone-red text-destructive">{c.failures.length} belum beres</span>
         ) : null}
         {c?.pages != null && (
-          <span className="badge bg-zinc-100 text-zinc-600">
-            {c.pages} page{c.pages > 1 ? "s" : ""}
-            {report.spec.constraints.maxPages ? ` / max ${report.spec.constraints.maxPages}` : ""}
+          <span className="badge">
+            {c.pages} halaman
+            {report.spec.constraints.maxPages ? ` dari maksimal ${report.spec.constraints.maxPages}` : ""}
           </span>
         )}
-        <span className="badge bg-zinc-100 text-zinc-600">Base: {report.base}</span>
-        {report.revisions > 0 && <span className="badge bg-zinc-100 text-zinc-600">{report.revisions} fix round(s)</span>}
+        <span className="badge">Dasar: {report.base}</span>
+        {report.revisions > 0 && <span className="badge">{report.revisions} kali dibenerin</span>}
       </div>
 
       {c && !c.pass && (
-        <div className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
-          <div className="label text-red-800">Still failing. Edit the CV below or regenerate</div>
+        <div className="rounded-[14px] bg-tone-red p-4 text-[14px]">
+          <div className="label text-destructive">Masih kurang. Ubah CV-nya di bawah, atau bikin ulang</div>
           <ul className="list-disc space-y-0.5 pl-5">
             {c.failures.map((f, i) => (
               <li key={i}>{f}</li>
@@ -72,13 +72,13 @@ export function CoverageReport({ report, cv }: { report: Cv2Report; cv?: Cv2 | n
       )}
 
       {gaps.length > 0 && (
-        <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-          <div className="label text-amber-900">Gaps: asked for, no evidence in your portfolio, left out</div>
+        <div className="rounded-[14px] bg-tone-amber p-4 text-[14px]">
+          <div className="label text-warning">Diminta, tapi nggak ada buktinya di portfolio lo, jadi nggak ditulis</div>
           <ul className="list-disc space-y-0.5 pl-5">
             {gaps.map((g) => (
               <li key={g.id}>
                 <span className="font-medium">{PRIORITY[g.priority]}:</span> {g.text}
-                {g.evidence && <span className="text-amber-700"> ({g.evidence})</span>}
+                {g.evidence && <span className="text-warning"> ({g.evidence})</span>}
               </li>
             ))}
           </ul>
@@ -86,13 +86,13 @@ export function CoverageReport({ report, cv }: { report: Cv2Report; cv?: Cv2 | n
       )}
 
       {quant && quant.missing.length > 0 && (
-        <details className="rounded-lg bg-zinc-50 p-3 text-sm">
-          <summary className="cursor-pointer font-medium text-zinc-700">{quant.missing.length} bullets without a number</summary>
-          <p className="mt-1 text-xs text-zinc-500">
-            Your sources had no figure for these, so none was added. Know the real number (users, %, time saved, team size)? Put it in the bullet in your
-            portfolio&apos;s content-library.json and regenerate.
+        <details className="rounded-[14px] bg-muted p-4 text-[14px]">
+          <summary className="cursor-pointer font-medium text-foreground">{quant.missing.length} poin belum ada angkanya</summary>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Sumber lo nggak nyebut angkanya, jadi nggak ditambah. Kalau lo tau angka aslinya (jumlah user, persen, waktu yang dihemat), tulis di
+            content-library.json portfolio lo, lalu bikin ulang.
           </p>
-          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-zinc-700">
+          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-foreground">
             {quant.missing.map((b, i) => (
               <li key={i}>{b}</li>
             ))}
@@ -101,9 +101,9 @@ export function CoverageReport({ report, cv }: { report: Cv2Report; cv?: Cv2 | n
       )}
 
       {report.changes.length > 0 && (
-        <div className="rounded-lg bg-zinc-50 p-3">
-          <div className="label">Tailoring moves</div>
-          <ul className="list-disc space-y-0.5 pl-5 text-sm text-zinc-700">
+        <div className="rounded-[14px] bg-muted p-4">
+          <div className="label">Yang disesuaikan buat loker ini</div>
+          <ul className="list-disc space-y-0.5 pl-5 text-sm text-foreground">
             {report.changes.map((ch, i) => (
               <li key={i}>{ch}</li>
             ))}
@@ -112,16 +112,16 @@ export function CoverageReport({ report, cv }: { report: Cv2Report; cv?: Cv2 | n
       )}
 
       <details>
-        <summary className="cursor-pointer text-sm font-medium">Requirement map ({report.spec.requirements.length})</summary>
+        <summary className="cursor-pointer text-sm font-medium">Semua syarat ({report.spec.requirements.length})</summary>
         <div className="mt-2 overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="text-zinc-500">
+            <thead className="text-muted-foreground">
               <tr>
                 <th className="py-1 pr-2">Status</th>
-                <th className="py-1 pr-2">Type</th>
-                <th className="py-1 pr-2">Requirement</th>
-                <th className="py-1 pr-2">Keywords</th>
-                <th className="py-1">Evidence</th>
+                <th className="py-1 pr-2">Jenis</th>
+                <th className="py-1 pr-2">Syarat</th>
+                <th className="py-1 pr-2">Kata kunci</th>
+                <th className="py-1">Bukti</th>
               </tr>
             </thead>
             <tbody className="align-top">
@@ -129,26 +129,26 @@ export function CoverageReport({ report, cv }: { report: Cv2Report; cv?: Cv2 | n
                 const row = byId.get(r.id);
                 const status = r.status === "gap" ? "gap" : (row?.status ?? "?");
                 return (
-                  <tr key={r.id} className="border-t border-zinc-100">
+                  <tr key={r.id} className="border-t border-border">
                     <td className="py-1 pr-2">
                       <span
                         className={`badge ${
-                          status === "ok" ? "bg-emerald-50 text-emerald-700" : status === "gap" ? "bg-amber-50 text-amber-800" : "bg-red-50 text-red-700"
+                          status === "ok" ? "bg-tone-green text-success" : status === "gap" ? "bg-tone-amber text-warning" : "bg-tone-red text-destructive"
                         }`}
                       >
-                        {status.toUpperCase()}
+                        {status === "ok" ? "Ada" : status === "gap" ? "Nggak punya" : "Belum ada"}
                       </span>
                     </td>
-                    <td className="py-1 pr-2 text-zinc-500">{PRIORITY[r.priority]}</td>
+                    <td className="py-1 pr-2 text-muted-foreground">{PRIORITY[r.priority]}</td>
                     <td className="py-1 pr-2">{r.text}</td>
                     <td className="py-1 pr-2 font-mono">
                       {r.keywords.map((k) => (
-                        <span key={k} className={row?.missing.includes(k) ? "text-red-600 line-through" : ""}>
+                        <span key={k} className={row?.missing.includes(k) ? "text-destructive line-through" : ""}>
                           {k}{" "}
                         </span>
                       ))}
                     </td>
-                    <td className="py-1 text-zinc-500">{r.evidence}</td>
+                    <td className="py-1 text-muted-foreground">{r.evidence}</td>
                   </tr>
                 );
               })}

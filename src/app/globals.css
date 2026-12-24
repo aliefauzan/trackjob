@@ -84,8 +84,11 @@
   --stat: radial-gradient(52% 95% at 102% -8%, #5b74ff46 0%, #a06bf536 32%, #ff7f9e29 56%, #ffab6b21 76%, #ffe3c400 100%);
 }
 
-* {
-  border-color: var(--border);
+/* In the base layer, so a border colour utility on an element wins over it. */
+@layer base {
+  * {
+    border-color: var(--border);
+  }
 }
 
 html {
@@ -232,6 +235,10 @@ input[type="radio"] {
   }
   .link {
     @apply font-medium text-foreground underline decoration-border-strong underline-offset-3 hover:decoration-foreground;
+  }
+  /* "Lihat semua", "Ubah": the action at the right of a section title. */
+  .quiet-link {
+    @apply inline-flex shrink-0 items-center gap-1.5 text-[14px] leading-5 font-medium text-[#45413f] hover:text-foreground hover:underline max-md:min-h-10;
   }
   .title-link {
     @apply font-semibold text-foreground hover:underline;

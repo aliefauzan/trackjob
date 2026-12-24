@@ -17,6 +17,7 @@ import {
   setLlmApiKey,
   setProfile,
 } from "@/lib/settings";
+import { readJobFields } from "@/lib/job-fields";
 import { changeStage } from "@/lib/stage-hooks";
 import { addWorkingDays } from "@/lib/working-days";
 import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
@@ -188,35 +189,18 @@ export async function markApplied(jobId: number, formData: FormData) {
   return { ok: true as const };
 }
 
-const EDITABLE_JOB_FIELDS = [
-  "url",
-  "salary",
-  "notes",
-  "interview_at",
-  "next_action_at",
-  "next_action_note",
-  "contact_name",
-  "contact_email",
-  "salary_offer",
-] as const;
-
+/** Saves the "Ubah info" dialog. Which fields it may change, and their rules: lib/job-fields.ts. */
 export async function updateJobDetails(jobId: number, formData: FormData) {
-  const patch: Partial<JobRow> = {};
-  for (const f of EDITABLE_JOB_FIELDS) {
-    if (!formData.has(f)) continue;
-    let v = String(formData.get(f) ?? "").trim();
-    // Only http(s) links may be stored as the apply link (it is rendered as an href).
-    if (f === "url" && (!v || !/^https?:\/\//i.test(v))) continue;
-    // datetime-local inputs are local time; store as ISO (UTC).
-    if ((f === "interview_at" || f === "next_action_at") && v) v = new Date(v).toISOString();
-    (patch as Record<string, string | null>)[f] = v || null;
-  }
+  const read = readJobFields(formData);
+  if (!read.ok) return read;
+  const { patch } = read;
   const before = await repo.getJob(jobId);
   await repo.updateJob(jobId, patch);
   if (patch.interview_at && patch.interview_at !== before?.interview_at) {
-    await repo.addEvent(jobId, "interview", `Interview scheduled for ${new Date(patch.interview_at).toLocaleString()}`);
+    await repo.addEvent(jobId, "interview", `Interview scheduled for ${new Date(patch.interview_at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })}`);
   }
   refresh();
+  return { ok: true as const };
 }
 
 /** Link the CV that was actually sent (a tab in the CV Google Doc) to a job. Empty clears it. */
@@ -229,7 +213,7 @@ export async function setCvDoc(jobId: number, formData: FormData) {
     return { ok: true as const };
   }
   const url = normalizeCvDocUrl(raw);
-  if (!url) return { ok: false as const, error: "Paste a Google Docs link or a tab id like t.ur9lqrsawbby." };
+  if (!url) return { ok: false as const, error: "Tempel link Google Docs atau id tab, contohnya t.abc123." };
   const before = await repo.getJob(jobId);
   await repo.updateJob(jobId, { cv_doc_url: url, cv_doc_label: label });
   if (before?.cv_doc_url !== url) await repo.addEvent(jobId, "system", `CV linked: ${label ?? url}`);
@@ -258,10 +242,12 @@ export async function deleteJob(jobId: number) {
 export async function addManualJob(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim();
   const company = String(formData.get("company") ?? "").trim();
-  if (!title || !company) throw new Error("Title and company are required");
+  if (!title || !company) return { ok: false as const, error: "Isi posisi dan perusahaannya dulu." };
   const url = String(formData.get("url") ?? "").trim();
   // Only web links: the URL becomes a clickable "Open posting" link.
-  if (url && !/^https?:\/\//i.test(url)) throw new Error("The job link must start with http:// or https://");
+  if (url && !/^https?:\/\//i.test(url)) return { ok: false as const, error: "Link loker harus diawali http:// atau https://" };
+  const stage = String(formData.get("stage") || "new") as Stage;
+  if (!STAGES.includes(stage)) return { ok: false as const, error: "Pilih tahap dari daftar." };
   const description = String(formData.get("description") ?? "").trim();
   const id = await repo.insertJob({
     source: "manual",
@@ -273,11 +259,12 @@ export async function addManualJob(formData: FormData) {
     location: String(formData.get("location") ?? "").trim() || null,
     description_text: description || null,
     description_html: description ? description.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`).join("") : null,
-    stage: (String(formData.get("stage") ?? "new") as Stage) || "new",
+    stage,
   });
   if (id && formData.get("score") === "on" && (await getProfile()).cv) await repo.enqueueTask("score", { jobIds: [id] });
   refresh();
   if (id) redirect(`/jobs/${id}`);
+  return { ok: false as const, error: "Lokernya nggak kesimpan. Coba lagi." };
 }
 
 function escapeHtml(s: string) {
@@ -288,13 +275,13 @@ function escapeHtml(s: string) {
 
 export async function saveDocument(docId: number, content: string) {
   const doc = await repo.getDocument(docId);
-  if (!doc) return { ok: false as const, error: "Document not found" };
+  if (!doc) return { ok: false as const, error: "Dokumennya nggak ketemu" };
   if (doc.kind === "cv") {
     try {
       const json = JSON.parse(content);
       (isCv2(json) ? cv2Schema : cvSchema).parse(json);
     } catch (e) {
-      return { ok: false as const, error: `Invalid CV JSON: ${(e as Error).message.slice(0, 300)}` };
+      return { ok: false as const, error: `JSON CV-nya belum bener: ${(e as Error).message.slice(0, 300)}` };
     }
   }
   await repo.updateDocument(docId, { content });

@@ -30,7 +30,9 @@ export function todayTasks(jobs: JobRow[], now: Date = new Date()): TodayTask[] 
       ? { title: `Siapin interview ${job.company}`, detail: job.title, action: { label: "Buka bahan interview", href: `/jobs/${job.id}?tab=prep` } }
       : job.stage === "applied"
         ? { title: `Follow-up ke ${job.company}`, detail: "Belum ada balasan sampai hari ini.", action: { label: "Tulis pesan", href: `/jobs/${job.id}?tab=messages` } }
-        : { title: `Cek kabar dari ${job.company}`, detail: job.title, action: { label: "Buka lamaran", href: `/jobs/${job.id}` } };
+        : job.interview_at && job.stage.startsWith("interview")
+          ? { title: `Tanya hasil interview ke ${job.company}`, detail: job.title, action: { label: "Tulis pesan", href: `/jobs/${job.id}?tab=messages` } }
+          : { title: `Cek kabar dari ${job.company}`, detail: job.title, action: { label: "Buka lamaran", href: `/jobs/${job.id}` } };
     const title = job.todo ?? base.title;
     const dueAt = coming ? job.interview_at : (job.next_action_at ?? job.interview_at);
     const key = `${job.company.toLowerCase()}|${title.toLowerCase()}`;

@@ -1,3 +1,4 @@
+import { safeHref } from "./safe-href";
 import { z } from "zod";
 
 /**
@@ -81,7 +82,10 @@ const esc = (s = "") =>
   String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 // Allow **bold** inside text fields; everything else is escaped.
 const rich = (s = "") => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-const link = (text: string, url?: string) => (url ? `<a href="${esc(url)}">${rich(text)}</a>` : rich(text));
+const link = (text: string, url?: string) => {
+  const href = url && safeHref(url);
+  return href ? `<a href="${esc(href)}">${rich(text)}</a>` : rich(text);
+};
 const ul = (items: string[], cls = "") => `<ul${cls ? ` class="${cls}"` : ""}>${items.map((t) => `<li>${rich(t)}</li>`).join("")}</ul>`;
 
 const CSS = `

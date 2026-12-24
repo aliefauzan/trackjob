@@ -95,6 +95,7 @@ export interface JobFilter {
   unscoredOnly?: boolean;
   /** Only jobs that were actually sent (have an applied date). */
   appliedOnly?: boolean;
+  starredOnly?: boolean;
   sort?: "score" | "recent" | "posted";
   limit?: number;
 }
@@ -115,6 +116,7 @@ export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
   if (f.minScore != null) conditions.push(sql`score >= ${f.minScore}`);
   if (f.unscoredOnly) conditions.push(sql`score is null`);
   if (f.appliedOnly) conditions.push(sql`applied_at is not null`);
+  if (f.starredOnly) conditions.push(sql`starred = 1`);
   if (f.q) {
     // Literal text: "%" and "_" in the search box must not act as wildcards.
     const q = `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -304,6 +306,18 @@ export async function lastScoringError(): Promise<string | null> {
 export async function listEvents(jobId: number): Promise<EventRow[]> {
   const ownerId = await currentOwnerId();
   return getDb()<EventRow[]>`select * from events where owner_id = ${ownerId} and job_id = ${jobId} order by at desc, id desc`;
+}
+
+/** The note of the last move to Dilewati, for skipped jobs without a filter reason. */
+export async function skipNotes(jobIds: number[]): Promise<Map<number, string>> {
+  if (!jobIds.length) return new Map();
+  const ownerId = await currentOwnerId();
+  const sql = getDb();
+  const rows = await sql<{ job_id: number; message: string }[]>`
+    select distinct on (job_id) job_id, message from events
+    where owner_id = ${ownerId} and job_id in ${sql(jobIds)} and to_stage = 'skipped' and message is not null
+    order by job_id, id desc`;
+  return new Map(rows.map((r) => [r.job_id, r.message]));
 }
 
 export async function latestPrep(jobId: number): Promise<PrepRow | undefined> {

@@ -1,3 +1,4 @@
+import { safeHref } from "./safe-href";
 import type { Cv } from "../types";
 
 /**
@@ -46,7 +47,10 @@ function leadBold(text: string): string {
  */
 export function renderCvHtml(cv: Cv, lang: "en" | "id" = "en"): string {
   const h = HEADINGS[lang];
-  const link = (url: string, label: string) => `<a href="${esc(url)}">${esc(label)}</a>`;
+  const link = (url: string, label: string) => {
+    const href = safeHref(url);
+    return href ? `<a href="${esc(href)}">${esc(label)}</a>` : esc(label);
+  };
   const contact = [
     cv.contact.phone && esc(cv.contact.phone),
     cv.contact.email && link(`mailto:${cv.contact.email}`, cv.contact.email),
@@ -89,7 +93,7 @@ export function renderCvHtml(cv: Cv, lang: "en" | "id" = "en"): string {
         .map((p) => {
           const m = /^(.*?)\s*\((\d{4})\)$/.exec(p.name);
           const name = m ? m[1] : p.name;
-          const head = `<b>${esc(name)}</b>${p.url ? ` <a class="check" href="${esc(p.url)}">✔</a>` : ""}${m ? ` (${m[2]})` : ""}`;
+          const head = `<b>${esc(name)}</b>${p.url && safeHref(p.url) ? ` <a class="check" href="${esc(safeHref(p.url)!)}">✔</a>` : ""}${m ? ` (${m[2]})` : ""}`;
           const body = [p.description, ...p.bullets].filter(Boolean).map(esc).join(" ");
           return `<li>${head}${body ? `<br>${body}` : ""}${p.tech.length && !p.description && !p.bullets.length ? `<br>${p.tech.map(esc).join(", ")}` : ""}</li>`;
         })

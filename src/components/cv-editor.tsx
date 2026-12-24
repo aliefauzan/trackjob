@@ -1,18 +1,18 @@
 "use client";
 
-import { Loader2 } from "lucide-react";
+import { Check, Copy, Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import type { Cv } from "@/lib/types";
 import { useUnsaved } from "./use-unsaved";
 
 /**
  * Friendly CV editor: bullets are one-per-line textareas, skills are
- * "Category: a, b, c" lines. "Raw JSON" is there for anything else.
+ * "Category: a, b, c" lines. "JSON" is there for anything else.
  */
 export function CvEditor({
   initial,
   onSave,
-  saveLabel = "Save",
+  saveLabel = "Simpan",
 }: {
   initial: Cv;
   onSave: (json: string) => Promise<{ ok: boolean; error?: string }>;
@@ -31,7 +31,7 @@ export function CvEditor({
     start(async () => {
       const json = raw ?? JSON.stringify(cv);
       const res = await onSave(json);
-      setMsg(res.ok ? { ok: true, text: "Saved." } : { ok: false, text: res.error ?? "Failed" });
+      setMsg(res.ok ? { ok: true, text: "Tersimpan." } : { ok: false, text: res.error ?? "Gagal disimpan" });
       if (res.ok && raw) {
         const next = JSON.parse(raw) as Cv;
         setCv(next);
@@ -44,46 +44,46 @@ export function CvEditor({
     <div className="space-y-4">
       {/* Sticky so Save stays in reach while editing a long CV. */}
       <div className="sticky top-12 z-10 -mx-1 flex flex-wrap items-center justify-between gap-2 bg-card px-1 py-2">
-        <div className="flex gap-1 rounded-lg bg-zinc-100 p-1 text-xs">
-          <button aria-pressed={raw === null} className={`rounded-md px-2.5 py-1 ${raw === null ? "bg-white font-medium shadow-xs" : ""}`} 
+        <div className="segmented">
+          <button type="button" aria-pressed={raw === null}
             onClick={() => {
               if (raw === null) return;
               try {
                 setCv(JSON.parse(raw));
                 setRaw(null);
               } catch {
-                setMsg({ ok: false, text: "Fix the JSON first" });
+                setMsg({ ok: false, text: "Benerin JSON-nya dulu" });
               }
             }}
           >
             Form
           </button>
-          <button aria-pressed={raw !== null} className={`rounded-md px-2.5 py-1 ${raw !== null ? "bg-white font-medium shadow-xs" : ""}`} onClick={() => setRaw(JSON.stringify(cv, null, 2))}>
-            Raw JSON
+          <button type="button" aria-pressed={raw !== null} onClick={() => setRaw(JSON.stringify(cv, null, 2))}>
+            JSON
           </button>
         </div>
         <div className="flex items-center gap-3">
-          <span role="status" className={`text-xs ${dirty && !pending ? "font-medium text-amber-800" : msg?.ok ? "text-emerald-700" : "text-red-700"}`}>
-            {dirty && !pending ? "Unsaved changes" : msg?.text}
+          <span role="status" className={`text-[13px] ${dirty && !pending ? "font-medium text-warning" : msg?.ok ? "text-success" : "text-destructive"}`}>
+            {dirty && !pending ? "Belum disimpan" : msg?.text}
           </span>
-          <button className="btn btn-primary" onClick={save} disabled={pending}>
+          <button type="button" className="btn btn-primary" onClick={save} disabled={pending}>
             {pending && <Loader2 className="size-3.5 animate-spin" />} {saveLabel}
           </button>
         </div>
       </div>
 
       {raw !== null ? (
-        <textarea className="input min-h-[600px] font-mono text-xs" value={raw} onChange={(e) => setRaw(e.target.value)} />
+        <textarea aria-label="Isi CV dalam JSON" className="input min-h-[600px] font-mono text-xs" value={raw} onChange={(e) => setRaw(e.target.value)} />
       ) : (
         <div className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Name" autoComplete="name" value={cv.name} onChange={(v) => set("name", v)} />
-            <Field label="Headline" value={cv.headline} onChange={(v) => set("headline", v)} />
+            <Field label="Nama" autoComplete="name" value={cv.name} onChange={(v) => set("name", v)} />
+            <Field label="Judul singkat" value={cv.headline} onChange={(v) => set("headline", v)} />
             <Field label="Email" type="email" autoComplete="email" value={cv.contact.email} onChange={(v) => set("contact", { ...cv.contact, email: v })} />
-            <Field label="Phone" type="tel" autoComplete="tel" value={cv.contact.phone} onChange={(v) => set("contact", { ...cv.contact, phone: v })} />
-            <Field label="Location" value={cv.contact.location} onChange={(v) => set("contact", { ...cv.contact, location: v })} />
+            <Field label="Nomor HP" type="tel" autoComplete="tel" value={cv.contact.phone} onChange={(v) => set("contact", { ...cv.contact, phone: v })} />
+            <Field label="Lokasi" value={cv.contact.location} onChange={(v) => set("contact", { ...cv.contact, location: v })} />
             <Field
-              label="Links (label | url, one per line)"
+              label="Link (nama | alamat, satu per baris)"
               textarea
               rows={2}
               value={cv.contact.links.map((l) => `${l.label} | ${l.url}`).join("\n")}
@@ -98,19 +98,19 @@ export function CvEditor({
               }
             />
           </div>
-          <Field label="Summary" textarea rows={4} value={cv.summary} onChange={(v) => set("summary", v)} />
+          <Field label="Ringkasan" textarea rows={4} value={cv.summary} onChange={(v) => set("summary", v)} />
 
           <div>
-            <div className="label">Experience</div>
+            <div className="label">Pengalaman</div>
             <div className="space-y-3">
               {cv.experience.map((e, i) => (
-                <div key={i} className="rounded-lg border border-zinc-200 p-3">
+                <div key={i} className="rounded-[14px] border border-border p-4">
                   <div className="mb-2 text-sm font-medium">
-                    {e.title} · {e.company} <span className="font-normal text-zinc-500">({e.start} – {e.end})</span>
+                    {e.title} · {e.company} <span className="font-normal text-muted-foreground">({e.start} – {e.end})</span>
                   </div>
                   <LinesField
-                    label="Bullets (one per line)"
-                    name={`Bullets (one per line) for ${e.title} at ${e.company}`}
+                    label="Poin (satu per baris)"
+                    name={`Poin (satu per baris) ${e.title} di ${e.company}`}
                     textarea
                     rows={Math.max(3, e.bullets.length + 1)}
                     value={e.bullets.join("\n")}
@@ -123,14 +123,14 @@ export function CvEditor({
 
           {cv.projects.length > 0 && (
             <div>
-              <div className="label">Projects</div>
+              <div className="label">Proyek</div>
               <div className="space-y-3">
                 {cv.projects.map((p, i) => (
-                  <div key={i} className="rounded-lg border border-zinc-200 p-3">
+                  <div key={i} className="rounded-[14px] border border-border p-4">
                     <div className="mb-2 text-sm font-medium">{p.name}</div>
                     <LinesField
-                      label="Bullets (one per line)"
-                      name={`Bullets (one per line) for ${p.name}`}
+                      label="Poin (satu per baris)"
+                      name={`Poin (satu per baris) ${p.name}`}
                       textarea
                       rows={Math.max(2, p.bullets.length + 1)}
                       value={p.bullets.join("\n")}
@@ -143,7 +143,7 @@ export function CvEditor({
           )}
 
           <LinesField
-            label="Skills (Category: a, b, c — one group per line)"
+            label="Skill (Kategori: a, b, c, satu kelompok per baris)"
             textarea
             rows={Math.max(3, cv.skills.length + 1)}
             value={cv.skills.map((s) => `${s.category}: ${s.items.join(", ")}`).join("\n")}
@@ -160,11 +160,11 @@ export function CvEditor({
             }
           />
           <div className="grid gap-3 sm:grid-cols-3">
-            <LinesField label="Certifications (one per line)" textarea rows={3} value={cv.certifications.join("\n")} onChange={(v) => set("certifications", lines(v))} />
-            <LinesField label="Achievements (one per line)" textarea rows={3} value={cv.achievements.join("\n")} onChange={(v) => set("achievements", lines(v))} />
-            <LinesField label="Languages (one per line)" textarea rows={3} value={cv.languages.join("\n")} onChange={(v) => set("languages", lines(v))} />
+            <LinesField label="Sertifikat (satu per baris)" textarea rows={3} value={cv.certifications.join("\n")} onChange={(v) => set("certifications", lines(v))} />
+            <LinesField label="Pencapaian (satu per baris)" textarea rows={3} value={cv.achievements.join("\n")} onChange={(v) => set("achievements", lines(v))} />
+            <LinesField label="Bahasa (satu per baris)" textarea rows={3} value={cv.languages.join("\n")} onChange={(v) => set("languages", lines(v))} />
           </div>
-          <p className="text-xs text-zinc-500">Edit roles, dates, education and project details in Raw JSON.</p>
+          <p className="text-[13px] text-muted-foreground">Jabatan, tanggal, pendidikan, dan detail proyek diubah lewat JSON.</p>
         </div>
       )}
     </div>
@@ -221,45 +221,48 @@ function Field({
   );
 }
 
-export function TextDocEditor({ initial, onSave }: { initial: string; onSave: (text: string) => Promise<{ ok: boolean; error?: string }> }) {
+export function TextDocEditor({ initial, onSave, label = "Isi surat" }: { initial: string; label?: string; onSave: (text: string) => Promise<{ ok: boolean; error?: string }> }) {
   const [text, setText] = useState(initial);
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
     <div className="space-y-2">
-      <textarea className="input min-h-[320px] text-sm leading-relaxed" value={text} onChange={(e) => setText(e.target.value)} />
-      <div className="flex items-center justify-end gap-3">
-        <span role="status" className="text-xs text-zinc-500">{msg}</span>
+      <textarea aria-label={label} className="input min-h-[320px] text-[14px] leading-relaxed" value={text} onChange={(e) => setText(e.target.value)} />
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <span role="status" className="text-[13px] text-muted-foreground">{msg}</span>
         <CopyButton text={text} />
         <button
+          type="button"
           className="btn btn-primary"
           disabled={pending || text === initial}
           onClick={() =>
             start(async () => {
               const r = await onSave(text);
-              setMsg(r.ok ? "Saved — PDF re-rendering" : (r.error ?? "Failed"));
+              setMsg(r.ok ? "Tersimpan. PDF-nya dibikin ulang." : (r.error ?? "Gagal disimpan"));
             })
           }
         >
-          {pending && <Loader2 className="size-3.5 animate-spin" />} Save
+          {pending && <Loader2 className="size-3.5 animate-spin" />} Simpan
         </button>
       </div>
     </div>
   );
 }
 
-export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+export function CopyButton({ text, label = "Salin", className = "btn" }: { text: string; label?: string; className?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
-      className="btn"
+      type="button"
+      className={className}
       onClick={async () => {
         await navigator.clipboard.writeText(text);
         setDone(true);
         setTimeout(() => setDone(false), 1500);
       }}
     >
-      {done ? "Copied ✓" : label}
+      {done ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
+      <span aria-live="polite">{done ? "Tersalin" : label}</span>
     </button>
   );
 }
@@ -284,7 +287,7 @@ export function Checklist({ items, done, onChange }: { items: string[]; done: nu
                 start(() => onChange([...next]));
               }}
             />
-            <span className={state.has(i) ? "text-zinc-500 line-through" : ""}>{item}</span>
+            <span className={state.has(i) ? "text-muted-foreground line-through" : ""}>{item}</span>
           </label>
         </li>
       ))}
