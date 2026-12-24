@@ -67,7 +67,7 @@ export function ApplicantForm({ initial, answers }: { initial: ApplicantConfig; 
   const field = (f: FieldDef, className = "") => (
     <div key={f.key} className={className}>
       <label className="label" htmlFor={`applicant-${f.key}`}>{f.label}</label>
-      <input id={`applicant-${f.key}`} type={f.type} inputMode={f.link ? "url" : undefined} autoComplete={f.autoComplete} value={value[f.key]} placeholder={f.placeholder} onChange={(e) => set({ [f.key]: e.target.value })} className="input" />
+      <input id={`applicant-${f.key}`} type={f.type} pattern={f.type === "email" ? ".+@.+\\..+" : undefined} title={f.type === "email" ? "Tulis lengkap, misal nama@gmail.com" : undefined} inputMode={f.link ? "url" : undefined} autoComplete={f.autoComplete} value={value[f.key]} placeholder={f.placeholder} onChange={(e) => set({ [f.key]: e.target.value })} className="input" />
     </div>
   );
 

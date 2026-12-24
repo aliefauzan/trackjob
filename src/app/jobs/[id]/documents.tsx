@@ -17,7 +17,9 @@ import { cvSchema, type DocumentRow, type JobRow } from "@/lib/types";
 
 /** CV dan surat: the CV in Google Docs and the one TrackJob makes, the user's own kind first. */
 export async function Documents({ job, cvHome, tailoring }: { job: JobRow; cvHome: TailoringConfig["cvHome"]; tailoring: boolean }) {
-  const [cvDoc, letter] = await Promise.all([repo.latestDocument(job.id, "cv"), repo.latestDocument(job.id, "cover_letter")]);
+  const all = await repo.listDocuments(job.id);
+  const [cvDoc, ...oldCvs] = all.filter((d) => d.kind === "cv");
+  const [letter, ...oldLetters] = all.filter((d) => d.kind === "cover_letter");
   const lang = cvLanguage((await getConfig("llm")).documentLanguage, repo.getMatch(job)?.language);
   const docs = (
     <section key="docs" className="card card-pad">
@@ -25,11 +27,11 @@ export async function Documents({ job, cvHome, tailoring }: { job: JobRow; cvHom
       <div className="mt-4"><CvDocForm jobId={job.id} url={job.cv_doc_url} label={job.cv_doc_label} docUrl={docHome((await getConfig("tailoring")).cvDocUrl)?.url ?? ""} /></div>
     </section>
   );
-  const made = <MadeCv key="made" jobId={job.id} doc={cvDoc} tailoring={tailoring} second={cvHome === "docs"} lang={lang} />;
+  const made = <MadeCv key="made" jobId={job.id} doc={cvDoc} tailoring={tailoring} second={cvHome === "docs"} lang={lang} old={oldCvs} />;
   return (
     <div className="min-w-0 space-y-3.5">
       {cvHome === "docs" ? [docs, made] : [made, docs]}
-      <Letter jobId={job.id} doc={letter} tailoring={tailoring} />
+      <Letter jobId={job.id} doc={letter} tailoring={tailoring} old={oldLetters} />
     </div>
   );
 }
@@ -39,7 +41,24 @@ const PdfLink = ({ doc }: { doc: DocumentRow }) => {
   return href ? <a className="btn" href={href}><Download aria-hidden className="size-3.5" /> Unduh PDF</a> : null;
 };
 
-function MadeCv({ jobId, doc, tailoring, second, lang }: { jobId: number; doc?: DocumentRow; tailoring: boolean; second: boolean; lang: "en" | "id" }) {
+/** What "Bikin ulang" left behind: each version keeps its own PDF. */
+function OldVersions({ docs }: { docs: DocumentRow[] }) {
+  if (!docs.length) return null;
+  return (
+    <details>
+      <summary className="cursor-pointer text-[14px] font-medium">Versi sebelumnya ({docs.length})</summary>
+      <ul className="mt-2 space-y-1.5 text-[14px]">
+        {docs.map((d) => {
+          const href = fileHref(d.pdf_path);
+          const made = new Date(d.created_at).toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+          return <li key={d.id}>{href ? <a className="underline underline-offset-2" href={href} target="_blank" rel="noreferrer">{made}</a> : `${made}, PDF-nya nggak ada`}</li>;
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function MadeCv({ jobId, doc, tailoring, second, lang, old }: { jobId: number; doc?: DocumentRow; tailoring: boolean; second: boolean; lang: "en" | "id"; old: DocumentRow[] }) {
   if (!doc) {
     return (
       <section className="card card-pad">
@@ -96,13 +115,14 @@ function MadeCv({ jobId, doc, tailoring, second, lang }: { jobId: number; doc?: 
         </>
       )}
       {!cv2?.success && !cv?.success && <p className="text-[14px] text-destructive">Isi CV-nya nggak kebaca. Klik Bikin ulang.</p>}
+      <OldVersions docs={old} />
     </section>
   );
 }
 
 const Preview = ({ html }: { html: string }) => <iframe sandbox="" srcDoc={html} className="h-[640px] w-full rounded-[14px] border border-border bg-white max-md:h-[420px]" title="Pratinjau CV" />;
 
-function Letter({ jobId, doc, tailoring }: { jobId: number; doc?: DocumentRow; tailoring: boolean }) {
+function Letter({ jobId, doc, tailoring, old }: { jobId: number; doc?: DocumentRow; tailoring: boolean; old: DocumentRow[] }) {
   return (
     <section className="card card-pad">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -126,6 +146,7 @@ function Letter({ jobId, doc, tailoring }: { jobId: number; doc?: DocumentRow; t
           </div>
         )}
       </div>
+      {old.length > 0 && <div className="mt-4"><OldVersions docs={old} /></div>}
     </section>
   );
 }

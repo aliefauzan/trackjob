@@ -691,7 +691,8 @@ export async function renderDocument(docId: number) {
     html = renderCoverLetterHtml(doc.content, (await cvLetterName(job.id)) ?? name);
     file = cvFileName(name, job.company, job.id, "Cover_Letter");
   }
-  const pdf = await htmlToPdf(html, file);
+  // A folder per version, as in renderCv2Document: "Bikin ulang" used to write over the PDF of the version before.
+  const pdf = await htmlToPdf(html, path.join(`job-${doc.job_id}`, `doc-${doc.id}`, file));
   await repo.updateDocument(docId, { pdf_path: pdf });
   return pdf;
 }

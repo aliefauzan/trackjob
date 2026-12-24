@@ -6,10 +6,10 @@ import type { ContactRow, DocumentRow, JobRow, PrepRow } from "@/lib/types";
  * Editors, tick boxes and selects keep their state in the browser. When the AI makes a new version while the
  * page is open, only a new key makes them start from that version.
  */
-const m = vi.hoisted(() => ({ doc: undefined as unknown }));
+const m = vi.hoisted(() => ({ docs: [] as unknown[] }));
 const act = async () => {};
 vi.mock("@/app/actions", () => ({ addContact: act, logContactMessage: act, removeContact: act, runTask: act, saveDocument: act, setChecklist: act, undoContactMessage: act, updateContactDetails: act }));
-vi.mock("@/lib/repo", () => ({ latestDocument: async () => m.doc, getMatch: () => ({ language: "id" }) }));
+vi.mock("@/lib/repo", () => ({ listDocuments: async () => m.docs, getMatch: () => ({ language: "id" }) }));
 vi.mock("@/lib/settings", async () => {
   const { readConfig } = await vi.importActual<typeof import("@/lib/config")>("@/lib/config");
   return { getConfig: async (key: "llm") => readConfig(key, {}), safeJson: (s: string) => JSON.parse(s) };
@@ -32,13 +32,16 @@ function find(node: unknown, fits: (e: El) => boolean): El | undefined {
 }
 
 it("a new CV starts a new editor, and the preview has the headings of the PDF", async () => {
-  const page = async (id: number) => {
-    m.doc = { id, content: JSON.stringify({ name: "Budi", skills: [{ category: "A", items: ["Go"] }] }), changes_json: "[]", pdf_path: null } as DocumentRow;
+  const page = async (id: number, older: Partial<DocumentRow>[] = []) => {
+    m.docs = [{ id, kind: "cv", content: JSON.stringify({ name: "Budi", skills: [{ category: "A", items: ["Go"] }] }), changes_json: "[]", pdf_path: null }, ...older] as DocumentRow[];
     return Documents({ job: { id: 1 } as JobRow, cvHome: "pdf", tailoring: false });
   };
   const key = async (id: number) => find(await page(id), (e) => e.type === CvEditor)?.key;
   expect(await key(1)).not.toBe(await key(2));
   expect(find(await page(1), (e) => e.type === "iframe")?.props.srcDoc).toContain("Keahlian Teknis");
+  // "Versi yang udah lo ubah tetap kesimpan": so it must be there to open.
+  const old = find(await page(2, [{ id: 1, kind: "cv", created_at: "2026-12-01T00:00:00Z", pdf_path: "/x/doc-1/a.pdf" }]), (e) => typeof e.type === "function" && e.type.name === "OldVersions");
+  expect((old?.props.docs as DocumentRow[]).map((d) => d.id)).toEqual([1]);
 });
 
 it("ticks of the old interview pack do not move to the new one", () => {
