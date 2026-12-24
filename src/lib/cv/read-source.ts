@@ -45,7 +45,9 @@ const MAX_CV_CHARS = 60_000;
 export async function fetchGoogleDocText(link: string): Promise<string> {
   const url = googleDocExportUrl(link);
   if (!url) throw new Error("Itu bukan link Google Docs. Buka dokumennya, lalu salin alamatnya dari browser.");
-  const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(30_000) });
+  const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(30_000) }).catch(() => {
+    throw new Error("Google Docs nggak bisa dihubungi. Cek internet lo, lalu coba lagi.");
+  });
   const host = new URL(res.url).hostname;
   const google = host === "docs.google.com" || host.endsWith(".googleusercontent.com");
   if (!res.ok || !google || !(res.headers.get("content-type") ?? "").startsWith("text/plain")) {
