@@ -35,6 +35,13 @@ describe("secrets", () => {
     expect(() => readReport({ assistant: "claude", status: "needs_you", needs: value }, undefined, none)).toThrow(/Refused/);
     try { readBlanks([{ question: "Login", reason: value }]); } catch (e) { expect((e as Error).message).not.toContain(value); }
   });
+  it.each([["OTP", "482913"], ["OTP", "Kodenya 482 913"], ["Password", "hunter2!"]])("refuses the value in the reason of a blank: %s", (question, reason) => {
+    expect(() => readBlanks([{ question, reason }])).toThrow(/Refused/);
+    try { readBlanks([{ question, reason }]); } catch (e) { expect((e as Error).message).not.toContain(reason); }
+  });
+  it.each(["Lo ketik sendiri", "Rahasia", "Minta kode 6 digit dari email lo"])("keeps an ordinary reason for a secret field: %s", (reason) => {
+    expect(readBlanks([{ question: "Password", reason }])).toHaveLength(1);
+  });
   it("text about passwords and codes is fine", () => {
     for (const answer of ["Built an OTP login for 100 users", "Reset password flow: 3 screens", "Kode pos 80361", "PIN code 560001"]) expect(readAnswers([{ question: "Pengalaman", answer }])).toHaveLength(1);
     expect(readAnswers([{ question: "PIN code", answer: "560001" }, { question: "Pinned repositories", answer: "x" }])).toHaveLength(2);

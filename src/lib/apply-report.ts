@@ -21,6 +21,9 @@ const SECRET = new RegExp(SECRET_NAME, "i");
 /** A text that holds one: "password: abc123", "OTP 123456". "Built an OTP login" is an ordinary answer. */
 const SECRET_VALUE = new RegExp(String.raw`(?:${SECRET_NAME})[^\n:=\d]{0,20}(?:[:=]\s*(?=\S*[\d!@#$%^&*])\S{4,}|\b\d{4,8}\b)`, "i");
 
+/** After a question that asks for a secret: "hunter2!", "482913", "kodenya 482 913". Not "Lo ketik sendiri". */
+const LOOKS_LIKE_VALUE = /^(?=\S*[\d!@#$%^&*_])\S+$|(?<!\d)\d{3}[ -]?\d{3}(?!\d)|\b\d{4,8}\b/;
+
 const NO_SECRETS = "looks like a password or a one-time code. TrackJob never stores those, and only the user types them.";
 
 /** Throws without repeating the value: the message ends up in the assistant's transcript. */
@@ -40,7 +43,11 @@ export function refuseSecret(name: string, value: string): void {
 export function readBlanks(json: unknown): ApplyRun["blanks"] {
   const parsed = blanksSchema.safeParse(json);
   if (!parsed.success) throw new Error(`--blanks must be a JSON list of {"question": "...", "reason": "..."}: ${z.prettifyError(parsed.error)}`);
-  for (const b of parsed.data) refuseSecret("a line in --blanks", `${b.question}\n${b.reason}`);
+  for (const b of parsed.data) {
+    refuseSecret("a line in --blanks", b.question);
+    refuseSecret("a line in --blanks", b.reason);
+    if (SECRET.test(b.question) && LOOKS_LIKE_VALUE.test(b.reason)) throw new Error(`Refused: a line in --blanks ${NO_SECRETS}`);
+  }
   return parsed.data;
 }
 
