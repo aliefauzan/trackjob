@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { FOCUS_TAB, focusChromeTab, LIST_TABS, matchTab, parseTabs } from "./chrome-tab";
+import { chromePids, FOCUS_TAB, focusChromeTab, LIST_TABS, matchTab, parseTabs, type Run } from "./chrome-tab";
 
 const tabs = (...urls: string[]) => urls.map((url, i) => ({ id: String(i + 1), url }));
 const hit = (target: string, ...urls: string[]) => matchTab(target, tabs(...urls))?.id ?? null;
@@ -42,24 +42,67 @@ describe("matchTab", () => {
   });
 });
 
+const APP = "/Applications/Google Chrome.app/Contents";
+const MINE = `  501 ${APP}/MacOS/Google Chrome`;
+const ROBOT = `  777 ${APP}/MacOS/Google Chrome --disable-field-trial-config --user-data-dir=/tmp/x --remote-debugging-pipe --no-startup-window`;
+
+describe("chromePids", () => {
+  it("finds the user's Chrome, also with options or from another folder", () => {
+    expect(chromePids([MINE, `502 /Users/a b${APP}/MacOS/Google Chrome --profile-directory=Default`, `503 ${APP}/MacOS/Google Chrome https://example.com/`].join("\n"))).toEqual(["501", "502", "503"]);
+  });
+  it("leaves out helpers, robots, other builds and programs that only name it", () => {
+    expect(chromePids([
+      ROBOT,
+      `778 ${APP}/MacOS/Google Chrome --headless=new`,
+      `779 ${APP}/MacOS/Google Chrome --remote-debugging-port=9222`,
+      `780 ${APP}/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper --type=gpu-process`,
+      `781 ${APP}/Frameworks/x/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer) --type=renderer`,
+      "782 /Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+      "783 grep Google Chrome",
+      "",
+    ].join("\n"))).toEqual([]);
+  });
+});
+
 describe("focusChromeTab", () => {
   const list = "11\thttps://example.com/a\n12\thttps://example.com/form?x=1\n";
-  it("focuses the matching tab by id, with fixed scripts", async () => {
-    const run = vi.fn(async (script: string) => (script === LIST_TABS ? list : "ok\n"));
-    expect(await focusChromeTab("https://example.com/form", run, "darwin")).toEqual({ ok: true });
-    expect(run.mock.calls).toEqual([[LIST_TABS, []], [FOCUS_TAB, ["12"]]]);
+  /** `chromes`: what each process answers to the list script. */
+  const mac = (ps: string, chromes: Record<string, string | Error>) => vi.fn<Run>(async (file, args) => {
+    if (file === "/bin/ps") return ps;
+    const [, , , source, pid] = args;
+    const answer = chromes[pid];
+    if (answer instanceof Error) throw answer;
+    return source === LIST_TABS ? answer : "ok\n";
   });
-  it("never runs a script for a bad link or another system", async () => {
-    const run = vi.fn(async () => "");
+  it("focuses the matching tab by process and id, with fixed scripts", async () => {
+    const run = mac(`${ROBOT}\n${MINE}`, { 501: list });
+    expect(await focusChromeTab("https://example.com/form", run, "darwin")).toEqual({ ok: true });
+    expect(run.mock.calls.slice(1)).toEqual([
+      ["/usr/bin/osascript", ["-l", "JavaScript", "-e", LIST_TABS, "501"]],
+      ["/usr/bin/osascript", ["-l", "JavaScript", "-e", FOCUS_TAB, "501", "12"]],
+    ]);
+  });
+  it("looks in every Chrome: the first has no such tab or does not answer, the second has it", async () => {
+    const two = `${MINE}\n  502 ${APP}/MacOS/Google Chrome --user-data-dir=/tmp/y`;
+    for (const first of ["5\thttps://example.org/\n", "", new Error("Application can't be found. (-2700)")]) {
+      const run = mac(two, { 501: first, 502: list });
+      expect(await focusChromeTab("https://example.com/form", run, "darwin")).toEqual({ ok: true });
+      expect(run.mock.calls.at(-1)![1].slice(-2)).toEqual(["502", "12"]);
+    }
+  });
+  it("never runs anything for a bad link or another system", async () => {
+    const run = mac(MINE, {});
     expect(await focusChromeTab("file:///etc/passwd", run, "darwin")).toMatchObject({ reason: "invalid" });
     expect(await focusChromeTab("https://example.com", run, "linux")).toMatchObject({ reason: "unsupported" });
     expect(run).not.toHaveBeenCalled();
   });
   it("says why it did not work", async () => {
-    expect(await focusChromeTab("https://example.com/gone", async () => list, "darwin")).toMatchObject({ reason: "closed", message: "Tab-nya sudah ketutup." });
-    const deny = async () => { throw new Error("execution error: Not authorized to send Apple events to Google Chrome. (-1743)"); };
-    expect(await focusChromeTab("https://example.com/a", deny, "darwin")).toMatchObject({ reason: "permission" });
-    expect(await focusChromeTab("https://example.com/a", async () => { throw new Error("timeout"); }, "darwin")).toMatchObject({ reason: "failed" });
+    const at = (url: string, run: Run) => focusChromeTab(url, run, "darwin");
+    expect(await at("https://example.com/gone", mac(MINE, { 501: list }))).toMatchObject({ reason: "closed", message: "Tab-nya sudah ketutup." });
+    expect(await at("https://example.com/a", mac(ROBOT, {}))).toMatchObject({ reason: "closed" });
+    expect(await at("https://example.com/a", mac(MINE, { 501: new Error("execution error: Error: Not authorized to send Apple events to Google Chrome. (-1743)") }))).toMatchObject({ reason: "permission" });
+    expect(await at("https://example.com/a", mac(MINE, { 501: new Error("timeout") }))).toMatchObject({ reason: "failed" });
+    expect(await at("https://example.com/a", async () => { throw new Error("ps"); })).toMatchObject({ reason: "failed" });
   });
   it("parses the list", () => {
     expect(parseTabs(`${list}\n`)).toHaveLength(2);
