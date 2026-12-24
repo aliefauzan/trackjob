@@ -76,9 +76,16 @@ pnpm -s tj stage <id> assessment --note '<deadline>'
 pnpm -s tj stage <id> interview_hr --interview "<YYYY-MM-DD HH:MM>" --note '<meeting link>'
 ```
 
-The interview time is local time.
+The interview time is local time. The output repeats it. If it says that the time is in the past or has no hour, correct it.
+A test with a deadline must also show on the page Hari ini. A note alone does not do that:
+
+```bash
+pnpm -s tj set <id> waiting_on=me todo='<the test and its deadline, at most 60 characters>'
+```
+
 If two jobs at one company can match, do not guess. Show the two jobs to the user.
 If the job is not in TrackJob, add it with `pnpm -s tj add` and the correct `--stage`.
+Then set the day the user applied: `pnpm -s tj set <id> applied_at=<YYYY-MM-DD>`.
 
 ## 4. What to apply to next
 
@@ -87,7 +94,8 @@ pnpm -s tj top 10
 ```
 
 This lists the best matches that the user did not apply to.
-Before you recommend a job, read it with `pnpm -s tj show <id>`.
+Before you recommend a job, read the job ad with `pnpm -s tj show <id> --json`.
+A score with `±` is a guess from keywords. The AI has not rated that job yet.
 To skip closed postings, run `pnpm -s refilter --no-linkedin`. It checks Glints, JobStreet, and Kalibrr postings.
 Run it in the background after the hunt: it takes about 5 seconds for each posting, and no hunt can run at the same time. Add `--since-hours 24` to check only new jobs.
 

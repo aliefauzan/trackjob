@@ -180,13 +180,13 @@ An option that a command does not know is an error, and nothing is saved.
 
 ### find
 
-`pnpm tj find <text>` lists jobs whose company, title or URL contains the text. The limit is 40 rows.
+`pnpm tj find <text>` lists jobs whose company, title or URL contains the text, word for word. Search for the company alone to see whether you applied. The limit is 40 rows.
 
 Example: `pnpm tj find "backend engineer"`
 
 ### show
 
-`pnpm tj show <id>` prints one job: stage, dates, CV sent, notes, contact and the last 8 timeline events.
+`pnpm tj show <id>` prints one job: stage, dates, CV sent, notes, contact and the last 8 timeline events. `--json` also has the text of the job ad.
 
 Example: `pnpm tj show 412`
 
@@ -201,14 +201,14 @@ Stages: `new`, `shortlisted`, `ready`, `applied`, `screening`, `assessment`, `in
 | `--note "text"` | Message on the timeline |
 | `--date 2026-12-14` | When you applied |
 | `--cv <url or tab id>` | The CV that was sent. A Google Docs tab id needs a saved CV Google Doc (`pnpm tj docs link <link>`) |
-| `--cv-label "name"` | Label for that CV (default: the old label, or `CV`) |
+| `--cv-label "name"` | Label for that CV (default: the old label, or `CV`). Without `--cv` only the label changes |
 | `--salary "text"` | The salary you asked for. It is added to the notes |
 | `--contact "Name <mail>"` | Recruiter or HR contact |
 | `--next <n>` | Follow up in n working days. `0` sets no follow-up |
-| `--interview "2026-12-18 14:45"` | Interview time, local time |
+| `--interview "2026-12-18 14:45"` | Interview time, local time. The output repeats it, and says when it is in the past or has no hour |
 
 A move to `applied` sets a follow-up (7 working days, or the number in Pengaturan → Otomatis) when the job has no follow-up date.
-A move to `rejected`, `skipped` or `accepted` clears the follow-up date.
+A move to `rejected`, `withdrawn`, `skipped` or `accepted` clears the follow-up date.
 A move out of `ready` closes the open run of the assistant (see `apply`): `sent` when the application went out, `stopped` when it was called off.
 
 Example: `pnpm tj stage 412 415 applied --cv t.abc123 --cv-label "CV - Backend" --salary "Rp 12 juta"`
@@ -218,7 +218,7 @@ Example: `pnpm tj stage 412 415 applied --cv t.abc123 --cv-label "CV - Backend" 
 `pnpm tj set <id> field=value…` changes fields of one job. An empty value clears the field.
 
 Fields: `notes`, `next_action_note`, `next_action_at`, `contact_name`, `contact_email`, `cv_doc_url`, `cv_doc_label`, `interview_at`, `applied_at`, `salary_offer`, `starred`, `waiting_on` (`me` or `them`), `todo` (at most 60 characters).
-Date fields accept `2026-12-14` or `"2026-12-18 14:45"`. `starred` accepts `yes`/`no`, `on`/`off`, `true`/`false` or `1`/`0`.
+Date fields accept only `2026-12-14` or `"2026-12-18 14:45"`. `starred` accepts `yes`/`no`, `on`/`off`, `true`/`false` or `1`/`0`.
 
 Example: `pnpm tj set 412 contact_name="Recruiter Name" next_action_note="Follow up by email"`
 
@@ -248,11 +248,12 @@ Example: `pnpm tj due --json`
 
 ### top
 
-`pnpm tj top [n]` prints the best matches that you have not applied to. The default is 15 rows.
+`pnpm tj top [n]` prints the best matches that you have not applied to, in the order of the page Cari loker. The default is 15 rows.
+A score with `±` is a guess from keywords: the AI has not rated that job yet. With `--json` it is `estimate`.
 
 | Option | Effect |
 |---|---|
-| `--stage <a,b>` | Stages to read (default `shortlisted,ready`) |
+| `--stage <a,b>` | Every job in these stages, by AI score, instead of the best matches |
 
 Example: `pnpm tj top 10 --stage new,shortlisted`
 
@@ -282,7 +283,8 @@ Undo one job with `pnpm tj stage <id> new`.
 | `pnpm tj answers list` | Print the Answer Bank |
 | `pnpm tj answers import <file.json>` | Add or update answers from a JSON file |
 
-The file is a list of `{question, answer, tags?}` objects. A question that exists gets the new answer. If one entry has no question or no answer, nothing is saved.
+The file is a list of `{question, answer, tags?}` objects. A question that exists gets the new answer. If one entry has no question or no answer, or a question is in the file twice, nothing is saved.
+To keep a copy, save the list of `pnpm -s tj answers list --json`. The same command imports it again.
 
 Example: `pnpm tj answers import ~/answers.json`
 
@@ -319,7 +321,7 @@ Example: `pnpm tj sources dealls=on session-linkedin=off`
 | `pnpm tj ats add <greenhouse\|lever\|ashby> <slug> [name]` | Add one company |
 | `pnpm tj ats remove <slug>` | Remove one company |
 
-The slug is the board name in the careers URL, for example `jobs.lever.co/<slug>`.
+The slug is the board name in the careers URL, for example `jobs.lever.co/<slug>`. The whole URL also works.
 
 Example: `pnpm tj ats add greenhouse examplecorp Example Corp`
 
