@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_HUNT_OPTIONS } from "@/lib/hunt/run";
-import { DEFAULT_RUN_OPTIONS } from "./hunt-header";
+import { DEFAULT_RUN_OPTIONS } from "./options";
 
 describe("DEFAULT_RUN_OPTIONS", () => {
   it("a button hunt uses the same defaults as pnpm hunt", () => {

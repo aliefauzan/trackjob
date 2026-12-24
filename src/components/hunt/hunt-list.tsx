@@ -2,7 +2,7 @@
 
 import { NodeCard, type HuntNodeData } from "./hunt-node";
 
-const STAGE = ["Start", "Sources", "Re-check", "Fill descriptions", "Rate", "Shortlist"];
+const STAGE = ["Mulai", "Situs", "Saring", "Lengkapi isi", "Nilai", "Pilih terbaik"];
 
 /** Narrow screens: the same nodes as a vertical list, stage by stage, with the same numbers and buttons. */
 export function HuntList({ nodes }: { nodes: HuntNodeData[] }) {

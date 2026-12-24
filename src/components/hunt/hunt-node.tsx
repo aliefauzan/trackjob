@@ -11,6 +11,7 @@ import {
   STATUS_LABEL, STATUS_TONE, NODE_W, hhmm, insertedDelta, isSource, loginSite, mainMetric, rateProgress, runAction,
   scoreHistogram, subTable, topReasons, type RunJob, type ShownStatus,
 } from "./view";
+import { ORIGIN_NAME } from "./sites";
 
 /** Everything one node card needs; the canvas and the list view pass the same thing. */
 export interface HuntNodeData extends Record<string, unknown> {
@@ -44,15 +45,21 @@ export type HuntFlowNode = Node<HuntNodeData, "hunt">;
  * stacked would bury the wires, and each source's wire already says "N new".
  */
 function ports(id: NodeId): { in: string | null; out: string | null } {
-  if (id === "start") return { in: null, out: "go" };
-  if (id === "expire") return { in: null, out: "then" };
+  if (id === "start") return { in: null, out: "mulai" };
+  if (id === "expire") return { in: null, out: "lalu" };
   if (isSource(id)) return { in: null, out: null };
-  if (id === "refilter") return { in: "new jobs", out: "kept" };
-  if (id === "enrich") return { in: "jobs", out: "filled" };
-  if (id === "rate") return { in: "jobs", out: "rated" };
-  if (id === "shortlist") return { in: "rated", out: "best" };
-  return { in: "best", out: null };
+  if (id === "refilter") return { in: "loker baru", out: "lolos" };
+  if (id === "enrich") return { in: "loker", out: "lengkap" };
+  if (id === "rate") return { in: "loker", out: "dinilai" };
+  if (id === "shortlist") return { in: "dinilai", out: "terbaik" };
+  return { in: "terbaik", out: null };
 }
+
+/** Column names of the per-site table: the keys the run reports. */
+const COLUMN: Record<string, string> = {
+  fetched: "diambil", matched: "cocok", seen: "dicek", attempted: "dicoba", inserted: "baru", updated: "dilengkapi", known: "sudah ada", duplicates: "dobel",
+  skipped: "dibuang", filtered: "dibuang", closed: "tutup", missing: "kosong", failed: "gagal", errors: "error", shortlisted: "terpilih",
+};
 
 const stop = (e: MouseEvent) => e.stopPropagation();
 
@@ -76,7 +83,7 @@ function Row({ k, v }: { k: ReactNode; v: ReactNode }) {
 
 function fmtValue(v: unknown): string {
   if (v == null) return "–";
-  if (typeof v === "boolean") return v ? "on" : "off";
+  if (typeof v === "boolean") return v ? "ya" : "nggak";
   if (Array.isArray(v)) return v.length ? v.join(" ") : "–";
   if (typeof v === "object") {
     const parts = Object.entries(v as Record<string, unknown>).map(([k, x]) => `${k} ${fmtValue(x)}`);
@@ -101,13 +108,13 @@ function JobList({ ids, jobs, limit = 50 }: { ids: number[]; jobs: Record<number
         return (
           <li key={id} className="flex items-baseline gap-2">
             <span className="num w-7 shrink-0 text-right text-muted-foreground">{j?.score ?? "–"}</span>
-            <Link href={`/jobs/${id}`} onClick={stop} className="nodrag min-w-0 flex-1 truncate link" title={j ? `${j.title} — ${j.company} · ${j.location}` : `Job #${id}`}>
-              {j ? `${j.title} — ${j.company}` : `Job #${id}`}
+            <Link href={`/jobs/${id}`} onClick={stop} className="nodrag min-w-0 flex-1 truncate link" title={j ? `${j.title}, ${j.company} · ${j.location}` : `Loker #${id}`}>
+              {j ? `${j.title}, ${j.company}` : `Loker #${id}`}
             </Link>
           </li>
         );
       })}
-      {ids.length > limit && <li className="text-muted-foreground">+{ids.length - limit} more</li>}
+      {ids.length > limit && <li className="text-muted-foreground">+{ids.length - limit} lagi</li>}
     </ul>
   );
 }
@@ -116,7 +123,7 @@ function Histogram({ buckets }: { buckets: number[] }) {
   const max = Math.max(1, ...buckets);
   return (
     <div>
-      <div className="flex h-10 items-end gap-0.5" role="img" aria-label={`Scores: ${buckets.map((n, i) => `${i * 10}s ${n}`).join(", ")}`}>
+      <div className="flex h-10 items-end gap-0.5" role="img" aria-label={`Sebaran nilai: ${buckets.map((n, i) => `${i * 10}-an ${n}`).join(", ")}`}>
         {buckets.map((n, i) => (
           <div key={i} className="flex-1 rounded-sm bg-primary/70" style={{ height: `${n ? Math.max(8, (n / max) * 100) : 2}%`, opacity: n ? 1 : 0.25 }} title={`${i * 10}–${i === 9 ? 100 : i * 10 + 9}: ${n}`} />
         ))}
@@ -143,7 +150,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function Detail({ d }: { d: HuntNodeData }) {
   const { def, view, jobs, now } = d;
   if (!view) {
-    return <p className="border-t border-border pt-2 text-muted-foreground">{d.status === "not_reached" ? "This run never reached this node." : "No events yet."}</p>;
+    return <p className="border-t border-border pt-2 text-muted-foreground">{d.status === "not_reached" ? "Pencarian ini nggak sampai ke sini." : "Belum ada kabar."}</p>;
   }
   const id = def.id;
   const c = view.counts;
@@ -158,71 +165,71 @@ function Detail({ d }: { d: HuntNodeData }) {
   return (
     <div className="space-y-2">
       {id === "start" && (
-        <Section title="Run">
-          <Row k="Posted within" v={fmtValue(ex.within)} />
-          {ex.flags != null && <Row k="Flags" v={fmtValue(ex.flags)} />}
-          <Row k="Started by" v={fmtValue(ex.origin ?? d.run?.origin)} />
+        <Section title="Pencarian">
+          <Row k="Loker yang diposting" v={fmtValue(ex.within)} />
+          {ex.flags != null && <Row k="Pilihan" v={fmtValue(ex.flags)} />}
+          <Row k="Mulai dari" v={d.run ? ORIGIN_NAME[d.run.origin] : "–"} />
           <Row k="Database" v={fmtValue(ex.database)} />
-          {d.run && <Row k="Started" v={hhmm(d.run.started_at)} />}
+          {d.run && <Row k="Mulai" v={hhmm(d.run.started_at)} />}
         </Section>
       )}
 
       {isSource(id) && (
-        <Section title="Counts">
-          <Row k="Seen" v={c.seen} />
-          <Row k="New" v={<>{c.inserted}{delta && <span className="ml-1.5 text-muted-foreground" title={`vs run #${d.prevRunId}`}>{delta}</span>}</>} />
-          <Row k="Already in TrackJob" v={c.known} />
-          <Row k="Duplicates" v={c.duplicates} />
-          <Row k="Filtered" v={c.filtered} />
-          <Row k="Errors" v={c.errors} />
+        <Section title="Jumlah">
+          <Row k="Dicek" v={c.seen} />
+          <Row k="Baru" v={<>{c.inserted}{delta && <span className="ml-1.5 text-muted-foreground" title="Dibanding pencarian sebelumnya">{delta}</span>}</>} />
+          <Row k="Sudah ada di TrackJob" v={c.known} />
+          <Row k="Dobel" v={c.duplicates} />
+          <Row k="Dibuang" v={c.filtered} />
+          <Row k="Gagal" v={c.errors} />
         </Section>
       )}
 
       {!isSource(id) && id !== "start" && id !== "rate" && (c.seen || c.filtered || c.inserted || c.errors) > 0 && (
-        <Section title="Counts">
-          {c.seen > 0 && <Row k={id === "refilter" ? "Checked" : "Seen"} v={c.seen} />}
-          {c.filtered > 0 && <Row k={id === "refilter" ? "Removed" : "Filtered"} v={c.filtered} />}
-          {c.inserted > 0 && <Row k="Inserted" v={c.inserted} />}
-          {c.errors > 0 && <Row k="Errors" v={c.errors} />}
+        <Section title="Jumlah">
+          {c.seen > 0 && <Row k={id === "refilter" ? "Dicek ulang" : "Dicek"} v={c.seen} />}
+          {c.filtered > 0 && <Row k={id === "refilter" ? "Dibuang" : "Tersaring"} v={c.filtered} />}
+          {c.inserted > 0 && <Row k="Tersimpan" v={c.inserted} />}
+          {c.errors > 0 && <Row k="Gagal" v={c.errors} />}
         </Section>
       )}
 
       {id === "linkedin_guest" && (ex.requests != null || ex.rateLimitedAt != null) && (
         <Section title="LinkedIn">
-          <Row k="Requests" v={fmtValue(ex.requests)} />
-          <Row k="HTTP 429" v={ex.rateLimitedAt ? `at ${fmtValue(ex.rateLimitedAt)}` : "no"} />
+          <Row k="Halaman dibuka" v={fmtValue(ex.requests)} />
+          <Row k="Dibatasi LinkedIn" v={ex.rateLimitedAt ? `di ${fmtValue(ex.rateLimitedAt)}` : "nggak"} />
         </Section>
       )}
 
       {(id === "linkedin_login" || id === "threads_login") && (
-        <Section title="Your login">
-          {ex.maxSearches != null && <Row k="Searches used" v={`${fmtValue(ex.searchesUsed)} of ${fmtValue(ex.maxSearches)}`} />}
-          <p className="text-muted-foreground">Fallback only, after HTTP 429, capped by max searches. You accepted the account risk.</p>
+        <Section title="Login lo">
+          {ex.maxSearches != null && <Row k="Pencarian dipakai" v={`${fmtValue(ex.searchesUsed)} dari ${fmtValue(ex.maxSearches)}`} />}
+          <p className="text-muted-foreground">Cadangan saja, dipakai kalau pencarian tanpa login dibatasi. Jumlahnya dibatasi, dan risiko ke akun sudah lo setujui.</p>
         </Section>
       )}
 
       {id === "rate" && <RateDetail d={d} />}
 
       {id === "shortlist" && ex.perSource != null && typeof ex.perSource === "object" && (
-        <Section title="New this run, per source">
+        <Section title="Loker baru per situs">
           {Object.entries(ex.perSource as Record<string, number>).map(([s, n]) => <Row key={s} k={s} v={n} />)}
         </Section>
       )}
 
       {reasons.length > 0 && (
-        <Section title="Top filter reasons">
+        <Section title="Kenapa dibuang">
           {reasons.map(([r, n]) => <Row key={r} k={r} v={n} />)}
         </Section>
       )}
 
       {subs.rows.length > 0 && id !== "rate" && (
-        <Section title={id === "remote" || id === "boards" ? "Per board" : id === "ats" ? "Per company" : "Parts"}>
+        <Section title={id === "remote" || id === "boards" ? "Per situs" : id === "ats" ? "Per perusahaan" : "Bagian"}>
           <div className="nowheel max-h-48 overflow-auto">
             <table className="w-full text-[11px]">
               <thead>
                 <tr className="text-muted-foreground">
                   <th className="pr-2 text-left font-normal" />
-                  {subs.columns.map((k) => <th key={k} className="px-1 text-right font-normal">{k}</th>)}
+                  {subs.columns.map((k) => <th key={k} className="px-1 text-right font-normal">{COLUMN[k] ?? k}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -239,25 +246,25 @@ function Detail({ d }: { d: HuntNodeData }) {
       )}
 
       {otherExtra.length > 0 && id !== "start" && (
-        <Section title="Result">
+        <Section title="Hasil">
           {otherExtra.map(([k, v]) => <Row key={k} k={k} v={fmtValue(v)} />)}
         </Section>
       )}
 
       {view.lastError && (
-        <Section title="Last error">
+        <Section title="Error terakhir">
           <p className="text-destructive [overflow-wrap:anywhere]">{view.lastError}</p>
         </Section>
       )}
 
-      <Section title="Time">
-        {dur && <Row k="Duration" v={dur} />}
-        {view.startedAt && <Row k="Started" v={hhmm(view.startedAt)} />}
-        {view.endedAt && <Row k="Ended" v={hhmm(view.endedAt)} />}
+      <Section title="Waktu">
+        {dur && <Row k="Lama" v={dur} />}
+        {view.startedAt && <Row k="Mulai" v={hhmm(view.startedAt)} />}
+        {view.endedAt && <Row k="Selesai" v={hhmm(view.endedAt)} />}
       </Section>
 
       {view.jobs.length > 0 && id !== "rate" && (
-        <Section title={id === "shortlist" ? `Top ${view.jobs.length}` : isSource(id) ? "New jobs" : "Jobs"}>
+        <Section title={id === "shortlist" ? `${view.jobs.length} terbaik` : isSource(id) ? "Loker baru" : "Loker"}>
           <JobList ids={view.jobs} jobs={jobs} limit={id === "shortlist" ? 15 : 50} />
         </Section>
       )}
@@ -272,20 +279,20 @@ function RateDetail({ d }: { d: HuntNodeData }) {
   const shortlisted = view.subs.scores?.shortlisted ?? 0;
   return (
     <>
-      <Section title="Progress">
-        <Row k="Rated" v={`${p.done} of ${p.total}`} />
-        {p.percent != null && <Row k="Percent" v={`${p.percent}%`} />}
-        {p.etaMs != null && <Row k="Time left" v={`~${formatDuration(p.etaMs)}`} />}
-        <Row k="Failed" v={p.failed} />
-        <Row k="Shortlisted" v={shortlisted} />
+      <Section title="Sejauh ini">
+        <Row k="Dinilai" v={`${p.done} dari ${p.total}`} />
+        {p.percent != null && <Row k="Persen" v={`${p.percent}%`} />}
+        {p.etaMs != null && <Row k="Sisa waktu" v={`~${formatDuration(p.etaMs)}`} />}
+        <Row k="Gagal" v={p.failed} />
+        <Row k="Masuk Cocok" v={shortlisted} />
       </Section>
       {view.jobs.length > 0 && (
-        <Section title="Scores">
+        <Section title="Sebaran nilai">
           <Histogram buckets={buckets} />
         </Section>
       )}
       {view.jobs.length > 0 && (
-        <Section title="Rated">
+        <Section title="Sudah dinilai">
           <JobList ids={view.jobs} jobs={d.jobs} />
         </Section>
       )}
@@ -293,14 +300,14 @@ function RateDetail({ d }: { d: HuntNodeData }) {
   );
 }
 
-/** Run / Run again / Open login window, as the node's state allows. */
+/** Run / Run again / Login, as the node's state allows. */
 function Actions({ d }: { d: HuntNodeData }) {
   const { def, status } = d;
   const action = runAction(def);
   const site = loginSite(def.id);
   const needsLogin = status === "login_needed" && site != null;
   const ran = status === "done" || status === "warn" || status === "failed" || status === "stopped" || status === "rate_limited";
-  const runLabel = def.id === "start" ? "Run hunt" : d.signedIn || ran ? "Run again" : "Run";
+  const runLabel = def.id === "start" ? "Cari loker" : d.signedIn || ran ? "Jalankan lagi" : "Jalankan";
   if (!action && !needsLogin) return null;
   return (
     <div className="ml-auto flex shrink-0 flex-wrap justify-end gap-1">
@@ -313,9 +320,9 @@ function Actions({ d }: { d: HuntNodeData }) {
             stop(e);
             d.onSignin(def.id, site);
           }}
-          title="Opens a browser window on this Mac. You sign in there; nothing is typed for you."
+          title="Buka jendela browser di laptop ini. Lo login sendiri di situ."
         >
-          <LogIn className="size-3.5" /> Open login window
+          <LogIn className="size-3.5" /> Login
         </button>
       )}
       {action && (
@@ -329,7 +336,7 @@ function Actions({ d }: { d: HuntNodeData }) {
               d.onRun(def);
             }}
           >
-            <Play className="size-3.5" /> {d.pending ? "Starting…" : runLabel}
+            <Play className="size-3.5" /> {d.pending ? "Mulai…" : runLabel}
           </button>
         </span>
       )}
@@ -346,10 +353,10 @@ export function NodeCard({ d, className = "" }: { d: HuntNodeData; className?: s
       <div className={`card relative flex items-center gap-2 overflow-hidden py-2 pr-2.5 pl-4 text-[12px] text-muted-foreground opacity-80 ${className}`}>
         <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${STATUS_TONE.off}`} />
         <span className="min-w-0 flex-1 truncate font-medium">{def.label}</span>
-        <span>off</span>
+        <span>mati</span>
         {def.settingsHref && (
-          <Link href={def.settingsHref} onClick={stop} className="nodrag link inline-flex items-center gap-0.5" title="Turn on in Settings → Job sources">
-            <Settings className="size-3" /> Settings
+          <Link href={def.settingsHref} onClick={stop} className="nodrag link inline-flex items-center gap-0.5" title="Nyalain di Pengaturan">
+            <Settings className="size-3" /> Pengaturan
           </Link>
         )}
       </div>
@@ -365,9 +372,9 @@ export function NodeCard({ d, className = "" }: { d: HuntNodeData; className?: s
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            className="nodrag -ml-1 rounded p-0.5 text-muted-foreground hover:bg-hover"
+            className="nodrag -ml-1 inline-flex items-center justify-center rounded p-0.5 text-muted-foreground hover:bg-hover max-md:-ml-3 max-md:size-10"
             aria-expanded={d.expanded}
-            aria-label={`${d.expanded ? "Hide" : "Show"} details of ${def.label}`}
+            aria-label={`${d.expanded ? "Tutup" : "Lihat"} rincian ${def.label}`}
             onClick={(e) => {
               stop(e);
               d.onToggle(def.id);
@@ -376,7 +383,7 @@ export function NodeCard({ d, className = "" }: { d: HuntNodeData; className?: s
             {d.expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           </button>
           <span className="min-w-0 flex-1 truncate text-[15px] leading-5 font-semibold text-foreground">{def.label}</span>
-          {def.paid && <span className="rounded bg-amber-100 px-1 text-[10.5px] font-medium text-amber-900" title="Costs Firecrawl credits. Runs only inside a full hunt, when on in Settings.">$ paid credits</span>}
+          {def.paid && <span className="rounded bg-amber-100 px-1 text-[10.5px] font-medium text-amber-900" title="Makan kredit Firecrawl. Cuma jalan kalau dinyalain di Pengaturan.">berbayar</span>}
           <Chip status={status} />
         </div>
 
@@ -398,7 +405,7 @@ export function NodeCard({ d, className = "" }: { d: HuntNodeData; className?: s
         {d.expanded && <Detail d={d} />}
         {d.expanded && def.settingsHref && (
           <Link href={def.settingsHref} onClick={stop} className="nodrag link inline-flex items-center gap-1">
-            Settings → Job sources <ExternalLink className="size-3" />
+            Atur situs di Pengaturan <ExternalLink className="size-3" />
           </Link>
         )}
       </div>
