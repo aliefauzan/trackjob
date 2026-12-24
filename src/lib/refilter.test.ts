@@ -26,7 +26,7 @@ vi.mock("./db", () => ({
   },
 }));
 vi.mock("./settings", () => ({ getConfig: async () => ({}) }));
-vi.mock("./filters", () => ({ filterReason: (r: { title: string }) => (r.title.includes("Intern") ? "title word (intern)" : null) }));
+vi.mock("./filters", async () => ({ addedByHand: (await vi.importActual<typeof import("./filters")>("./filters")).addedByHand, filterReason: (r: { title: string }) => (r.title.includes("Intern") ? "title word (intern)" : null) }));
 vi.mock("./scraper/linkedin", () => ({
   fetchDetail: h.fetchDetail,
   politeDelay: async () => {},
@@ -51,6 +51,19 @@ describe("refilterJobs", () => {
     const res = await refilterJobs(opts, (m) => lines.push(m));
     expect(res).toEqual({ checked: 4, tally: { "too old": 1, "title word": 1, "no longer accepting applications": 1 }, unchanged: 1 });
     expect(lines).toEqual(["Checking 2 LinkedIn postings…", `Skipped 3 of 4: ${JSON.stringify(res.tally)}`]);
+    expect(h.queries.filter((q) => q.text.startsWith("update"))).toHaveLength(3);
+  });
+
+  it("keeps a job that the user added by hand, whatever the filters say", async () => {
+    h.rows = [row(2, { title: "Intern", search_query: "Added by hand · from a recruiter" })];
+    expect((await refilterJobs(opts, () => {})).unchanged).toBe(1);
+  });
+
+  it("keeps what it found when it is stopped halfway", async () => {
+    let checks = 0;
+    const reporter: Reporter = { runId: 1, node: () => ({ state() {}, progress() {}, count() {}, sub() {}, job() {}, error() {} }), checkStop: async () => { if (++checks > 9) throw new StopRequested(); }, flush: async () => {} };
+    await expect(refilterJobs(opts, () => {}, reporter)).rejects.toBeInstanceOf(StopRequested);
+    // Old, filtered, and the closed posting that was read before the stop.
     expect(h.queries.filter((q) => q.text.startsWith("update"))).toHaveLength(3);
   });
 

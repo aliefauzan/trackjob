@@ -22,6 +22,8 @@ const YEARS_NOT = /usia|umur|\bage\b|old\b|founded|berdiri|since|sejak|prefer|ni
 
 /** "studi S1 max. 6 tahun" is a limit, not a requirement. */
 const YEARS_MAX = /\b(?:max|maks|maksimal|maximum|maximal|up to|kurang dari)\W*$/i;
+/** The company about itself: "a consulting company with more than 10 years of experience", "we have over 5 years of experience". */
+const YEARS_HISTORY = /(?:\b(?:company|firm|consultancy|agency|perusahaan)\b[^.•:;]{0,12}\s(?:more than|over|lebih dari)|\bwe(?:'ve| have| bring)(?: had)?(?: more than| over)?)\s*$/i;
 /** One ad for several levels: "minimum 2 years (Junior) / minimum 5 years (Senior)". The senior figure is not for you. */
 const TIERED = /\b(?:junior|middle|mid[- ]level)\b/i;
 const SENIOR_BEFORE = /\bsenior(?:[- ]level)?\s*[:–-]\s*(?:min\w*\.?\s*)?$/i;
@@ -36,7 +38,7 @@ export function requiredYears(text: string): { years: number; snippet: string } 
     const at = m.index ?? 0;
     const sentence = text.slice(Math.max(0, at - 50), at + m[0].length + 60);
     const before = text.slice(Math.max(0, at - 30), at);
-    if (YEARS_MAX.test(before)) continue;
+    if (YEARS_MAX.test(before) || YEARS_HISTORY.test(text.slice(Math.max(0, at - 60), at))) continue;
     if (TIERED.test(text) && (SENIOR_BEFORE.test(before) || SENIOR_AFTER.test(text.slice(at + m[0].length)))) continue;
     if (!YEARS_CONTEXT.test(sentence) || YEARS_NOT.test(sentence)) continue;
     if (!best || years > best.years) best = { years, snippet: sentence.replace(/\s+/g, " ").trim() };
@@ -44,11 +46,18 @@ export function requiredYears(text: string): { years: number; snippet: string } 
   return best;
 }
 
+/** `tj add` stores this in `search_query`: the user chose the job, so the filters leave it alone. */
+export const ADDED_BY_HAND = "Added by hand";
+export const addedByHand = (job: { search_query?: string | null }) => !!job.search_query?.startsWith(ADDED_BY_HAND);
+
+/** In Indonesia "Staff IT" or "Fullstack Developer Staff" is a plain employee, not the level above senior ("Staff Engineer"). */
+const PLAIN_STAFF = /\bstaff\s+(?:it|web|programmer)\b|\b(?:it|web|programmer|developer|engineer)\s+staff\b(?!\s+(?:\w+\s+)?(?:engineer|developer)\b)/i;
+
 export function filterReason(
   job: { title: string; company: string; description_text?: string | null; seniority?: string | null },
   cfg: SearchConfig,
 ): string | null {
-  const t = cfg.excludeTitleKeywords.find((k) => containsWord(job.title, k));
+  const t = cfg.excludeTitleKeywords.find((k) => containsWord(job.title, k) && !(k.trim().toLowerCase() === "staff" && PLAIN_STAFF.test(job.title)));
   if (t) return `title contains "${t}"`;
   const c = cfg.excludeCompanies.find((k) => job.company.toLowerCase().includes(k.trim().toLowerCase()) && k.trim());
   if (c) return `excluded company "${c}"`;
@@ -75,7 +84,7 @@ export function filterReason(
 export async function refilterJobs(dryRun: boolean): Promise<{ skipped: number; examples: string[] }> {
   const [cfg, jobs] = await Promise.all([getConfig("search"), repo.listJobs({ stages: ["new"], limit: 2000 })]);
   const hits = jobs
-    .map((j) => ({ j, reason: filterReason(j, cfg) }))
+    .map((j) => ({ j, reason: addedByHand(j) ? null : filterReason(j, cfg) }))
     .filter((x): x is { j: JobRow; reason: string } => !!x.reason);
   if (!dryRun) {
     for (const { j, reason } of hits) {
