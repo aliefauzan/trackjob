@@ -28,6 +28,11 @@ it("a button from before the job moved on changes nothing and says so", async ()
   expect(hooks.changeStage).toHaveBeenCalledWith(7, "skipped", "Skipped manually");
 });
 
+it("the choice that is already there is not refused", async () => {
+  repo.stage = "skipped";
+  expect(await setJobStage(7, "skipped", "Skipped manually", "shortlisted")).toBeUndefined();
+});
+
 it("Simpan never takes off a star that another tab already gave", async () => {
   await setStar(7, true);
   expect(repo.updateJob).toHaveBeenCalledWith(7, { starred: 1 });

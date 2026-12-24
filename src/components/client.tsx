@@ -73,7 +73,7 @@ const TASK_LABEL: Record<TaskType, string> = {
 };
 
 /** Shows a message in the task cards, for controls that have no room for one of their own. */
-const tell = (message: string) => dispatchEvent(new CustomEvent("trackjob:problem", { detail: message }));
+export const tell = (message: string) => dispatchEvent(new CustomEvent("trackjob:problem", { detail: message }));
 
 export function TaskWatcher() {
   const [problem, setProblem] = useState<string | null>(null);
