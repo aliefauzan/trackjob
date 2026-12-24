@@ -10,6 +10,7 @@ import { asStep } from "../lib/outreach";
 import * as huntTasks from "../lib/hunt/tasks";
 import { activeRun, closeWorkerRuns } from "../lib/hunt/store";
 import { fillLogos } from "../lib/logo-finder";
+import { placeOf, waitForPlace } from "./only-one";
 import { scheduler } from "./schedules";
 
 nextEnv.loadEnvConfig(process.cwd());
@@ -132,6 +133,8 @@ const schedules = scheduler((ownerId) => {
 const syncSchedules = async () => schedules.sync(await repo.listAutomationSettings());
 
 // --- Main ------------------------------------------------------------------
+
+await waitForPlace(placeOf(process.env.SUPABASE_DATABASE_URL ?? ""), () => log("Another TrackJob worker is running for this database. This one waits, and takes over when that one stops."));
 
 // The database may still be starting (Docker just opened): wait for it instead of crashing,
 // otherwise `tsx watch` sits dead until a file changes and every task stays queued.
