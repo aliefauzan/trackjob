@@ -157,7 +157,7 @@ export function mapAshby(j: Rec, c: AtsCompany): SourceJob | null {
   };
 }
 
-async function atsBoard(c: AtsCompany): Promise<SourceJob[]> {
+export async function atsBoard(c: AtsCompany): Promise<SourceJob[]> {
   const slug = encodeURIComponent(c.slug);
   if (c.ats === "greenhouse") {
     const data = rec(await getJson(`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs?content=true`));

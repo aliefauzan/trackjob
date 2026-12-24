@@ -41,6 +41,7 @@
     "hunt": "tsx src/scripts/hunt.ts",
     "enrich:ads": "tsx src/scripts/enrich-full-ads.ts",
     "repair:text": "tsx src/scripts/repair-job-text.ts",
+    "repair:places": "tsx src/scripts/repair-places.ts",
     "tj": "tsx src/scripts/tj.ts",
     "signin": "tsx src/scripts/session-login.ts",
     "launch": "tsx src/scripts/launch.ts",

@@ -19,7 +19,7 @@ import { isClosedPage, isListPage, webJobFields } from "./web-job";
  * The CLIs use their own stored login, the same way TrackJob uses the Claude CLI.
  */
 
-const UA =
+export const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
 export interface SourceJob {
