@@ -537,18 +537,18 @@ export function mapThreads(r: WebResult, query: string): SourceJob | null {
 /** Letters of scripts and accents that mean the post is not in Indonesian or English. */
 const FOREIGN = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f\u0400-\u04ff]|[ạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹđ]|\b(vaga|desenvolvedor|engenheiro|vacante|empleo|việc làm)\b/i;
 const TECH_ROLE = /engineer|developer|programmer|devops|\bsre\b|software|back-?end|front-?end|full-?stack|mobile|\bios\b|android|cloud|data (analyst|scientist)|machine learning|\bai\b|\bit (support|staff|infrastructure)/i;
-const HIRING = /hiring|lowongan|\bloker\b|vacan|open position|dibuka|rekrut|recruit|join (our|the) team|we are looking|kami (sedang )?mencari|job opening|apply/i;
+const HIRING = /hiring|lowongan|\bloker\b|vacan|open position|dibuka|rekrut|recruit|join (our|the) team|we are looking|kami (sedang )?mencari|job opening|apply|looking for talented|membuka kesempatan|applications? for [^.\n]{0,60} (is|are) open/i;
 
 /**
  * Is this Threads post a job ad worth keeping? It must be in Indonesian or
  * English, say it is hiring, and name a tech role. Bots' answers (@meta.ai) are not ads.
  */
-export function isThreadsJobPost(job: { company: string; description_text: string | null }): string | null {
+export function isThreadsJobPost(job: { title?: string; company: string; description_text: string | null }): string | null {
   const text = job.description_text ?? "";
   if (/^@meta\.ai$/i.test(job.company)) return "Threads: AI answer, not a job post";
   if (FOREIGN.test(text)) return "Threads: not in Indonesian or English";
   if (!HIRING.test(text)) return "Threads: not a hiring post";
-  if (!TECH_ROLE.test(text)) return "Threads: no tech role named";
+  if (!TECH_ROLE.test(`${job.title ?? ""}\n${text}`)) return "Threads: no tech role named";
   return null;
 }
 
