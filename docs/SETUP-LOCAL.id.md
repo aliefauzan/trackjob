@@ -268,8 +268,6 @@ Lanjutan di app: **Loker** (hasil + skor) → **Lamar** (asisten bikin CV dan is
 
 ## 9. Opsional
 
-**Browser extension** (isi form lamaran di ATS apa pun, tidak pernah submit): buka `chrome://extensions` → nyalakan *Developer mode* → *Load unpacked* → pilih folder `~/trackjob/extension`. Detail: `extension/README.md`.
-
 **Skill `job-hunt` dan `job-day`**: sudah ada di `.agents/skills/` di repo ini. Buka `~/trackjob` di Claude Code, Codex, atau Antigravity, lalu ketik "cari loker".
 
 ---

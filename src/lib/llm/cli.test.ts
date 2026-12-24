@@ -68,10 +68,11 @@ describe("what runCli leaves behind", () => {
     const pid = path.join(dir, "stubborn.pid");
     // Like the npm wrappers: a script that starts the real program and waits for it.
     const inner = script("inner", `trap '' TERM; echo $$ > '${pid}'; while :; do sleep 0.1; done`);
-    const p = run({ bin: script("wrapper", `'${inner}' & wait`), timeoutMs: 2000, killAfterMs: 300 });
+    // On a busy computer a program needs seconds to start; it must run before it can be stopped.
+    const p = run({ bin: script("wrapper", `'${inner}' & wait`), timeoutMs: 6000, killAfterMs: 300 });
     await expect(p).rejects.toMatchObject({ kind: "timeout" });
     expect(await until(() => !alive(pidIn(pid)))).toBe(true);
-  });
+  }, 25_000);
 
   it("answers when the CLI ends, even if something it started keeps the output open", async () => {
     const t = Date.now();

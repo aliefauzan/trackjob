@@ -7,7 +7,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts", "extension/**/*.test.ts"],
+    include: ["src/**/*.test.ts"],
     clearMocks: true,
     restoreMocks: true,
     unstubEnvs: true,

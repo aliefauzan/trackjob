@@ -24,7 +24,7 @@ export async function changeStage(jobId: number, stage: Stage, message?: string)
   return after;
 }
 
-/** Sent without the "Sudah terkirim?" dialog ("Ganti tahap", the extension): the follow-up gets the usual number of days. */
+/** Sent without the "Sudah terkirim?" dialog ("Ganti tahap", `tj add`): the follow-up gets the usual number of days. */
 export async function markSent(jobId: number, message?: string) {
   const before = await getJob(jobId);
   await changeStage(jobId, "applied", message);

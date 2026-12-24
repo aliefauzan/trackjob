@@ -68,7 +68,6 @@ Lalu di app:
 | Analitik | Terkirim, dibalas, lanjut tahap, offer, per minggu, dan skill yang sering diminta tapi belum ada di CV |
 | Detail loker → Pesan | Draft follow-up, terima kasih, pesan ke recruiter, nego gaji. Tidak pernah dikirim otomatis |
 | Profil dan CV | CV utama, data diri, dan jawaban form. CV per lamaran bisa jadi tab di Google Docs atau PDF |
-| Extension Chrome | Isi form lamaran di situs mana pun (Greenhouse, Lever, Workday, Ashby, situs perusahaan) dari profil, jawaban form, dan CV utama, lalu lampirkan CV-nya. Kolom tanpa data ditandai oranye; begitu kamu isi, jawabannya disimpan untuk lamaran berikutnya. Tidak pernah klik kirim. Lihat [extension/README.md](../extension/README.md) |
 
 ## Hemat tenaga & kuota
 

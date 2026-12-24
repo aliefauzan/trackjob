@@ -50,8 +50,8 @@ it("brings the filled-in form back when the undo starts from a later stage", asy
 });
 
 it("an application marked as sent outside the dialog gets a follow-up too, but keeps one that is there", async () => {
-  await markSent(1, "Marked applied from the browser extension");
-  expect(m.setStage).toHaveBeenCalledWith(1, "applied", "Marked applied from the browser extension");
+  await markSent(1, "Ditandai dari terminal");
+  expect(m.setStage).toHaveBeenCalledWith(1, "applied", "Ditandai dari terminal");
   expect(m.updateJob).toHaveBeenCalledWith(1, { next_action_at: expect.any(String), next_action_note: "Follow-up kalau belum dibalas" });
   m.updateJob.mockClear();
   m.job = { id: 1, stage: "ready", applied_at: null, next_action_at: "2027-01-04T02:00:00Z" };

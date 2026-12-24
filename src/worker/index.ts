@@ -154,7 +154,7 @@ log("TrackJob Supabase worker ready");
 setInterval(() => void tick().catch((error) => log(`Worker tick failed: ${(error as Error).message}`)), 1500);
 setInterval(() => void syncSchedules().catch((error) => log(`Scheduler sync failed: ${(error as Error).message}`)), 30_000);
 
-// Jobs come in from many places (hunts, an assistant, the extension, by hand), so logos are filled in here for all of
+// Jobs come in from many places (hunts, an assistant, by hand), so logos are filled in here for all of
 // them. Never during a hunt: both read the same job sites.
 let findingLogos = false;
 const LOGO_EVERY_MS = 5 * 60_000;

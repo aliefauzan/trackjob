@@ -155,7 +155,6 @@ TrackJob is the tool I wanted instead: it does the boring 90% (collecting, filte
 | **Analitik** | Sent, replied, advanced and offered, per week, plus the skills that your matches ask for and your CV lacks |
 | **Profil dan CV** | Your master CV, your details, and the form answers that you write once. CVs live as tabs in your Google Doc, or as PDFs that TrackJob makes with a coverage check |
 | **Pengaturan** (Settings) | Job sites, keywords, filters, schedule, AI assistant, activity |
-| **Browser extension** | Fills in forms on any ATS from your profile and answers, never submits. See [`extension/`](extension/README.md) |
 
 **Hunt graph.** The `/hunt` page draws every job hunt as a live node graph: one node per source, then re-check, rate and shortlist, each with its status and counts. It shows hunts from the Run button, the schedule and the terminal (`pnpm hunt`, `pnpm scrape`). Only one hunt runs at a time, and Stop ends a run at its next checkpoint, also a terminal one. Commands and output lines are in [`docs/CLI.md`](docs/CLI.md#hunt-runs).
 
@@ -163,7 +162,7 @@ TrackJob is the tool I wanted instead: it does the boring 90% (collecting, filte
 
 These are product decisions, and each one is enforced in code, not just in the docs.
 
-1. **It never submits for you.** Your assistant and the browser extension fill in the form and stop before the last button. `tj apply` has no "sent" status: only you can say that an application is sent.
+1. **It never submits for you.** Your assistant fills in the form and stops before the last button. `tj apply` has no "sent" status: only you can say that an application is sent.
 2. **Scraping never touches your account.** Search uses LinkedIn's logged-out guest endpoints with randomised delays and backs off on HTTP 429/999. Remote boards (Remotive, Remote OK, Himalayas, We Work Remotely) are read through their public APIs and RSS feeds.
 3. **The CV is never invented.** Tailoring may only select, reorder and rephrase facts from your master CV or content library. The prompt forbids new skills, numbers, titles or dates; the output is validated against a Zod schema; and a deterministic checker then verifies every requirement's keywords appear literally in the rendered CV and the page limit holds. If it fails, a bounded fix-up loop runs (default 3 rounds). Every document shows a "what changed" list for you to review.
 4. **Cheap rules before expensive models.** Title, company, seniority, "N+ years" and keyword filters run on the scraped text first, so two thirds of postings never reach an LLM.
@@ -241,8 +240,6 @@ cp .env.example .env.local        # fill in Supabase URL, publishable key, poole
 3. `pnpm dev` starts the web app and the worker together. Open http://localhost:3000 and sign in.
 4. Follow the steps on the *Hari ini* page.
 
-**Browser extension (optional).** Open `chrome://extensions`, turn on *Developer mode*, click *Load unpacked* and pick the [`extension/`](extension/) folder. Details in [extension/README.md](extension/README.md).
-
 The full walkthrough, including the optional LinkedIn login provider and API model setup, is in [docs/README.id.md](docs/README.id.md).
 
 ## Development
@@ -256,7 +253,7 @@ pnpm lint         # eslint
 
 CI runs typecheck, lint and the unit tests on every push and pull request.
 
-Unit tests cover the parts that can be wrong silently: the years-of-experience and keyword filters, LinkedIn and remote-board parsers (against HTML fixtures with a mocked `fetch`), the CV coverage checker and HTML escaping, the form answer matcher, the extension's label/option/job matcher and request guard, API key encryption, and reverse-proxy origin handling.
+Unit tests cover the parts that can be wrong silently: the years-of-experience and keyword filters, LinkedIn and remote-board parsers (against HTML fixtures with a mocked `fetch`), the CV coverage checker and HTML escaping, API key encryption, and reverse-proxy origin handling.
 
 ## Project structure
 
@@ -274,9 +271,6 @@ src/lib/filters.ts          Rule-based pre-filters (no LLM)
 src/lib/scraper/            LinkedIn guest API, remote boards
 src/lib/llm/                Assistant CLIs (Claude, Codex, Antigravity) + OpenAI-compatible clients, routers, prompts
 src/lib/cv/                 CV JSON → HTML → PDF, CV2 layout + coverage checker
-src/lib/apply/answers.ts    Question → answer matching for the extension
-src/app/api/extension/      JSON endpoints for the browser extension (session cookie + header guard)
-extension/                  Chrome MV3 extension: fills any application form, never submits
 src/lib/secret.ts           AES-256-GCM for stored API keys
 ```
 
