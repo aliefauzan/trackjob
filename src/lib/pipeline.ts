@@ -849,7 +849,7 @@ export async function message(jobId: number, kind: MessageKind, context: string)
 // Networking small talk
 // ---------------------------------------------------------------------------
 
-export async function outreach(contactId: number, step: OutreachStep | null, context: string) {
+export async function outreach(contactId: number, step: OutreachStep | null, context: string): Promise<{ contactId: number; step: OutreachStep; options: number }> {
   const cv = await requireCv();
   const contact = await repo.getContact(contactId);
   if (!contact) throw new Error(`Contact ${contactId} not found`);
@@ -866,6 +866,9 @@ export async function outreach(contactId: number, step: OutreachStep | null, con
     step: chosen,
     context,
   });
+  // Renamed meanwhile: these drafts greet the old name.
+  const now = await repo.getContact(contactId);
+  if (now && now.name !== contact.name) return outreach(contactId, step, context);
   // LinkedIn rejects longer invitation notes; keep the ones that fit when any do.
   const fitting = draft.options.filter((o) => o.text.length <= CONNECT_NOTE_MAX);
   const options = chosen === "connect" && fitting.length ? fitting : draft.options;
