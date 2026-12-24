@@ -111,7 +111,7 @@ pnpm -s tj add --url '<url>' --title '<title>' --company '<company>' --location 
 ## Check before you recommend
 
 - `pnpm -s tj find "<company>"` shows whether the user already applied.
-- `pnpm -s tj show <id>` shows one job in full.
+- `pnpm -s tj show <id> --json` shows one job with the full job ad.
 - Do not write SQL for these lookups.
 
 ## Report

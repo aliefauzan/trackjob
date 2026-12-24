@@ -158,6 +158,8 @@ const SLIM = "id, source, external_id, url, apply_type, title, company, location
 
 type Ctx = { ownerId: string; pos: string[]; opt: Record<string, string>; json: boolean };
 
+const FIND_LIMIT = 40;
+
 async function find({ ownerId, pos, json }: Ctx) {
   const text = pos.join(" ").trim();
   if (!text) throw new Error("Usage: tj find <text>");
@@ -166,12 +168,13 @@ async function find({ ownerId, pos, json }: Ctx) {
   const rows = await sql<JobRow[]>`
     select ${sql.unsafe(SLIM)} from jobs
     where owner_id = ${ownerId} and (company ilike ${like} or title ilike ${like} or url ilike ${like})
-    order by (stage in ${sql(ACTIVE_STAGES)}) desc, (stage = 'skipped') asc, coalesce(applied_at, scraped_at) desc limit 40`;
-  if (!rows.length && !json) console.log(`Nothing in TrackJob matches "${text}".`);
+    order by (stage in ${sql(ACTIVE_STAGES)}) desc, (stage = 'skipped') asc, coalesce(applied_at, scraped_at) desc limit ${FIND_LIMIT}`;
+  if (!rows.length && !json) console.log(`Nothing in TrackJob matches "${text}".${/\s/.test(text) ? " The words must stand next to each other. Search for the company alone before you say it is not there." : ""}`);
   print(rows, json);
+  if (rows.length === FIND_LIMIT && !json) console.log(`Only the first ${FIND_LIMIT} are listed. Use a longer text, or the company.`);
 }
 
-async function show({ pos, json }: Ctx) {
+export async function show({ pos, json }: Ctx) {
   const id = jobNumber(pos[0]);
   if (!id) throw new Error("Usage: tj show <id>");
   const job = await repo.getJob(id);
@@ -193,10 +196,11 @@ async function show({ pos, json }: Ctx) {
     ["Skipped", job.filter_reason],
     ["Notes", job.notes],
     ["Posting", job.url],
+    ["Job ad", job.description_text ? `${job.description_text.length} characters. To read it: pnpm tj show ${job.id} --json` : "not saved. Open the posting"],
     ["App", `${APP}/jobs/${job.id}`],
   ];
   for (const [k, v] of rows) if (v) console.log(`${k.padEnd(10)} ${v}`);
-  for (const e of events.slice(0, 8)) console.log(`  ${day(e.at)} ${e.type}${e.to_stage ? ` → ${e.to_stage}` : ""}${e.message ? `: ${cut(e.message, 120)}` : ""}`);
+  for (const e of events.slice(0, 8)) console.log(`  ${day(e.at)} ${e.type}${e.to_stage ? ` → ${e.to_stage}` : ""}${e.message ? `: ${cut(e.message, 500)}` : ""}`);
 }
 
 const STAGE_OPTIONS = ["note", "date", "cv", "cv-label", "salary", "contact", "next", "interview"];
@@ -441,7 +445,8 @@ export async function answers({ pos, json }: Ctx) {
   if (pos[0] && pos[0] !== "list") throw new Error("Usage: tj answers list | tj answers import <file.json>");
   const rows = await repo.listAnswers();
   if (json) return console.log(JSON.stringify(rows));
-  for (const r of rows) console.log(`${cut(r.question, 70).padEnd(72)} ${cut(r.answer, 70)}${r.tags ? `  [${r.tags}]` : ""}`);
+  // In full: these answers go into forms.
+  for (const r of rows) console.log(`${r.question.padEnd(72)} ${r.answer}${r.tags ? `  [${r.tags}]` : ""}`);
   console.log(`${rows.length} answers.`);
 }
 
