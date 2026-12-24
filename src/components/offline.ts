@@ -1,5 +1,10 @@
 import { unstable_rethrow } from "next/navigation";
 
+export const SIGNED_OUT = "Lo sudah keluar dari TrackJob. Masuk lagi, lalu ulangi.";
+
+/** The proxy sends a request without a session to the login page, and fetch follows it there. */
+export const sentToLogin = (res: Pick<Response, "redirected" | "url">) => res.redirected && new URL(res.url).pathname === "/login";
+
 export const OFFLINE = "TrackJob nggak bisa dihubungi. Cek dia masih jalan, lalu coba lagi.";
 
 /**
@@ -11,7 +16,9 @@ export async function reach<T>(work: Promise<T>): Promise<T | { ok: false; error
     return await work;
   } catch (e) {
     unstable_rethrow(e);
-    return { ok: false, error: OFFLINE };
+    // Signed out fails the same way: the login page is no answer to an action.
+    const signedOut = await fetch("/api/tasks", { cache: "no-store" }).then(sentToLogin, () => false);
+    return { ok: false, error: signedOut ? SIGNED_OUT : OFFLINE };
   }
 }
 

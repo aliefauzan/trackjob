@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from "reac
 import { cancelTask, runTask } from "@/app/actions";
 import { type TaskRow, type TaskType } from "@/lib/types";
 import { failureCard } from "@/lib/task-failure";
-import { reach, reachError } from "./offline";
+import { reach, reachError, sentToLogin } from "./offline";
 import { ageLabel, toDate } from "./ui";
 import { finishClock, formatDuration, progressText, STUCK_QUEUE_MS, taskProgress, toastCards } from "@/lib/task-progress";
 
@@ -86,6 +86,8 @@ export function TaskWatcher() {
   const [failed, setFailed] = useState<{ id: number; type: TaskType; error: string | null }[]>([]);
   /** Finished task ids already seen; null until the first poll, so old tasks don't count as new. */
   const seen = useRef<Set<number> | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const wasHidden = useRef(false);
   // Clock for elapsed time and estimates, advanced on every poll (render must stay pure).
   const [now, setNow] = useState(() => Date.now());
 
@@ -94,11 +96,19 @@ export function TaskWatcher() {
     const poll = async (): Promise<boolean> => {
       try {
         const res = await fetch("/api/tasks", { cache: "no-store" });
+        if (stop) return false;
+        setSignedOut(sentToLogin(res));
         const data = (await res.json()) as {
           active: TaskRow[];
           recent: { id: number; type: TaskType; status: string; error: string | null }[];
         };
         if (stop) return false;
+        // Back to a tab that was hidden: another tab, the terminal or the night changed what it shows.
+        // Only after an answer, because a refresh without a server replaces the page with an error.
+        if (wasHidden.current && document.visibilityState === "visible") {
+          wasHidden.current = false;
+          router.refresh();
+        }
         setActive(data.active);
         setNow(Date.now());
         const fresh = seen.current ? data.recent.filter((r) => !seen.current!.has(r.id)) : [];
@@ -123,11 +133,17 @@ export function TaskWatcher() {
       if (!stop) timer = setTimeout(run, busy ? 2000 : 10_000);
     };
     void run();
+    const onVisible = () => {
+      if (document.visibilityState === "hidden") wasHidden.current = true;
+      else void run();
+    };
     addEventListener("trackjob:tasks", run);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       stop = true;
       clearTimeout(timer);
       removeEventListener("trackjob:tasks", run);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [router]);
 
@@ -150,6 +166,12 @@ export function TaskWatcher() {
   const moreFailed = failed.length - 1;
   return (
     <div ref={box} className="max-h-[40dvh] space-y-2 overflow-y-auto lg:max-h-[max(9rem,calc(100dvh-27rem))]">
+      {signedOut && (
+        <div role="alert" className="rounded-[14px] bg-tone-red p-3 text-[13px] text-destructive shadow-lg">
+          <p className="font-medium">Lo sudah keluar dari TrackJob</p>
+          <a href={`/login?${new URLSearchParams({ next: location.pathname + location.search })}`} className="mt-1 inline-block font-medium underline underline-offset-3">Masuk lagi</a>
+        </div>
+      )}
       {problem && (
         <div role="alert" className="flex items-start justify-between gap-2 rounded-[14px] bg-tone-red p-3 text-[13px] font-medium text-destructive shadow-lg">
           {problem}
