@@ -1,4 +1,5 @@
 import nextEnv from "@next/env";
+import { uploadedFile } from "../lib/upload-path";
 import { runAsOwner } from "../lib/auth";
 import { closePdfBrowser } from "../lib/cv/pdf";
 import { closeDb } from "../lib/db";
@@ -60,7 +61,7 @@ async function execute(task: TaskRow) {
     case "prep":
       return pipeline.prep(p.jobId, p.stage, progress);
     case "parse_cv":
-      return pipeline.importCv(p, progress);
+      return pipeline.importCv({ rawText: typeof p.rawText === "string" ? p.rawText : undefined, pdfPath: p.pdfPath == null ? undefined : uploadedFile(p.pdfPath) }, progress);
     case "message":
       return pipeline.message(p.jobId, p.kind as MessageKind, p.context ?? "");
     case "outreach":

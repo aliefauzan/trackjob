@@ -26,7 +26,7 @@ import { cv2Schema, isCv2 } from "@/lib/cv/cv2";
 import { cvSourceKind, docxText, fetchGoogleDocText } from "@/lib/cv/read-source";
 import { fullLink } from "@/lib/cv/safe-href";
 import { applicantFromCv, cvFromMasterData, loadMasterData, normalizeCvDocUrl } from "@/lib/cv/master-docs";
-import { ACTIVE_STAGES, cvSchema, STAGE_LABEL, STAGES, type JobRow, type Stage, type TaskType } from "@/lib/types";
+import { ACTIVE_STAGES, cvSchema, STAGE_LABEL, STAGES, TASK_TYPES, type JobRow, type Stage, type TaskType } from "@/lib/types";
 import { refilterJobs } from "@/lib/filters";
 import { saveAnswerSeeds } from "@/lib/answer-seeds";
 import { currentOwnerId } from "@/lib/auth";
@@ -87,15 +87,15 @@ export async function testWritingAi() {
 // --- Tasks -----------------------------------------------------------------
 
 export async function runTask(type: TaskType, payload: Record<string, unknown> = {}) {
+  // A browser can send anything here. Reading a CV names a file on this computer, so only `uploadCv` may ask for that.
+  if (typeof type !== "string" || !TASK_TYPES.includes(type) || type === "parse_cv" || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { ok: false as const, error: "Permintaannya nggak dikenal. Muat ulang halamannya." };
+  }
   if (["tailor", "score", "prep", "message", "outreach", "pipeline"].includes(type) && !(await getProfile()).cv) {
     return { ok: false as const, error: "Isi CV utama lo dulu di Profil." };
   }
   const jobId = typeof payload.jobId === "number" ? payload.jobId : Array.isArray(payload.jobIds) && payload.jobIds.length === 1 ? Number(payload.jobIds[0]) : null;
   if (jobId != null && !(await repo.getJob(jobId))) return { ok: false as const, error: JOB_GONE };
-  // The page can send any payload, and the worker opens this file: only what `uploadCv` stored.
-  if (type === "parse_cv" && payload.pdfPath != null && !path.resolve(String(payload.pdfPath)).startsWith(UPLOAD_DIR + path.sep)) {
-    return { ok: false as const, error: "File CV-nya nggak ketemu. Upload lagi di Profil." };
-  }
   const id = await repo.enqueueTask(type, payload);
   refresh();
   return { ok: true as const, taskId: id };

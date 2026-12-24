@@ -303,21 +303,23 @@ export interface PrepRow {
   created_at: string;
 }
 
-export type TaskType =
-  | "pipeline"
-  | "scrape"
-  | "score"
-  | "tailor"
-  | "render_cv"
-  | "prep"
-  | "parse_cv"
-  | "message"
-  | "outreach"
-  | "hunt"
-  | "hunt_source"
-  | "refilter"
-  | "enrich"
-  | "signin";
+export const TASK_TYPES = [
+  "pipeline",
+  "scrape",
+  "score",
+  "tailor",
+  "render_cv",
+  "prep",
+  "parse_cv",
+  "message",
+  "outreach",
+  "hunt",
+  "hunt_source",
+  "refilter",
+  "enrich",
+  "signin",
+] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
 
 export interface TaskRow {
   id: number;
