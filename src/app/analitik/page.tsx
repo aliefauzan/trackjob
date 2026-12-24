@@ -32,7 +32,7 @@ export default async function AnalyticsPage() {
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-3.5">
           <StatCard label="Terkirim" value={sent} hint={hint(thisWeek ? `${num(thisWeek)} di minggu ini` : lastWeek ? `${num(lastWeek)} di minggu lalu` : "nggak ada dua minggu ini")} />
           <StatCard label="Dibalas" value={replied} hint={hint(sent ? `${pct(replied / sent)} dari yang dikirim` : "belum ada")} />
-          <StatCard label="Lanjut tahap" value={advanced} hint={hint(rejected ? `${num(rejected)} lainnya ditolak` : "belum ada yang ditolak")} />
+          <StatCard label="Lanjut tahap" value={advanced} hint={hint(rejected ? `${num(rejected)}${advanced ? " lainnya" : ""} ditolak` : "belum ada yang ditolak")} />
           <StatCard label="Offer" value={offer} hint={hint(offer ? `${pct(offer / sent)} dari yang dikirim` : "belum ada")} />
         </div>
 

@@ -72,7 +72,16 @@ const TASK_LABEL: Record<TaskType, string> = {
   signin: "Nunggu login",
 };
 
+/** Shows a message in the task cards, for controls that have no room for one of their own. */
+const tell = (message: string) => dispatchEvent(new CustomEvent("trackjob:problem", { detail: message }));
+
 export function TaskWatcher() {
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    const show = (e: Event) => setProblem((e as CustomEvent<string>).detail);
+    addEventListener("trackjob:problem", show);
+    return () => removeEventListener("trackjob:problem", show);
+  }, []);
   const router = useRouter();
   const [active, setActive] = useState<TaskRow[]>([]);
   const [failed, setFailed] = useState<{ id: number; type: TaskType; error: string | null }[]>([]);
@@ -142,6 +151,12 @@ export function TaskWatcher() {
   const moreFailed = failed.length - 1;
   return (
     <div ref={box} className="max-h-[40dvh] space-y-2 overflow-y-auto lg:max-h-[max(9rem,calc(100dvh-27rem))]">
+      {problem && (
+        <div role="alert" className="flex items-start justify-between gap-2 rounded-[14px] bg-tone-red p-3 text-[13px] font-medium text-destructive shadow-lg">
+          {problem}
+          <button type="button" aria-label="Tutup pesan" className="-m-2 flex size-8 shrink-0 items-center justify-center max-md:size-10" onClick={() => setProblem(null)}>×</button>
+        </div>
+      )}
       {moreFailed > 0 && (
         <p className="flex items-center justify-between gap-3 rounded-[14px] bg-tone-red px-3 py-2 text-[13px] text-destructive shadow-lg">
           <Link href="/activity" className="font-medium underline underline-offset-3">{moreFailed} tugas lain juga gagal</Link>
@@ -282,7 +297,10 @@ export function StageSelect({ jobId, stage, compact }: { jobId: number; stage: S
       disabled={pending}
       onChange={(e) => {
         const next = e.target.value as Stage;
-        start(() => setJobStage(jobId, next));
+        start(async () => {
+          const failed = reachError(await reach(setJobStage(jobId, next)));
+          if (failed) tell(failed);
+        });
       }}
     >
       {STAGES.map((s) => (
@@ -312,8 +330,11 @@ export function StatusSelect({ jobId, stage, options, dot, label = "Ganti tahap"
           setValue(next);
           setSaved(false);
           start(async () => {
-            await setJobStage(jobId, next);
-            setSaved(true);
+            const failed = reachError(await reach(setJobStage(jobId, next)));
+            if (failed) {
+              setValue(stage);
+              tell(failed);
+            } else setSaved(true);
           });
         }}
       >
@@ -359,7 +380,7 @@ export function ActionButton({
         if (confirm && !window.confirm(confirm)) return;
         start(async () => {
           const failed = reachError(await reach(action()));
-          if (failed) window.alert(failed);
+          if (failed) tell(failed);
         });
       }}
     >
