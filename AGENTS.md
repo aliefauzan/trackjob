@@ -8,9 +8,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-## Job search with Claude Code
+## Job search with an AI assistant
 
-This repository has two Claude Code skills in `.claude/skills/`:
+This repository has two skills in `.agents/skills/`. Codex and Antigravity read them there. Claude Code reads the same files through links in `.claude/skills/`:
 
 - `job-hunt`: run the full job hunt and report the best new matches.
 - `job-day`: the daily routine. It runs the hunt, lists what is due, and selects the next jobs.
@@ -27,8 +27,8 @@ Run all commands from the repository root.
 
 ### Rules
 
-- Claude can fill in an application form. Claude never submits it. The user submits.
-- Claude never types a password or a verification code.
+- The assistant can fill in an application form. The assistant never submits it. The user submits.
+- The assistant never types a password or a verification code.
 - Never invent a claim for a CV, a cover letter, or a form answer.
 - Paid sources (Firecrawl) stay off unless the user asks for them.
 - If the user has a mail connector, the mailbox is read-only.

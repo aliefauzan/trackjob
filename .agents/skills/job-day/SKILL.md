@@ -14,7 +14,7 @@ All TrackJob lookups and updates go through `pnpm -s tj`. Do not write SQL.
 
 ## Rules
 
-- Claude can fill in an application form. Claude never submits it. The user submits.
+- The assistant can fill in an application form. The assistant never submits it. The user submits.
 - Never send a message for the user without approval.
 - Never type a password or a verification code.
 - Never invent a claim for a CV, a cover letter, or a form answer.

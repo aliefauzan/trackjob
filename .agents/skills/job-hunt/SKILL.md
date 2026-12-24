@@ -1,6 +1,6 @@
 ---
 name: job-hunt
-description: Run a full TrackJob job hunt with one command. It scrapes every enabled source, re-checks the postings, rates the new jobs with Claude, and lists the best new matches. Use when the user says "job hunt", "/job-hunt", "find jobs", "search for new jobs", "cari kerja", "cari loker", or "scrape lagi".
+description: Run a full TrackJob job hunt with one command. It scrapes every enabled source, re-checks the postings, rates the new jobs with AI, and lists the best new matches. Use when the user says "job hunt", "/job-hunt", "find jobs", "search for new jobs", "cari kerja", "cari loker", or "scrape lagi".
 ---
 
 # Job hunt (TrackJob)
@@ -26,12 +26,12 @@ The script does these steps in order:
 1. It starts Docker if Docker is off. Then it waits for the local Supabase database.
 2. It scrapes every source that is on in Settings → Job sources. It also searches Threads posts.
 3. It re-checks the jobs from this run with `pnpm refilter`. It skips closed, old, and filtered postings. Then it fills in missing descriptions.
-4. It rates the new jobs with the Claude CLI.
+4. It rates the new jobs with the assistant that is selected in Settings → AI models.
 5. It prints the count of new jobs per source and the best matches.
 
-The script skips step 4 in two cases:
+The script skips step 4 in these cases:
 
-- The Claude CLI is logged out. Tell the user to run `claude auth login`.
+- That assistant is logged out or not installed. The output has a line that starts with `Skipped:` and names the command. Tell the user to run it.
 - The worker of the app already rates jobs. The worker then rates the new jobs.
 
 ## Flags
@@ -39,7 +39,7 @@ The script skips step 4 in two cases:
 | Flag | Effect |
 |---|---|
 | `--within day` | Posting age window. Values: `day`, `week` (default), `month`, `any`, or hours such as `6h`. |
-| `--no-score` | Skip the Claude rating. |
+| `--no-score` | Skip the AI rating. |
 | `--no-refilter` | Skip the re-check of postings. |
 | `--top 20` | Number of best matches to print. The default is 15. |
 | `-- <scrape flags>` | Everything after `--` goes to `pnpm scrape`. |
@@ -123,7 +123,7 @@ Reply in the language of the user. Keep the report short. Use this order:
 
 ## Rules
 
-- Claude can fill in an application form. Claude never submits it. The user submits.
+- The assistant can fill in an application form. The assistant never submits it. The user submits.
 - Never type a password or a verification code.
 - Never invent a claim for a CV, a cover letter, or a form answer. Use only facts that the user gave.
 - Paid sources stay off unless the user asks.

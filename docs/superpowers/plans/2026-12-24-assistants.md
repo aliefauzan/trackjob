@@ -267,7 +267,7 @@ expect(failureReason("Codex error: your refresh token was revoked")).toContain("
 - Modify: `AGENTS.md`, kedua `SKILL.md`, `src/lib/cv/portfolio.ts` hanya kalau alamat skill-nya ikut berubah
 - Test: `src/lib/skills.test.ts` (baru)
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
 
 ```ts
 for (const name of ["job-hunt", "job-day"]) {
@@ -277,11 +277,11 @@ for (const name of ["job-hunt", "job-day"]) {
 }
 ```
 
-- [ ] **Step 2: Jalankan `pnpm vitest run src/lib/skills.test.ts`.** Harus gagal.
-- [ ] **Step 3: Pindahkan dengan `git mv`, buat symlink relatif, dan ganti kata "Claude" jadi "the assistant"** di tempat yang berlaku untuk semua. Aturan keselamatan di `AGENTS.md` (tidak submit, tidak mengetik kata sandi) berlaku untuk semua asisten.
-- [ ] **Step 4: Jalankan lagi.** Harus lulus.
+- [x] **Step 2: Jalankan `pnpm vitest run src/lib/skills.test.ts`.** Harus gagal.
+- [x] **Step 3: Pindahkan dengan `git mv`, buat symlink relatif, dan ganti kata "Claude" jadi "the assistant"** di tempat yang berlaku untuk semua. Aturan keselamatan di `AGENTS.md` (tidak submit, tidak mengetik kata sandi) berlaku untuk semua asisten.
+- [x] **Step 4: Jalankan lagi.** Harus lulus.
 - [ ] **Step 5: Cek nyata.** Buka repo di Claude Code dan Codex, lalu pastikan `job-hunt` muncul di daftar skill keduanya. Antigravity ikut dicek kalau sudah terpasang.
-- [ ] **Step 6: Commit** `refactor(skills): share one set of skills across assistants`
+- [x] **Step 6: Commit** `refactor(skills): share one set of skills across assistants`
 
 ---
 
