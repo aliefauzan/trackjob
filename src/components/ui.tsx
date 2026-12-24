@@ -239,12 +239,12 @@ export function SettingRow({ title, sub, children }: { title: ReactNode; sub?: R
   );
 }
 
-/** Nothing here yet, all done, failed, not found: icon, one line, what to do next. */
-export function EmptyState({ icon, title, children, action }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
+/** Nothing here yet, all done, failed, not found: icon, one line, what to do next. `heading="h1"` when it is the whole page. */
+export function EmptyState({ icon, title, children, action, heading: Heading = "h2" }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode; heading?: "h1" | "h2" }) {
   return (
     <div className="card flex flex-col items-center px-6 py-14 text-center">
       <span aria-hidden className="flex size-14 items-center justify-center rounded-full bg-muted [&>svg]:size-6">{icon}</span>
-      <h2 className="mt-4 text-[20px] leading-[26px] font-semibold tracking-[-0.012em]">{title}</h2>
+      <Heading className="mt-4 text-[20px] leading-[26px] font-semibold tracking-[-0.012em]">{title}</Heading>
       {children && <p className="mt-1.5 max-w-[27.5rem] text-[15px] leading-[23px] text-muted-foreground">{children}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>

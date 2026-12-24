@@ -1,39 +1,40 @@
-import { LEGAL_CONTACT, LegalPage } from "@/components/legal";
+import Link from "next/link";
+import { Contact, LegalPage } from "@/components/legal";
 
-export const metadata = { title: "Terms of Service" };
+export const metadata = { title: "Ketentuan" };
 
 export default function TermsPage() {
   return (
-    <LegalPage title="Terms of Service">
-      <p>By signing in to TrackJob you agree to these terms.</p>
+    <LegalPage title="Ketentuan">
+      <p>Dengan masuk ke TrackJob, lo setuju sama ketentuan ini.</p>
 
       <section>
-        <h2>The service</h2>
-        <p>TrackJob helps you discover jobs, prepare application materials, and track your applications. It is provided as is, without guarantees of availability, accuracy of job listings, or hiring outcomes.</p>
+        <h2>Layanannya</h2>
+        <p>TrackJob ngebantu lo nemuin loker, nyiapin bahan lamaran, dan mantau lamaran lo. Layanan ini disediakan apa adanya, tanpa jaminan soal ketersediaan, ketepatan isi loker, atau hasil rekrutmen.</p>
       </section>
 
       <section>
-        <h2>Your responsibilities</h2>
+        <h2>Tanggung jawab lo</h2>
         <ul>
-          <li>Keep the information you submit to employers accurate and review AI-generated content before using it.</li>
-          <li>Use automation features responsibly and in line with the terms of the job sites you connect.</li>
-          <li>Do not misuse the service, attempt to access other users&apos; data, or disrupt its operation.</li>
+          <li>Pastiin informasi yang lo kirim ke perusahaan akurat, dan cek isi buatan AI sebelum dipakai.</li>
+          <li>Pakai fitur otomatis dengan bertanggung jawab, dan sesuai ketentuan situs loker yang lo sambungkan.</li>
+          <li>Jangan menyalahgunakan layanan, mencoba membuka data pengguna lain, atau mengganggu jalannya layanan.</li>
         </ul>
       </section>
 
       <section>
-        <h2>Your content</h2>
-        <p>You keep ownership of the content you add. You allow TrackJob to process it only to provide the service, as described in the Privacy Policy.</p>
+        <h2>Isi punya lo</h2>
+        <p>Isi yang lo tambahin tetap milik lo. Lo mengizinkan TrackJob memprosesnya cuma buat menjalankan layanan, seperti yang dijelasin di <Link href="/privacy">Privasi</Link>.</p>
       </section>
 
       <section>
-        <h2>Termination</h2>
-        <p>You can stop using TrackJob and request deletion of your data at any time. Access may be suspended for accounts that misuse the service.</p>
+        <h2>Berhenti pakai</h2>
+        <p>Lo bisa berhenti pakai TrackJob dan minta data lo dihapus kapan aja. Akses bisa ditangguhkan buat akun yang menyalahgunakan layanan.</p>
       </section>
 
       <section>
-        <h2>Changes and contact</h2>
-        <p>These terms may be updated; the date above shows the latest version. Contact: <a className="underline" href={`mailto:${LEGAL_CONTACT}`}>{LEGAL_CONTACT}</a>.</p>
+        <h2>Perubahan dan kontak</h2>
+        <p>Ketentuan ini bisa diperbarui; tanggal di atas menunjukkan versi terbarunya. Kontak: <Contact />.</p>
       </section>
     </LegalPage>
   );

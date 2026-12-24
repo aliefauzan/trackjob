@@ -1,50 +1,50 @@
-import { LEGAL_CONTACT, LegalPage } from "@/components/legal";
+import { Contact, LegalPage } from "@/components/legal";
 
-export const metadata = { title: "Privacy Policy" };
+export const metadata = { title: "Privasi" };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy">
-      <p>TrackJob is a personal job-search workspace. This policy explains what data TrackJob collects when you sign in and how it is used.</p>
+    <LegalPage title="Privasi">
+      <p>TrackJob itu tempat kerja pribadi buat cari kerja. Kebijakan ini ngejelasin data apa yang TrackJob kumpulin waktu lo masuk, dan dipakai buat apa.</p>
 
       <section>
-        <h2>Data we collect</h2>
+        <h2>Data yang dikumpulin</h2>
         <ul>
-          <li><strong>Google account basics</strong>: your name, email address, and profile picture, received when you sign in with Google. TrackJob does not request access to your Gmail, Drive, Calendar, or contacts.</li>
-          <li><strong>Content you add</strong>: your CV, profile details, saved answers, job preferences, settings, and application notes.</li>
-          <li><strong>Job data</strong>: job listings collected for you, match scores, generated documents, and application history.</li>
-          <li><strong>Credentials you choose to store</strong>: AI provider API keys entered in Settings are encrypted before storage.</li>
+          <li><strong>Data dasar akun Google</strong>: nama, alamat email, dan foto profil lo, diterima waktu lo masuk pakai Google. TrackJob nggak minta akses ke Gmail, Drive, Kalender, atau kontak lo.</li>
+          <li><strong>Isi yang lo tambahin</strong>: CV, detail profil, jawaban tersimpan, preferensi kerja, setelan, dan catatan lamaran.</li>
+          <li><strong>Data loker</strong>: loker yang dikumpulin buat lo, skor kecocokan, dokumen yang dibuat, dan riwayat lamaran.</li>
+          <li><strong>Kredensial yang lo pilih buat disimpan</strong>: API key penyedia AI yang lo isi di Pengaturan dienkripsi sebelum disimpan.</li>
         </ul>
       </section>
 
       <section>
-        <h2>How we use it</h2>
+        <h2>Dipakai buat apa</h2>
         <ul>
-          <li>To sign you in and keep your workspace private to your account.</li>
-          <li>To find, score, and organise jobs, and to draft tailored CVs, cover letters, and answers.</li>
-          <li>Relevant text (such as your CV and a job description) is sent to the AI provider configured for your workspace to generate those results.</li>
+          <li>Buat masukin lo ke akun, dan ngejaga tempat kerja lo cuma bisa dibuka dari akun lo.</li>
+          <li>Buat nyari, menilai, dan merapikan loker, dan buat nyusun CV yang disesuaikan, surat lamaran, dan jawaban.</li>
+          <li>Teks yang relevan (misalnya CV lo dan deskripsi loker) dikirim ke penyedia AI yang diatur buat tempat kerja lo, supaya hasil itu bisa dibuat.</li>
         </ul>
-        <p className="mt-2">TrackJob does not sell your data or use it for advertising.</p>
+        <p className="mt-2">TrackJob nggak menjual data lo atau memakainya buat iklan.</p>
       </section>
 
       <section>
-        <h2>Storage and access</h2>
-        <p>Account and workspace data is stored in Supabase (PostgreSQL) with row-level access rules so each account can only read its own records. Generated files are stored on the TrackJob server in a folder tied to your account.</p>
+        <h2>Penyimpanan dan akses</h2>
+        <p>Data akun dan tempat kerja disimpan di Supabase (PostgreSQL) dengan aturan akses per baris, jadi tiap akun cuma bisa baca datanya sendiri. File yang dibuat disimpan di server TrackJob, di folder yang terikat ke akun lo.</p>
       </section>
 
       <section>
-        <h2>Your choices</h2>
-        <p>You can edit or delete content in the app at any time. To delete your account and all associated data, email <a className="underline" href={`mailto:${LEGAL_CONTACT}`}>{LEGAL_CONTACT}</a> from the address you sign in with.</p>
+        <h2>Pilihan lo</h2>
+        <p>Lo bisa ubah atau hapus isi di aplikasi kapan aja. Buat hapus akun lo dan semua data yang terkait, kirim email ke <Contact /> dari alamat yang lo pakai buat masuk.</p>
       </section>
 
       <section>
-        <h2>Google user data</h2>
-        <p>TrackJob&apos;s use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
+        <h2>Data pengguna Google</h2>
+        <p>Pemakaian informasi yang TrackJob terima dari API Google mengikuti Google API Services User Data Policy, termasuk syarat Limited Use.</p>
       </section>
 
       <section>
-        <h2>Contact</h2>
-        <p>Questions about this policy: <a className="underline" href={`mailto:${LEGAL_CONTACT}`}>{LEGAL_CONTACT}</a>.</p>
+        <h2>Kontak</h2>
+        <p>Pertanyaan soal kebijakan ini: <Contact />.</p>
       </section>
     </LegalPage>
   );

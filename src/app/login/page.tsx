@@ -1,7 +1,16 @@
-import { BriefcaseBusiness, Globe2, ShieldCheck } from "lucide-react";
+import { Lock } from "lucide-react";
+import Link from "next/link";
 import { safeNext } from "@/lib/safe-next";
 
-export const metadata = { title: "Sign in" };
+export const metadata = { title: "Masuk" };
+
+/** Codes our own sign-in routes send, and the one Supabase answer worth its own line. Anything else gets the general one. */
+function errorText(error: string): string {
+  if (error === "missing_credentials") return "Isi email sama kata sandinya dulu.";
+  if (/invalid login credentials/i.test(error)) return "Email atau kata sandinya salah.";
+  if (error === "provider") return "Cara masuk ini belum diaktifin.";
+  return "Gagal masuk. Coba lagi, atau cek setelan login Supabase.";
+}
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
@@ -9,59 +18,42 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const error = typeof params.error === "string" ? params.error : null;
   const linkedinEnabled = process.env.NEXT_PUBLIC_LINKEDIN_LOGIN_ENABLED === "true";
   const devEmailLogin = process.env.TRACKJOB_DEV_EMAIL_LOGIN === "true";
+  const provider = (id: string) => `/auth/sign-in?provider=${id}&next=${encodeURIComponent(next)}`;
 
   return (
-    <main className="grid min-h-screen bg-[#f5f7f4] lg:grid-cols-[1.1fr_0.9fr]">
-      <section className="hidden border-r border-black/[0.06] bg-[#17372f] p-12 text-white lg:flex lg:flex-col lg:justify-between">
-        <div className="flex items-center gap-3 text-sm font-semibold tracking-wide">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-white text-[#17372f]">TJ</span>
-          TrackJob
+    <main className="flex min-h-dvh items-center justify-center px-4 py-10">
+      <div className="card w-full max-w-[420px] rounded-[20px] p-6 sm:px-[34px] sm:py-9">
+        <h1 className="text-[24px] leading-[30px] font-semibold tracking-[-0.02em]">Masuk ke TrackJob</h1>
+        <p className="mt-1 text-[15px] leading-[21px] text-muted-foreground">Lanjutin cari kerja lo</p>
+
+        {error && <p role="alert" className="mt-5 rounded-[14px] bg-tone-red px-4 py-3 text-[14px] leading-5 text-destructive">{errorText(error)}</p>}
+
+        {devEmailLogin && (
+          <form action="/auth/dev-sign-in" method="post" className="mt-5">
+            <input type="hidden" name="next" value={next} />
+            <label className="block"><span className="label">Email</span>
+              <input name="email" type="email" autoComplete="username" required placeholder="nama@email.com" className="input" />
+            </label>
+            <label className="mt-5 block"><span className="label">Kata sandi</span>
+              <span className="relative block">
+                <Lock aria-hidden className="pointer-events-none absolute top-3 left-3.5 size-4 text-muted-foreground" strokeWidth={1.8} />
+                <input name="password" type="password" autoComplete="current-password" required placeholder="Kata sandi" className="input pl-10" />
+              </span>
+            </label>
+            <button type="submit" className="btn btn-primary mt-5 h-[42px] w-full text-[14px]">Masuk</button>
+          </form>
+        )}
+
+        <div className={devEmailLogin ? "mt-5 space-y-2.5 border-t border-border pt-5" : "mt-6 space-y-2.5"}>
+          {/* These start an OAuth redirect on the server, so they are plain links on purpose. */}
+          <a href={provider("google")} className={`btn h-[42px] w-full text-[14px] ${devEmailLogin ? "" : "btn-primary"}`}>Masuk pakai Google</a>
+          {linkedinEnabled && <a href={provider("linkedin_oidc")} className="btn h-[42px] w-full text-[14px]">Masuk pakai LinkedIn</a>}
         </div>
-        <div className="max-w-xl">
-          <p className="text-sm font-medium text-emerald-200">Your global job search workspace</p>
-          <h1 className="mt-4 text-5xl font-semibold tracking-[-0.045em] text-balance">Find better roles. Keep every application moving.</h1>
-          <div className="mt-10 grid gap-4 text-sm text-emerald-50/80 sm:grid-cols-3">
-            <div><Globe2 className="mb-3 size-5 text-emerald-300" />Global job sources</div>
-            <div><BriefcaseBusiness className="mb-3 size-5 text-emerald-300" />One application tracker</div>
-            <div><ShieldCheck className="mb-3 size-5 text-emerald-300" />Private workspace</div>
-          </div>
-        </div>
-        <p className="text-xs text-emerald-50/45">Powered by Supabase</p>
-      </section>
 
-      <section className="flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-md rounded-3xl border border-black/[0.07] bg-white p-7 shadow-[0_24px_80px_rgba(23,55,47,0.10)] sm:p-9">
-          <div className="mb-8 lg:hidden"><span className="brand-mark">TJ<span aria-hidden className="brand-dot" /></span></div>
-          <p className="text-xs font-semibold tracking-[0.14em] text-emerald-700 uppercase">Welcome</p>
-          <h2 className="mt-2 text-3xl font-semibold tracking-[-0.035em] text-zinc-950">Sign in to TrackJob</h2>
-          <p className="mt-2 text-sm leading-6 text-zinc-500">Use your Google account. Your jobs, settings, and application history stay linked to your account.</p>
-
-          {error && <div className="mt-5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">Login failed. Try again or check Supabase OAuth settings.</div>}
-
-          <div className="mt-7 space-y-3">
-            <a href={`/auth/sign-in?provider=google&next=${encodeURIComponent(next)}`} className="btn flex h-12 w-full justify-center text-sm font-semibold">
-              <span className="text-lg font-bold text-blue-600">G</span> Continue with Google
-            </a>
-            {linkedinEnabled && (
-              <a href={`/auth/sign-in?provider=linkedin_oidc&next=${encodeURIComponent(next)}`} className="btn flex h-12 w-full justify-center bg-[#0A66C2] text-sm font-semibold text-white hover:bg-[#0959a8]">
-                <span className="font-bold">in</span> Continue with LinkedIn
-              </a>
-            )}
-          </div>
-
-          {devEmailLogin && (
-            <form action="/auth/dev-sign-in" method="post" className="mt-6 space-y-3 border-t border-black/[0.07] pt-6">
-              <p className="text-xs font-semibold tracking-[0.14em] text-zinc-500 uppercase">Local dev login</p>
-              <input type="hidden" name="next" value={next} />
-              <input name="email" type="email" autoComplete="username" required placeholder="Email" className="h-11 w-full rounded-xl border border-black/10 px-3 text-sm" />
-              <input name="password" type="password" autoComplete="current-password" required placeholder="Password" className="h-11 w-full rounded-xl border border-black/10 px-3 text-sm" />
-              <button type="submit" className="btn flex h-11 w-full justify-center text-sm font-semibold">Sign in with email</button>
-            </form>
-          )}
-
-          <p className="mt-6 text-center text-xs leading-5 text-zinc-500">By continuing, you agree to the <a href="/terms" className="underline hover:text-zinc-600">Terms of Service</a> and <a href="/privacy" className="underline hover:text-zinc-600">Privacy Policy</a>.</p>
-        </div>
-      </section>
+        <p className="mt-5 text-center text-[13px] leading-[18px] text-muted-foreground">
+          Dengan masuk, lo setuju sama <Link href="/terms" className="underline underline-offset-3 hover:text-foreground">Ketentuan</Link> dan <Link href="/privacy" className="underline underline-offset-3 hover:text-foreground">Privasi</Link>.
+        </p>
+      </div>
     </main>
   );
 }
