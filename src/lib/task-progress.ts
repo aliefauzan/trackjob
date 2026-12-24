@@ -49,6 +49,8 @@ const DOING: [RegExp, string][] = [
 export function progressText(progress: string | null): string | null {
   // The scheduled search puts the company in front of each step: "[Acme] Rendering PDFs…".
   const [, company, text] = /^(?:\[(.*?)\] (?=[A-Z]))?([\s\S]*)$/.exec(progress ?? "") ?? [];
+  const rated = /^Scored (\d+)\/(\d+)(?: · (\d+) failed)?/.exec(text ?? "");
+  if (rated) return `AI lagi nilai loker, ${rated[1]} dari ${rated[2]}${rated[3] ? `, ${rated[3]} gagal` : ""}`;
   const doing = DOING.find(([re]) => re.test(text ?? ""))?.[1];
   return doing ? `${company ? `${company}: ` : ""}${doing}` : null;
 }

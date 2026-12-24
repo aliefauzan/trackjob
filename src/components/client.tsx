@@ -221,7 +221,8 @@ export function TaskWatcher() {
                     : "Mulai…"}
               </div>
             )}
-            {progressText(t.progress) && <div className="mt-0.5 text-muted-foreground">{progressText(t.progress)}</div>}
+            {/* The bar already says "3/9"; the text adds something when there is no bar, or when some failed. */}
+            {progressText(t.progress) && (view.total === null || / failed/.test(t.progress ?? "")) && <div className="mt-0.5 text-muted-foreground">{progressText(t.progress)}</div>}
           </div>
         );
       })}

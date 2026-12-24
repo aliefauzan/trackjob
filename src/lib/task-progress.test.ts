@@ -57,6 +57,7 @@ describe("cardProgress", () => {
 
   it("says what the AI does while it fixes a CV, also in the scheduled search", () => {
     expect(progressText("Coverage 5/7, 2 issue(s). Fixing (1/3)…")).toMatch(/benerin CV/);
+    expect(progressText("Scored 3/9 · 1 failed")).toBe("AI lagi nilai loker, 3 dari 9, 1 gagal");
     expect(progressText("[Acme [ID]] Rendering PDFs…")).toBe("Acme [ID]: Lagi bikin PDF-nya");
   });
 });

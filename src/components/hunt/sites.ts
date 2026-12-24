@@ -215,6 +215,18 @@ export function runSteps(v: RunView): StepView[] {
   // The filters also run while searching, so a skipped re-check still has a count to show.
   if (drop.state === "skipped" && dropped) Object.assign(drop, { state: "done", text: `${num(dropped)} dibuang` });
 
+  const failed = (n: NodeView | undefined) => (n?.counts.errors ? `, ${num(n.counts.errors)} gagal` : "");
+  const pick = step("pick", "shortlist", (n) => {
+    const best = typeof n.extra.shortlisted === "number" ? n.extra.shortlisted : n.jobs.length;
+    return best ? `${num(best)} terbaik dipilih` : "Belum ada yang cocok";
+  });
+  // The automatic search also makes CVs. That takes minutes, and it is what the user looks for afterwards.
+  const cvs = graph.nodes.tailor_notify;
+  if (run.kind === "pipeline" && cvs) {
+    if (live && cvs.status === "running") Object.assign(pick, { state: "active", text: "Lagi bikin CV" });
+    else if (cvs.jobs.length || cvs.counts.errors) pick.text += `, ${num(cvs.jobs.length)} CV jadi${failed(cvs)}`;
+  }
+
   return [
     search,
     drop,
@@ -222,11 +234,8 @@ export function runSteps(v: RunView): StepView[] {
       const filled = Object.values(n.subs).reduce((a, s) => a + (s.updated ?? 0), 0);
       return filled ? `${num(filled)} dilengkapi` : "Selesai";
     }),
-    step("rate", "rate", (n) => (n.jobs.length ? `${num(n.jobs.length)} dinilai` : "Nggak ada yang perlu dinilai")),
-    step("pick", "shortlist", (n) => {
-      const best = typeof n.extra.shortlisted === "number" ? n.extra.shortlisted : n.jobs.length;
-      return best ? `${num(best)} terbaik dipilih` : "Belum ada yang cocok";
-    }),
+    step("rate", "rate", (n) => (n.jobs.length ? `${num(n.jobs.length)} dinilai${failed(n)}` : "Nggak ada yang perlu dinilai")),
+    pick,
   ];
 }
 
