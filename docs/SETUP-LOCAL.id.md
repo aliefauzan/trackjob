@@ -217,11 +217,11 @@ Lakukan sekali, berurutan:
 1. **Profile & CV** (`/profile`)
    - Upload master CV (PDF). Asisten akan mem-parse jadi JSON. Ini satu-satunya sumber fakta untuk CV yang di-tailor; TrackJob tidak mengarang skill, angka, atau pengalaman.
    - Isi **applicant details** (nama, email, telepon, kota, LinkedIn, GitHub, portfolio). Dipakai untuk isi form lamaran.
-2. **Settings** (`/settings`)
-   - **Job sources**: keyword pencarian (mis. `Backend Engineer`, `Golang`, `Full Stack`), lokasi, sumber yang aktif (LinkedIn, Glints, JobStreet, Kalibrr, remote boards, Threads, web search). **Firecrawl biarkan mati**: berbayar per kredit.
-   - **Filters**: judul/perusahaan yang di-skip, batas tahun pengalaman (`maxYearsRequired`), umur lowongan.
-   - **AI models**: pilih asisten (default Claude Code), lalu klik **Cek koneksi**. API OpenAI-compatible opsional.
-   - **Automation**: jadwal cron dan ambang skor (opsional; `pnpm hunt` bisa dijalankan manual).
+2. **Pengaturan** (`/settings`)
+   - **Situs loker** dan **Kata kunci**: keyword pencarian (mis. `Backend Engineer`, `Golang`, `Full Stack`), lokasi, sumber yang aktif (LinkedIn, Glints, JobStreet, Kalibrr, remote boards, Threads, web search). **Firecrawl biarkan mati**: berbayar per kredit.
+   - **Saringan**: judul/perusahaan yang di-skip, batas tahun pengalaman (`maxYearsRequired`), umur lowongan.
+   - **Asisten AI**: pilih asisten (default Claude Code), lalu klik **Cek koneksi**. API OpenAI-compatible opsional.
+   - **Otomatis**: jadwal cron dan ambang skor (opsional; `pnpm hunt` bisa dijalankan manual).
    - **Notifications** (Telegram) dan **CV tailoring**: opsional.
 3. Simpan.
 

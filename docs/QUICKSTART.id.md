@@ -61,10 +61,10 @@ Hentikan `pnpm launch` dengan Ctrl+C. Database tetap jalan di background.
 
 ## Langkah berikutnya di app
 
-1. Halaman **Today**: ikuti checklist setup sampai habis.
-2. **Settings → Job sources → "Use the free preset"**: menyalakan semua sumber gratis dan menambah 24 career board perusahaan.
-3. **Answers** (Answer Bank): jawab pertanyaan form yang umum satu kali.
-4. Opsional, **Settings → "Accounts for blocked searches"**: login Threads atau LinkedIn untuk scraper. Bisa juga lewat `pnpm signin threads` atau `pnpm signin linkedin`.
+1. Halaman **Hari ini**: ikuti langkah-langkahnya sampai habis.
+2. **Pengaturan → Situs loker → "Nyalain semua yang gratis"**: menyalakan semua sumber gratis dan menambah 24 career board perusahaan.
+3. **Profil dan CV → Jawaban form**: jawab pertanyaan form yang umum satu kali.
+4. Opsional, **Pengaturan → Situs loker → "Akun buat situs yang minta login"**: login Threads atau LinkedIn untuk scraper. Bisa juga lewat `pnpm signin threads` atau `pnpm signin linkedin`.
 
 Risiko: pencarian dengan login LinkedIn bisa membuat akun LinkedIn kamu dibatasi. Login itu hanya dipakai saat pencarian tanpa login kena limit. Matikan dengan `pnpm tj sources session-linkedin=off`.
 
@@ -77,6 +77,8 @@ Jalankan `pnpm check` dulu. Tiap baris yang gagal menampilkan cara memperbaikiny
 | Setup berhenti di "container runtime did not start" | Buka Docker Desktop atau jalankan `colima start`, lalu ulangi `./setup.sh` |
 | App tidak terbuka atau database mati | `pnpm launch`, lalu `pnpm check` |
 | Lowongan ketemu tapi tidak ada skor | `pnpm check`. Kalau asistennya logout: `claude auth login` atau `codex login`, lalu `pnpm hunt` lagi |
+| Halaman login muncul dengan tulisan "Database-nya belum jalan" | Buka Docker, tunggu sebentar, lalu klik "Coba lagi". Kalau tetap mati: `pnpm launch` |
+| CV PDF gagal dibaca | PDF hasil scan tidak punya teks. Tempel isi CV sebagai teks di **Profil dan CV** |
 | Output berisi `LOGIN_NEEDED threads` atau `LOGIN_NEEDED linkedin` | `pnpm signin <site>`, login sendiri di jendela yang terbuka |
 | Glints dan JobStreet dilewati | Pasang Google Chrome: `brew install --cask google-chrome` |
 
