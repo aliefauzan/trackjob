@@ -472,8 +472,10 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
   node.count("seen", jobs.length);
   // Another run (the worker, or `pnpm hunt`) may rate the same jobs meanwhile: skip any it already did.
   const startedAt = Date.now();
-  const workers = Array.from({ length: 3 }, async () => {
-    for (let job = queue.shift(); job; job = queue.shift()) {
+  const work = async (limit = Infinity) => {
+    for (let n = 0; n < limit; n++) {
+      const job = queue.shift();
+      if (!job) break;
       try {
         await reporter.checkStop();
       } catch (e) {
@@ -508,8 +510,11 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
       progress(`Scored ${++done}/${jobs.length}`);
       node.progress(`Scored ${done}/${jobs.length}`);
     }
-  });
-  await Promise.all(workers);
+  };
+  // The first call runs alone. An assistant CLI renews an expired login during a call; several
+  // renewing the same login at once can make the provider revoke it. It also finds a dead login after one call.
+  await work(1);
+  await Promise.all([work(), work(), work()]);
   if (stop) throw stop;
   const untried = done < jobs.length ? `, ${jobs.length - done} not tried` : "";
   // Every call failing (e.g. the assistant is logged out) is a failed task, not a "done" one.

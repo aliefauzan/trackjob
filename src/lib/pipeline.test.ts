@@ -112,6 +112,21 @@ describe("runPipeline reporting", () => {
 });
 
 describe("scoreJobs", () => {
+  it("makes the first call alone, then three at a time", async () => {
+    m.listJobs.mockResolvedValue(Array.from({ length: 7 }, (_, i) => ({ id: i + 1, title: "t", company: "c", stage: "new" })));
+    let running = 0;
+    const seen: number[] = [];
+    m.scoreJob.mockImplementation(async () => {
+      seen.push(++running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      return { score: 10 };
+    });
+    await scoreJobs(() => {});
+    expect(seen.slice(0, 2)).toEqual([1, 1]);
+    expect(Math.max(...seen)).toBe(3);
+  });
+
   const many = Array.from({ length: 200 }, (_, i) => job(i + 1));
 
   it("stops the queue when the assistant is logged out, instead of failing 200 times", async () => {
@@ -119,7 +134,7 @@ describe("scoreJobs", () => {
     m.scoreJob.mockRejectedValue(new AssistantError("Codex error: your refresh token was revoked", "login"));
     const f = fakeReporter();
     await expect(scoreJobs(() => {}, undefined, f.reporter)).rejects.toThrow(/Codex error: your refresh token was revoked/);
-    expect(m.scoreJob.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(m.scoreJob).toHaveBeenCalledTimes(1);
     expect(f.last("rate")).toBe("failed");
   });
 

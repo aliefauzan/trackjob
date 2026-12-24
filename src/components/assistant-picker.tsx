@@ -3,17 +3,18 @@
 import { Check, Copy, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { assistantStatuses, testAssistant } from "@/app/assistant-actions";
+import { Chip, type Tone } from "@/components/ui";
 import { ASSISTANT_IDS, type AssistantId } from "@/lib/config";
 import { ASSISTANTS } from "@/lib/llm/assistant-info";
 import type { AssistantState, AssistantStatus } from "@/lib/llm/assistants";
 
-const STATE: Record<AssistantState, { text: string; tone: string }> = {
-  connected: { text: "Terhubung", tone: "text-emerald-700" },
-  login: { text: "Perlu login", tone: "text-amber-700" },
-  missing: { text: "Belum dipasang", tone: "text-zinc-500" },
-  error: { text: "Ada masalah", tone: "text-red-700" },
+const STATE: Record<AssistantState, { text: string; tone: Tone }> = {
+  connected: { text: "Terhubung", tone: "green" },
+  login: { text: "Perlu login", tone: "amber" },
+  missing: { text: "Belum dipasang", tone: "gray" },
+  error: { text: "Ada masalah", tone: "red" },
 };
-const UNKNOWN = { text: "Belum dicek", tone: "text-zinc-500" };
+const UNKNOWN = { text: "Belum dicek", tone: "gray" as Tone };
 
 /** Picks the assistant that does TrackJob's AI work. The parent form saves the choice. */
 export function AssistantPicker({ value, onChange }: { value: AssistantId; onChange: (id: AssistantId) => void }) {
@@ -38,10 +39,9 @@ export function AssistantPicker({ value, onChange }: { value: AssistantId; onCha
   };
 
   return (
-    <fieldset className="space-y-3">
-      <legend className="text-sm font-semibold">Mau pakai asisten apa?</legend>
-      <p className="text-xs text-zinc-500">Asisten ini yang nilai loker, bikin CV, dan nyiapin interview. Pakai langganan lo sendiri, tanpa API key. Pilihan baru kesimpen setelah lo klik Save.</p>
-      <div className="grid gap-3 sm:grid-cols-3">
+    <fieldset>
+      <legend className="sr-only">Mau pakai asisten apa?</legend>
+      <div className="grid gap-3.5 lg:grid-cols-3">
         {ASSISTANT_IDS.map((id) => (
           <AssistantCard
             key={id}
@@ -75,23 +75,25 @@ export function AssistantCard(props: {
   const { label, vendor, loginCommand, installHint } = ASSISTANTS[id];
   const state = status ? STATE[status.state] : UNKNOWN;
   return (
-    <div className={`space-y-2 rounded-lg border p-3 text-sm ${selected ? "border-zinc-900" : "border-zinc-200"}`}>
-      <label className="flex cursor-pointer items-start gap-2">
-        <input type="radio" name="assistant" className="mt-1" checked={selected} onChange={props.onSelect} />
-        <span>
-          <span className="block font-medium">{label}</span>
-          <span className="block text-xs text-zinc-500">{vendor}</span>
+    <div className={`card flex flex-col gap-4 p-5 ${selected ? "border-foreground outline outline-foreground" : ""}`}>
+      <label className="flex cursor-pointer items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={`/assistants/${id}.png`} alt="" width={48} height={48} className="size-12 rounded-xl border border-border bg-card" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[18px] leading-6 font-semibold tracking-[-0.012em]">{label}</span>
+          <span className="block text-[14px] leading-5 text-muted-foreground">{vendor}</span>
         </span>
+        <input type="radio" name="assistant" className="size-5" checked={selected} onChange={props.onSelect} />
       </label>
-      <div role="status" className={`text-xs font-medium ${state.tone}`}>
-        {checking ? "Lagi dicek…" : state.text}
+      <div role="status">
+        <Chip tone={checking ? "gray" : state.tone}>{checking ? "Lagi dicek…" : state.text}</Chip>
       </div>
       {status?.state === "login" && <Command intro="Login dulu. Tempel ini di Terminal:" command={loginCommand} />}
       {status?.state === "missing" &&
         (installHint.startsWith("https://") ? (
-          <p className="text-xs text-zinc-600">
+          <p className="text-[14px] leading-5 text-muted-foreground">
             Pasang dulu, caranya ada di{" "}
-            <a className="underline" href={installHint} target="_blank" rel="noreferrer">
+            <a className="link" href={installHint} target="_blank" rel="noreferrer">
               halaman {label}
             </a>
             .
@@ -99,14 +101,14 @@ export function AssistantCard(props: {
         ) : (
           <Command intro="Pasang dulu. Tempel ini di Terminal:" command={installHint} />
         ))}
-      {status?.state === "error" && !blocked && <p className="text-xs break-words text-zinc-600">{status.detail.slice(0, 300)}</p>}
+      {status?.state === "error" && !blocked && <p className="text-[14px] leading-5 break-words text-muted-foreground">{status.detail.slice(0, 300)}</p>}
       {blocked && (
-        <p className="text-xs text-amber-800">
-          Belum bisa dipakai buat kerjaan otomatis TrackJob, kayak nilai loker dan bikin CV. {label} masih bisa baca file lain di laptop lo, dan itu belum bisa dibatasi. Pakai API key di bawah, atau pilih Claude Code atau Codex.
+        <p className="text-[14px] leading-5 text-warning">
+          Belum bisa buat nilai loker dan bikin CV otomatis, karena aksesnya ke file lain di laptop lo belum bisa dibatasi. Buat itu, pakai API key atau asisten lain.
         </p>
       )}
-      <button type="button" className="btn btn-sm" disabled={busy || checking} onClick={props.onCheck}>
-        {checking && <Loader2 className="size-3 animate-spin" />} Cek koneksi
+      <button type="button" className="btn mt-auto w-full" disabled={busy || checking} onClick={props.onCheck}>
+        {checking && <Loader2 aria-hidden className="size-3.5 animate-spin" />} Cek koneksi
       </button>
     </div>
   );
@@ -123,11 +125,11 @@ function Command({ intro, command }: { intro: string; command: string }) {
   };
   return (
     <div className="space-y-1">
-      <p className="text-xs text-zinc-600">{intro}</p>
+      <p className="text-[14px] leading-5 text-muted-foreground">{intro}</p>
       <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 rounded bg-zinc-100 px-2 py-1 text-xs break-all">{command}</code>
+        <code className="min-w-0 flex-1 rounded-[10px] bg-muted px-3 py-2 text-[13px] break-all">{command}</code>
         <button type="button" className="btn btn-sm" onClick={() => void copy()}>
-          {copied ? <Check className="size-3" /> : <Copy className="size-3" />} {copied ? "Tersalin" : "Salin"}
+          {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />} {copied ? "Tersalin" : "Salin"}
         </button>
       </div>
     </div>

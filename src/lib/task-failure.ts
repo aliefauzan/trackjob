@@ -14,20 +14,29 @@ export function taskFailed(task: Pick<TaskRow, "status" | "result">): boolean {
   }
 }
 
+/** Errors we know, in the user's words. The first match wins. */
+const KNOWN: [RegExp, string][] = [
+  [/another hunt is running/i, "Ada pencarian lain yang lagi jalan. Tunggu sampai selesai."],
+  [/no enabled search quer/i, "Belum ada kata kunci atau situs yang nyala. Nyalain dulu di Pengaturan."],
+  [/no master cv yet|add your (master )?cv/i, "CV utama lo belum ada. Tambahin dulu di Profil."],
+  [/^job \d+ not found/i, "Lokernya sudah dihapus."],
+  [/still not signed in/i, "Login-nya belum selesai."],
+  [/\b429\b|rate.?limit/i, "Situsnya lagi membatasi pencarian. Coba lagi nanti."],
+  [/usage limit|quota|credit balance/i, "Jatah asisten lo lagi habis. Coba lagi nanti."],
+  [/timed? ?out|ETIMEDOUT/i, "Kelamaan nggak ada jawaban, jadi dihentikan."],
+  [/ECONNREFUSED|ENOTFOUND|fetch failed|ECONNRESET/i, "Koneksinya putus. Cek internet dan database lo."],
+];
+
 /** A plain-language reason for a failed task, with the fix when we know it. */
 export function failureReason(error: string | null | undefined): string {
   const e = (error ?? "").replace(/Claude error \(success\)/g, "Claude error");
   // Tasks keep only text, and assistant errors carry the name: "Codex error: …", "Codex CLI not found …".
   const named = Object.values(ASSISTANTS).find((a) => new RegExp(`\\b${a.short} (error|CLI)\\b`).test(e));
-  if (!named && /\bAPI error 401\b/.test(e)) return "the AI API refused the key. Check it in Settings → AI models.";
-  const { id, short, loginCommand, installHint } = named ?? ASSISTANTS.claude;
-  if (isLoginError(e) || /loggedIn/i.test(e)) {
-    return `the ${short} CLI is not logged in. Run \`${loginCommand}\` in a terminal, then try again.`;
-  }
-  if (/ENOENT|not found/i.test(e) && (named || /claude/i.test(e))) {
-    return id === "claude"
-      ? "the Claude CLI was not found. Install it, or set its path in Settings → AI models."
-      : `the ${short} CLI was not found. Install it (${installHint}), then try again.`;
-  }
-  return e ? e.slice(0, 300) : "no reason was recorded. See Activity.";
+  if (!named && /\bAPI error 401\b/.test(e)) return "API key-nya ditolak. Cek di Pengaturan, Asisten AI.";
+  const { short, loginCommand, installHint } = named ?? ASSISTANTS.claude;
+  if (isLoginError(e) || /loggedIn/i.test(e)) return `${short} belum login. Jalanin \`${loginCommand}\` di terminal, lalu coba lagi.`;
+  if (/ENOENT|not found/i.test(e) && (named || /claude/i.test(e))) return `Program ${short} nggak ketemu. Pasang dulu (${installHint}), atau isi alamatnya di Pengaturan, Asisten AI.`;
+  const known = KNOWN.find(([re]) => re.test(e));
+  if (known) return known[1];
+  return e ? e.slice(0, 300) : "Alasannya nggak kecatat.";
 }

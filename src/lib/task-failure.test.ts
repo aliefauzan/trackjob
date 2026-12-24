@@ -1,28 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { failureReason } from "./task-failure";
+import { failureReason, taskFailed } from "./task-failure";
 
 describe("failureReason", () => {
-  it("keeps the old text for Claude", () => {
-    const text = "the Claude CLI is not logged in. Run `claude auth login` in a terminal, then try again.";
-    expect(failureReason("Claude error (success): Failed to authenticate")).toBe(text);
-    expect(failureReason("All 79 scoring calls failed: Claude error: Not logged in")).toBe(text);
-    expect(failureReason("Failed to authenticate. API Error: 401")).toBe(text);
-    expect(failureReason('Claude CLI not found ("claude"). Install…')).toBe("the Claude CLI was not found. Install it, or set its path in Settings → AI models.");
-  });
+  it.each([
+    ["All 72 scoring calls failed: Claude error: Failed to authenticate: OAuth session expired", /^Claude belum login.*`claude auth login`/],
+    ["Claude error (success): Failed to authenticate", /^Claude belum login/],
+    ["Failed to authenticate. API Error: 401", /^Claude belum login/],
+    ["Codex error: your refresh token was revoked", /^Codex belum login.*`codex login`/],
+    ["Antigravity error: authentication required", /`agy`/],
+    ['Claude CLI not found ("claude"). Install…', /^Program Claude nggak ketemu/],
+    ['All 3 scoring calls failed: Codex CLI not found ("codex"). Install…', /npm install -g @openai\/codex/],
+    ["spawn claude ENOENT", /nggak ketemu/],
+    ["AI API error 401: Incorrect API key provided", /^API key-nya ditolak/],
+    ["Codex CLI timed out after 120s", /Kelamaan/],
+    ["Another hunt is running (run #6, started 10:21 from the button). Not starting.", /pencarian lain/],
+    ["Job 5918 not found", /sudah dihapus/],
+    ["LinkedIn HTTP 429", /membatasi/],
+    [null, /nggak kecatat/],
+    ["", /nggak kecatat/],
+  ])("explains %j", (error, text) => expect(failureReason(error)).toMatch(text));
 
-  it("names the assistant that failed", () => {
-    expect(failureReason("Codex error: your refresh token was revoked")).toBe("the Codex CLI is not logged in. Run `codex login` in a terminal, then try again.");
-    expect(failureReason('All 3 scoring calls failed: Codex CLI not found ("codex"). Install…')).toContain("npm install -g @openai/codex");
-    expect(failureReason("Antigravity error: authentication required")).toContain("`agy`");
+  it("keeps an error it does not know, cut short", () => {
+    expect(failureReason("weird thing")).toBe("weird thing");
+    expect(failureReason("x".repeat(999))).toHaveLength(300);
   });
-
-  it("does not blame an assistant for a refused API key", () => {
-    expect(failureReason("AI API error 401: Incorrect API key provided")).toBe("the AI API refused the key. Check it in Settings → AI models.");
-    expect(failureReason("API error 401: bad key")).toContain("refused the key");
+  it("does not read a job id or count as an HTTP status", () => {
+    expect(failureReason("Document 4012 has no text")).toBe("Document 4012 has no text");
   });
+});
 
-  it("passes other errors on", () => {
-    expect(failureReason("Codex CLI timed out after 120s")).toBe("Codex CLI timed out after 120s");
-    expect(failureReason(null)).toContain("no reason was recorded");
+describe("taskFailed", () => {
+  it("counts a finished run where nothing worked", () => {
+    expect(taskFailed({ status: "done", result: '{"scored":0,"failed":79}' })).toBe(true);
+    expect(taskFailed({ status: "done", result: '{"scored":3,"failed":1}' })).toBe(false);
+    expect(taskFailed({ status: "done", result: "not json" })).toBe(false);
+    expect(taskFailed({ status: "failed", result: null })).toBe(true);
   });
 });

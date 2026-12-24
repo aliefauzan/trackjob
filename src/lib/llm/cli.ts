@@ -42,7 +42,7 @@ export const DEFAULT_TIMEOUT_MS = 300_000;
  * text, or to word a message. To decide what to do next, use `AssistantError.kind`.
  */
 export function isLoginError(message: string): boolean {
-  return /401|authenticat|not logged in|logged out|revoked|sign in again/i.test(message);
+  return /\b401\b|authenticat|not logged in|logged out|revoked|sign in again/i.test(message);
 }
 
 /** Every following call would fail the same way, so a queue should stop instead of trying each job. */
