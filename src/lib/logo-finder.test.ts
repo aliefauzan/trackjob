@@ -42,6 +42,11 @@ describe("publicAddress", () => {
   it("refuses a public name that points to the own network", async () => {
     for (const ip of ["10.0.0.5", "192.168.1.1", "172.20.0.1", "169.254.169.254", "127.0.0.1", "::1", "fd00::1", "::ffff:10.0.0.1"]) expect(await publicAddress(PAGE, to(ip))).toBeNull();
   });
+  it("is not fooled by another way to write a private address", async () => {
+    for (const host of ["[::ffff:127.0.0.1]", "[::ffff:a9fe:a9fe]", "[::7f00:1]", "[64:ff9b::7f00:1]", "[2002:7f00:1::]", "[2001::1]", "[fe80::1]", "[ff02::1]", "2130706433", "0x7f.1", "127.1", "0177.0.0.1"]) expect(await publicAddress(`https://${host}/x`, to("127.0.0.1")), host).toBeNull();
+    for (const ip of ["::ffff:7f00:1", "0:0:0:0:0:ffff:a00:1", "64:ff9b::a00:1", "2002:a00:1::", "198.18.0.1", "192.0.0.1", "100.64.0.1"]) expect(await publicAddress(PAGE, to(ip)), ip).toBeNull();
+    expect(await publicAddress(PAGE, to("2606:4700::6812:1"))).toEqual({ address: "2606:4700::6812:1", family: 6 });
+  });
   it("picks the public address when a VPN adds its own", async () => {
     expect(await publicAddress(PAGE, to("fd00:aa::1", "104.18.37.130"))).toEqual({ address: "104.18.37.130", family: 4 });
   });

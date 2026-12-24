@@ -109,14 +109,18 @@ function ownSite(pageUrl: string, key: string): boolean {
 
 class Blocked extends Error {}
 
+/** Addresses that are not on the public internet: own network, this computer, reserved ranges. */
+const NOT_PUBLIC = new net.BlockList();
+for (const [range, bits] of [["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16], ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.168.0.0", 16], ["198.18.0.0", 15], ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 3]] as const) NOT_PUBLIC.addSubnet(range, bits, "ipv4");
+// Inside the public IPv6 range, these carry an IPv4 address or are only for documents.
+for (const [range, bits] of [["2001::", 23], ["2001:db8::", 32], ["2002::", 16]] as const) NOT_PUBLIC.addSubnet(range, bits, "ipv6");
+const PUBLIC_V6 = new net.BlockList();
+PUBLIC_V6.addSubnet("2000::", 3, "ipv6");
+
+/** Judged by value, not by text: "::ffff:7f00:1" is 127.0.0.1. Of IPv6 only the public range passes. */
 function privateAddress(ip: string): boolean {
-  if (net.isIPv6(ip)) {
-    const v = ip.toLowerCase();
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v);
-    return mapped ? privateAddress(mapped[1]) : v === "::" || v === "::1" || /^f[cd]|^fe[89ab]/.test(v);
-  }
-  const [a, b] = ip.split(".").map(Number);
-  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+  if (net.isIPv4(ip)) return NOT_PUBLIC.check(ip, "ipv4");
+  return !net.isIPv6(ip) || !PUBLIC_V6.check(ip, "ipv6") || NOT_PUBLIC.check(ip, "ipv6");
 }
 
 /**
