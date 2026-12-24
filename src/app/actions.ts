@@ -30,6 +30,7 @@ import { applySourcePreset } from "@/lib/onboarding";
 import { readSessionStatus, type SessionSiteName } from "@/lib/session-status";
 import { findTelegramChatId, sendTelegram } from "@/lib/notify";
 import { appendMessage, asRelation, cleanProfileUrl, readThread } from "@/lib/outreach";
+import { ASSISTANTS, modelFor } from "@/lib/llm/assistants";
 import { runLightweight } from "@/lib/llm/lightweight";
 import { runWriting } from "@/lib/llm/writing";
 
@@ -80,7 +81,7 @@ export async function testLightweightAi() {
       timeoutMs: 60_000,
     });
     const llm = await getConfig("llm");
-    const model = llm.lightweightProvider === "claude" ? llm.scoringModel : llm.lightweightApiModel;
+    const model = llm.lightweightProvider === "assistant" ? modelFor(llm, "light") || ASSISTANTS[llm.assistant].label : llm.lightweightApiModel;
     return { ok: true as const, message: `${model}: ${result.message}` };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };
@@ -96,7 +97,7 @@ export async function testWritingAi() {
       timeoutMs: 60_000,
     });
     const llm = await getConfig("llm");
-    const model = llm.writingProvider === "claude" ? llm.writingModel : llm.writingApiModel;
+    const model = llm.writingProvider === "assistant" ? modelFor(llm, "writing") || ASSISTANTS[llm.assistant].label : llm.writingApiModel;
     return { ok: true as const, message: `${model}: ${result.message}` };
   } catch (e) {
     return { ok: false as const, error: (e as Error).message };

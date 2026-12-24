@@ -113,7 +113,7 @@ export function HuntHeader({
             </div>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={options.score} onChange={(e) => onOptions({ ...options, score: e.target.checked })} />
-              Rate with Claude
+              Rate with AI
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={options.refilter} onChange={(e) => onOptions({ ...options, refilter: e.target.checked })} />

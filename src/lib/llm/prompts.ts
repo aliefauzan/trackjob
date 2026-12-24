@@ -183,7 +183,7 @@ export const cv2TailorSchema = z.object({
 });
 export type Cv2TailorResult = z.infer<typeof cv2TailorSchema>;
 
-const cv2Revision = z.object({
+export const cv2Revision = z.object({
   cv: cv2Schema,
   changes: z.array(z.string()).describe("what you changed in this round, one line each"),
 });
@@ -333,10 +333,12 @@ export const MESSAGE_KINDS = {
 } as const;
 export type MessageKind = keyof typeof MESSAGE_KINDS;
 
+export const messageSchema = z.object({ subject: z.string(), body: z.string() });
+
 export async function writeMessage(job: JobRow, cv: Cv, kind: MessageKind, context: string, match: Match | null) {
   const [language, extra] = await Promise.all([languageRule(match), extraInstructions()]);
   return runLightweight({
-    schema: z.object({ subject: z.string(), body: z.string() }),
+    schema: messageSchema,
     system: `Write ${MESSAGE_KINDS[kind]}. Be concise, warm, specific, and human — no clichés, no placeholders. Use only true facts from the candidate's CV. Subject may be empty for LinkedIn notes. ${language}${extra}`,
     prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<candidate>\n${cv.name} — ${cv.headline}\n${cv.summary}\n</candidate>\n\n<context_from_candidate>\n${context || "(none)"}\n</context_from_candidate>${
       job.contact_name ? `\n\nRecipient: ${job.contact_name}` : ""

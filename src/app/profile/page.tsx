@@ -64,7 +64,7 @@ export default async function ProfilePage() {
                 <iframe srcDoc={renderCvHtml(profile.cv)} className="h-[720px] w-full rounded-lg border border-zinc-200 bg-white" title="Master CV preview" />
               </Card>
               <Card title="Or replace it from a PDF or text">
-                <p className="mb-3 text-[13px] text-muted-foreground">Claude reads the file and overwrites the master CV above.</p>
+                <p className="mb-3 text-[13px] text-muted-foreground">Your AI assistant reads the file and overwrites the master CV above.</p>
                 <CvUpload parsing={parsing} />
               </Card>
             </>

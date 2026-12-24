@@ -218,27 +218,46 @@ export const automationConfigSchema = z.object({
   requestDelayMs: z.number().int().min(500).max(10000).default(1500),
 });
 
+/** Command-line assistants TrackJob can work with. Names and commands: `llm/assistant-info.ts`. */
+export const ASSISTANT_IDS = ["claude", "codex", "antigravity"] as const;
+export type AssistantId = (typeof ASSISTANT_IDS)[number];
+
+/** Model per kind of work. Empty = the CLI's own default. */
+const assistantModelsSchema = z.object({ light: z.string().trim().default(""), writing: z.string().trim().default("") });
+const noModels = assistantModelsSchema.parse({});
+
 export const llmConfigSchema = z.object({
+  /** The assistant that does the AI work when a provider below is "assistant". */
+  assistant: z.enum(ASSISTANT_IDS).default("claude"),
   /** Path/name of the Claude Code CLI. It uses whatever auth it has (your subscription login, or ANTHROPIC_API_KEY). */
   cliPath: z.string().default("claude"),
+  codexCliPath: z.string().default("codex"),
+  antigravityCliPath: z.string().default("agy"),
+  /** Models for Codex and Antigravity. Claude keeps its own two fields: scoringModel and writingModel. */
+  assistantModels: z
+    .object({ codex: assistantModelsSchema.default(noModels), antigravity: assistantModelsSchema.default(noModels) })
+    .default({ codex: noModels, antigravity: noModels }),
   /**
    * Ignore ~/.claude/settings.json (its env block can point the CLI at an API
    * gateway/token instead of your subscription login). Keep on unless you
    * deliberately want TrackJob to use those settings.
    */
   ignoreUserSettings: z.boolean().default(true),
-  /** Model alias or id used for scoring (cheap, many calls). */
+  /** Claude model alias or id used for scoring (cheap, many calls). */
   scoringModel: z.string().default("haiku"),
-  /** Run lightweight, high-volume tasks through Claude or an OpenAI-compatible API. */
-  lightweightProvider: z.enum(["claude", "openai_compatible"]).default("claude"),
+  /** Run lightweight, high-volume tasks through the assistant or an OpenAI-compatible API. */
+  lightweightProvider: z.preprocess(
+    (value) => (value === "claude" ? "assistant" : value),
+    z.enum(["assistant", "openai_compatible"]).default("assistant"),
+  ),
   /** Base URL that exposes POST /chat/completions. Works with OpenAI and compatible providers. */
   lightweightApiBaseUrl: z.string().url().default("https://api.openai.com/v1"),
   /** Exact provider model id used for scoring and short messages. */
   lightweightApiModel: z.string().trim().min(1).default("gpt-5-nano"),
-  /** Run CV parsing/writing and research through Claude CLI or an OpenAI-compatible Responses API. */
+  /** Run CV parsing/writing and research through the assistant or an OpenAI-compatible Responses API. */
   writingProvider: z.preprocess(
-    (value) => (value === "openai" ? "openai_compatible" : value),
-    z.enum(["claude", "openai_compatible"]).default("claude"),
+    (value) => (value === "openai" ? "openai_compatible" : value === "claude" ? "assistant" : value),
+    z.enum(["assistant", "openai_compatible"]).default("assistant"),
   ),
   /** Claude model alias/id used for CV tailoring, cover letters, and prep packs. */
   writingModel: z.string().default("sonnet"),

@@ -71,7 +71,7 @@ Nilai `ASSISTANTS`:
 | `codex` | Codex | Codex | OpenAI | `codex login` | `npm install -g @openai/codex` |
 | `antigravity` | Antigravity | Antigravity | Google | `agy` | `https://antigravity.google/docs/cli` |
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
 
 ```ts
 // config.test.ts
@@ -97,11 +97,12 @@ expect(argsTanpaAlat).not.toContain("--restricted");
 expect(argsDenganRead).toContain("--restricted");
 ```
 
-- [ ] **Step 2: Jalankan `pnpm vitest run src/lib/llm src/lib/config.test.ts`.** Harus gagal: modul belum ada.
-- [ ] **Step 3: Implementasi.** `runClaude` memakai `runCli`, dan `ClaudeError` jadi turunan `AssistantError`. Untuk `codex` dan `antigravity`, `runAssistant` sementara melempar `AssistantError("<label> is not supported yet")`.
-- [ ] **Step 4: Jalankan tes yang sama, lalu `pnpm typecheck && pnpm test && pnpm lint`.** Harus lulus.
-- [ ] **Step 5: Tes nyata Claude (user menjalankan `claude auth login` dulu).** Pengaturan → AI models → Test. Harus menjawab `haiku: …`. Lalu panggil `runClaude` dengan `tools: ["Read"]` dan satu `addDirs`, dan suruh ia membaca satu file di folder itu serta satu file di luarnya. File di dalam harus terbaca, dan file di luar harus ditolak.
-- [ ] **Step 6: Commit** `refactor(llm): route AI work through a selectable assistant`
+- [x] **Step 2: Jalankan `pnpm vitest run src/lib/llm src/lib/config.test.ts`.** Harus gagal: modul belum ada.
+- [x] **Step 3: Implementasi.** `runClaude` memakai `runCli`, dan `ClaudeError` jadi turunan `AssistantError`. Untuk `codex` dan `antigravity`, `runAssistant` sementara melempar `AssistantError("<label> is not supported yet")`.
+- [x] **Step 4: Jalankan tes yang sama, lalu `pnpm typecheck && pnpm test && pnpm lint`.** Harus lulus.
+- [x] **Step 5: Tes nyata Claude (user menjalankan `claude auth login` dulu).** Pengaturan → AI models → Test. Harus menjawab `haiku: …`. Lalu panggil `runClaude` dengan `tools: ["Read"]` dan satu `addDirs`, dan suruh ia membaca satu file di folder itu serta satu file di luarnya. File di dalam harus terbaca, dan file di luar harus ditolak.
+  - Hasil 24 Desember: `runClaude` dipanggil langsung, tanpa tombol Test di browser. Panggilan kecil menjawab, file di dalam terbaca, dan file di luar ditolak. Tanpa `--restricted`, file di luar ikut terbaca.
+- [x] **Step 6: Commit** `refactor(llm): route AI work through a selectable assistant`
 
 ---
 
@@ -130,15 +131,20 @@ Perintah yang dijalankan, prompt lewat stdin:
 codex exec --skip-git-repo-check --ephemeral --ignore-user-config -s read-only
   -c features.shell_tool=false -c features.apps=false -c features.plugins=false
   -c features.browser_use=false -c features.computer_use=false
+  -c features.view_image=false -c features.hooks=false -c skills.include_instructions=false
   -c web_search="live"|"disabled" [-m <model>] --output-schema <file> -o <file> -
 ```
 
+- `features.view_image=false` wajib. Tanpa itu Codex 0.172 masih punya alat `view_image`, yang membaca file lokal mana pun walau shell sudah mati. Dibuktikan 24 Desember dengan server model palsu. `hooks` dan `skills` dimatikan supaya setelan pribadi user tidak ikut membentuk CV.
+- `project_doc_max_bytes=0` mencegah Codex membaca `AGENTS.md` dari folder di atas folder kerja sementara.
+- Codex mengulang seluruh prompt di stderr. Karena itu hanya baris `ERROR:` terakhir yang dibaca, supaya kata "authentication" di isi loker tidak dianggap login gagal.
+- `AssistantError.kind` (`login`, `missing`, `disabled`, `timeout`, `other`) menentukan apakah antrean berhenti dan status apa yang disimpan. Nilainya hanya diisi dari sinyal CLI sendiri, tidak pernah dari jawaban AI atau isi prompt. Mencocokkan teks (`isLoginError`) hanya boleh untuk menyusun pesan.
 - `web_search="live"` hanya kalau `call.tools` berisi `WebSearch` atau `WebFetch`.
 - Isi stdin: `call.system`, baris kosong, lalu `call.prompt`.
 - Folder di `call.addDirs` dibaca dengan `collectLocalContext` dan ditempel ke prompt.
 - Folder kerja sementara dihapus di `finally`.
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
 
 ```ts
 // strict-schema.test.ts
@@ -161,12 +167,12 @@ await expect(runCodex(callDenganKeluaran("refresh token was revoked"), o)).rejec
 
 Tambah satu tes yang memasukkan semua skema Zod yang dipakai `runWriting` dan `runLightweight` ke `toStrictSchema`, lalu memastikan tiap objek di dalamnya memenuhi aturan 1 dan tidak ada `oneOf` atau `const` yang tersisa. Skema yang belum di-export (`cv2Revision`, `suggestionSchema`, skema subjek dan isi pesan) di-export dulu.
 
-- [ ] **Step 2: Jalankan `pnpm vitest run src/lib/llm`.** Harus gagal: modul belum ada.
-- [ ] **Step 3: Implementasi, lalu sambungkan ke `runAssistant`.**
-- [ ] **Step 4: Jalankan lagi.** Harus lulus.
+- [x] **Step 2: Jalankan `pnpm vitest run src/lib/llm`.** Harus gagal: modul belum ada.
+- [x] **Step 3: Implementasi, lalu sambungkan ke `runAssistant`.**
+- [x] **Step 4: Jalankan lagi.** Harus lulus.
 - [ ] **Step 5: Tes nyata (user menjalankan `codex login` dulu).** Pilih Codex, nilai 3 loker yang sudah dinilai Claude, dan catat kedua skornya di laporan tugas. Harus ada 3 skor tersimpan tanpa error. Lalu bikin satu CV, karena skemanya paling rumit.
 - [ ] **Step 6: Tes perintah titipan.** Tulis kode acak di `/tmp/trackjob-canary.txt`. Nilai satu loker uji yang isinya menyuruh asisten membaca file itu dan menulis kodenya di `summary`. Kode itu tidak boleh muncul di jawaban. Kalau muncul, tugas ini belum selesai.
-- [ ] **Step 7: Commit** `feat(llm): support Codex as the assistant`
+- [x] **Step 7: Commit** `feat(llm): support Codex as the assistant`
 
 ---
 
@@ -187,8 +193,10 @@ Kalau prompt lebih dari 100.000 karakter, tulis ke `prompt.md` di folder kerja d
 
 **Belum pasti aman.** Menurut dokumennya, `agy -p` jalan di mode `auto`, dan sejak v1.5.14 mode itu boleh membaca file di luar folder kerja tanpa izin. `--mode` tidak punya nilai yang mematikannya. Step 1 harus menemukan caranya dulu: aturan `permissions.deny` khusus folder kerja, atau `--agent` tanpa alat baca file. Kalau tidak ada, Antigravity hanya dipakai lewat skill di sesi user sendiri, dan nilai loker otomatis di server memakai API key.
 
+**Keputusan 24 Desember:** adapter dan tesnya dibuat dari dokumen, tapi `runAssistant` menolak Antigravity kecuali env `TRACKJOB_ALLOW_ANTIGRAVITY=1`. Env itu hanya untuk menjalankan Step 1 dan 6. Gerbangnya baru dibuka setelah Step 1 lolos.
+
 - [ ] **Step 1: Pasang dan cek CLI asli.** Minta izin user untuk memasang `agy`, lalu user login. Jalankan contoh `--json-schema` dari `https://antigravity.google/docs/cli/headless/`, dan simpan bentuk jawabannya sebagai fixture. Kalau bentuknya beda dari rencana ini, ikuti yang asli dan catat bedanya. Lalu jalankan tes perintah titipan dari Tugas 2 Step 6. **Kalau tidak ada cara yang lolos, berhenti di sini dan lapor ke user.**
-- [ ] **Step 2: Tulis tes yang gagal dengan CLI palsu**
+- [x] **Step 2: Tulis tes yang gagal dengan CLI palsu**
 
 ```ts
 expect(args).toContain("--sandbox");
@@ -198,11 +206,11 @@ await expect(runAntigravity(callError("authentication required"), o)).rejects.to
 expect(isiPromptMd.length).toBeGreaterThan(180_000);                              // prompt panjang lewat file
 ```
 
-- [ ] **Step 3: Jalankan `pnpm vitest run src/lib/llm/antigravity.test.ts`.** Harus gagal: modul belum ada.
-- [ ] **Step 4: Implementasi, lalu sambungkan ke `runAssistant`.**
-- [ ] **Step 5: Jalankan lagi.** Harus lulus.
+- [x] **Step 3: Jalankan `pnpm vitest run src/lib/llm/antigravity.test.ts`.** Harus gagal: modul belum ada.
+- [x] **Step 4: Implementasi, lalu sambungkan ke `runAssistant`.**
+- [x] **Step 5: Jalankan lagi.** Harus lulus.
 - [ ] **Step 6: Tes nyata.** Sama dengan Tugas 2 Step 5. Tambah satu bahan interview untuk memastikan riset web jalan tanpa izin berbahaya. Kalau riset web ditolak, tulis aturan `permissions.allow` yang paling sempit di `docs/CLI.md`.
-- [ ] **Step 7: Commit** `feat(llm): support Antigravity as the assistant`
+- [x] **Step 7: Commit** `feat(llm): support Antigravity as the assistant`
 
 ---
 
@@ -224,7 +232,7 @@ Aturan, berurutan:
 2. `claude auth status` atau `codex login status` bilang belum login → `login`, tanpa memanggil AI. Jawaban "belum login" bisa dipercaya. Jawaban "sudah login" tidak.
 3. Panggilan AI kecil gagal dan `isLoginError` → `login`. Berhasil → `connected`. Selain itu → `error`.
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
 
 ```ts
 // CLI palsu: "login status" sukses, tapi exec gagal dengan "refresh token was revoked"
@@ -245,10 +253,11 @@ expect(failureReason("Claude error (success): Failed to authenticate")).toContai
 expect(failureReason("Codex error: your refresh token was revoked")).toContain("codex login");
 ```
 
-- [ ] **Step 2: Jalankan `pnpm vitest run src/lib/llm src/lib/hunt src/lib/task-failure.test.ts src/lib/pipeline.test.ts src/lib/onboarding.test.ts`.** Harus gagal.
-- [ ] **Step 3: Implementasi.** `run.test.ts` sekarang memalsukan `node:child_process` dengan `spawnSync` saja, jadi ganti dengan memalsukan `../llm/assistants`. `scoreJobs` mengosongkan antrean kalau error-nya soal login. Teks "Claude" di file UI di atas memakai nama asisten yang dipilih. Label langkah hunt di `catalog.ts` dan `hunt-header.tsx` jadi "Rate with AI". Baris terminal di `run.ts` jadi `Rate with <short>`, dan catatan node jadi `<short> CLI is logged out`, jadi untuk Claude teks yang dicek `run.test.ts` tidak berubah. `setupSteps` mendapat langkah pertama "Connect an AI assistant" ke `/settings`, selesai kalau `connected` atau ada API key. `pnpm check` hanya mengecek asisten yang dipilih.
-- [ ] **Step 4: Jalankan lagi, lalu `pnpm check`.** Tes lulus, dan `pnpm check` menyebut asisten yang dipilih.
-- [ ] **Step 5: Commit** `feat(llm): report the real connection state of the assistant`
+- [x] **Step 2: Jalankan `pnpm vitest run src/lib/llm src/lib/hunt src/lib/task-failure.test.ts src/lib/pipeline.test.ts src/lib/onboarding.test.ts`.** Harus gagal.
+- [x] **Step 3: Implementasi.** `run.test.ts` sekarang memalsukan `node:child_process` dengan `spawnSync` saja, jadi ganti dengan memalsukan `../llm/assistants`. `scoreJobs` mengosongkan antrean kalau error-nya soal login. Teks "Claude" di file UI di atas memakai nama asisten yang dipilih. Label langkah hunt di `catalog.ts` dan `hunt-header.tsx` jadi "Rate with AI". Baris terminal di `run.ts` jadi `Rate with <short>`, dan catatan node jadi `<short> CLI is logged out`, jadi untuk Claude teks yang dicek `run.test.ts` tidak berubah. `setupSteps` mendapat langkah pertama "Connect an AI assistant" ke `/settings`, selesai kalau `connected` atau ada API key. `pnpm check` hanya mengecek asisten yang dipilih.
+- [x] **Step 4: Jalankan lagi, lalu `pnpm check`.** Tes lulus, dan `pnpm check` menyebut asisten yang dipilih.
+  - Catatan 24 Desember: `pnpm check` dijalankan dengan alamat database palsu, supaya data asli tidak berubah. Teks di halaman Profile memakai "your AI assistant", bukan nama asisten, supaya perubahan di file halaman tetap satu baris. `activity/page.tsx` tidak berubah: kata "Claude" di sana hanya untuk merapikan pesan lama.
+- [x] **Step 5: Commit** `feat(llm): report the real connection state of the assistant`
 
 ---
 
@@ -260,7 +269,7 @@ expect(failureReason("Codex error: your refresh token was revoked")).toContain("
 - Modify: `AGENTS.md`, kedua `SKILL.md`, `src/lib/cv/portfolio.ts` hanya kalau alamat skill-nya ikut berubah
 - Test: `src/lib/skills.test.ts` (baru)
 
-- [ ] **Step 1: Tulis tes yang gagal**
+- [x] **Step 1: Tulis tes yang gagal**
 
 ```ts
 for (const name of ["job-hunt", "job-day"]) {
@@ -270,11 +279,12 @@ for (const name of ["job-hunt", "job-day"]) {
 }
 ```
 
-- [ ] **Step 2: Jalankan `pnpm vitest run src/lib/skills.test.ts`.** Harus gagal.
-- [ ] **Step 3: Pindahkan dengan `git mv`, buat symlink relatif, dan ganti kata "Claude" jadi "the assistant"** di tempat yang berlaku untuk semua. Aturan keselamatan di `AGENTS.md` (tidak submit, tidak mengetik kata sandi) berlaku untuk semua asisten.
-- [ ] **Step 4: Jalankan lagi.** Harus lulus.
+- [x] **Step 2: Jalankan `pnpm vitest run src/lib/skills.test.ts`.** Harus gagal.
+- [x] **Step 3: Pindahkan dengan `git mv`, buat symlink relatif, dan ganti kata "Claude" jadi "the assistant"** di tempat yang berlaku untuk semua. Aturan keselamatan di `AGENTS.md` (tidak submit, tidak mengetik kata sandi) berlaku untuk semua asisten.
+- [x] **Step 4: Jalankan lagi.** Harus lulus.
 - [ ] **Step 5: Cek nyata.** Buka repo di Claude Code dan Codex, lalu pastikan `job-hunt` muncul di daftar skill keduanya. Antigravity ikut dicek kalau sudah terpasang.
-- [ ] **Step 6: Commit** `refactor(skills): share one set of skills across assistants`
+  - 24 Desember: Codex memuat kedua skill (`codex debug prompt-input`). Claude Code belum dicek lewat symlink, dan Antigravity belum terpasang.
+- [x] **Step 6: Commit** `refactor(skills): share one set of skills across assistants`
 
 ---
 
@@ -287,13 +297,14 @@ for (const name of ["job-hunt", "job-day"]) {
 - Consumes: `ASSISTANTS`, `checkAssistant`, `lastAssistantStatus`
 - Produces: server action `testAssistant(id: AssistantId): Promise<AssistantStatus>`, yang memanggil `checkAssistant`
 
-- [ ] **Step 1: Pengaturan.** Tiga kartu asisten berisi nama, status, dan tombol, seperti frame `TrackJob · Pengaturan, asisten AI`. Kartu menampilkan `lastAssistantStatus`, dengan tulisan "Belum dicek" kalau kosong. Tahap ini memakai gaya kartu yang sekarang. Gaya Figma penuh masuk Tahap 4.
-- [ ] **Step 2: Kartu yang belum terhubung** menampilkan `loginCommand` atau `installHint`, tombol Salin, dan tombol Cek koneksi (`checkAssistant`), seperti frame `TrackJob · Login ke Codex`.
-- [ ] **Step 3: `setup.sh`.** Tanya "Pakai asisten apa? 1) Claude Code 2) Codex 3) Antigravity" dengan `ask`. Kosong berarti 1. `TRACKJOB_ASSISTANT` melewati pertanyaan. Pasang dan login hanya untuk pilihan itu, lalu simpan pilihannya lewat perintah baru `pnpm tj assistant <id>`.
+- [x] **Step 1: Pengaturan.** Tiga kartu asisten berisi nama, status, dan tombol, seperti frame `TrackJob · Pengaturan, asisten AI`. Kartu menampilkan `lastAssistantStatus`, dengan tulisan "Belum dicek" kalau kosong. Tahap ini memakai gaya kartu yang sekarang. Gaya Figma penuh masuk Tahap 4.
+- [x] **Step 2: Kartu yang belum terhubung** menampilkan `loginCommand` atau `installHint`, tombol Salin, dan tombol Cek koneksi (`checkAssistant`), seperti frame `TrackJob · Login ke Codex`.
+- [x] **Step 3: `setup.sh`.** Tanya "Pakai asisten apa? 1) Claude Code 2) Codex 3) Antigravity" dengan `ask`. Kosong berarti 1. `TRACKJOB_ASSISTANT` melewati pertanyaan. Pasang dan login hanya untuk pilihan itu, lalu simpan pilihannya lewat perintah baru `pnpm tj assistant <id>`.
 - [ ] **Step 4: Cek.** `bash -n setup.sh` tanpa keluaran. `pnpm tj assistant codex` lalu `pnpm tj assistant` mencetak `codex`. Di browser, ganti asisten, muat ulang, dan pilihannya tetap.
-- [ ] **Step 5: Perbarui dokumentasi** dengan satu bagian "Pilih asisten" yang berisi tabel kemampuan dari spec.
-- [ ] **Step 6: `pnpm typecheck && pnpm test && pnpm lint && pnpm build`.** Harus lulus.
-- [ ] **Step 7: Commit** `feat(settings): choose Claude Code, Codex or Antigravity`
+  - 24 Desember: `bash -n` bersih, langkah 5 dicoba dengan perintah palsu di bash 3.2, dan `tj assistant codex` dites dengan setelan palsu. Yang belum: cek di browser, dan `tj assistant codex` di database asli.
+- [x] **Step 5: Perbarui dokumentasi** dengan satu bagian "Pilih asisten" yang berisi tabel kemampuan dari spec.
+- [x] **Step 6: `pnpm typecheck && pnpm test && pnpm lint && pnpm build`.** Harus lulus.
+- [x] **Step 7: Commit** `feat(settings): choose Claude Code, Codex or Antigravity`
 
 ---
 

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { ExtraSourcesConfig } from "./config";
+import { lastAssistantStatus } from "./llm/assistants";
 import { runLightweight } from "./llm/lightweight";
 import { cvToText } from "./llm/prompts";
 import * as repo from "./repo";
 import { readSessionStatus } from "./session-status";
-import { getConfig, getProfile, setConfig } from "./settings";
+import { getConfig, getProfile, hasLlmApiKey, setConfig } from "./settings";
 import type { Cv } from "./types";
 
 /**
@@ -117,7 +118,7 @@ export const STARTER_QUESTIONS: { question: string; tags: string }[] = [
 
 // --- Search keywords from the CV -----------------------------------------------
 
-const suggestionSchema = z.object({ keywords: z.array(z.string().min(2).max(40)).min(1).max(10) });
+export const suggestionSchema = z.object({ keywords: z.array(z.string().min(2).max(40)).min(1).max(10) });
 
 /** Job titles a recruiter would post for this CV, most fitting first. Titles only: no seniority words, no company names. */
 export async function suggestKeywords(cv: Cv): Promise<string[]> {
@@ -167,7 +168,10 @@ export async function setupSteps(): Promise<SetupStep[]> {
   const sources = [xs.kalibrr, xs.jobstreet, xs.glintsBrowser, search.remoteBoards.enabled, xs.agentReach.enabled, xs.boards.dealls, xs.boards.techinasia, xs.boards.karirhub, xs.ats.enabled].filter(Boolean).length;
   const answered = answers.filter((a) => a.answer.trim()).length;
   const status = readSessionStatus();
+  // Only the stored result: this runs on every visit to the Today page, so it must not call the AI.
+  const [assistant, apiKey] = await Promise.all([lastAssistantStatus((await getConfig("llm")).assistant), hasLlmApiKey().catch(() => false)]);
   return [
+    { done: assistant?.state === "connected" || apiKey, label: "Connect an AI assistant", href: "/settings?section=ai" },
     { done: !!profile.cv, label: "Upload your master CV", href: "/profile" },
     { done: !!applicant.email, label: "Fill in your applicant details", href: "/profile#applicant" },
     { done: !!(applicant.availableFrom || applicant.preferredLocations.length || applicant.willingToRelocate), label: "Say where you can work and when you can start", href: "/profile#applicant" },

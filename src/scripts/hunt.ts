@@ -6,14 +6,14 @@
  *      web search, plus Threads posts). JobStreet falls back to headless Chrome on HTTP 403.
  *   3. Re-check the jobs found in this run (closed postings, age, filters) with `pnpm refilter`,
  *      then fill in descriptions that could not be fetched (`enrich:linkedin`, `enrich:ads`).
- *   4. Rate the new jobs with Claude (skipped if the Claude CLI is logged out or the
+ *   4. Rate the new jobs with your AI assistant (skipped if its CLI is logged out or the
  *      worker is already rating).
  *   5. Print what is new: count per source and the best matches.
  *
  * Usage:
  *   pnpm hunt                        all of the above, jobs from the last week
  *   pnpm hunt --within day           only jobs posted in the last day (also 6h, month…)
- *   pnpm hunt --no-score             skip the Claude rating
+ *   pnpm hunt --no-score             skip the AI rating
  *   pnpm hunt --no-refilter          skip re-checking postings
  *   pnpm hunt --top 20               how many best matches to print (default 15)
  *   pnpm hunt -- <scrape flags>      anything after "--" goes to `pnpm scrape` as is,

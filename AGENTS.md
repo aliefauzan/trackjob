@@ -8,9 +8,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-## Job search with Claude Code
+## Job search with an AI assistant
 
-This repository has two Claude Code skills in `.claude/skills/`:
+This repository has two skills in `.agents/skills/`. Codex and Antigravity read them there. Claude Code reads the same files through links in `.claude/skills/`:
 
 - `job-hunt`: run the full job hunt and report the best new matches.
 - `job-day`: the daily routine. It runs the hunt, lists what is due, and selects the next jobs.
@@ -27,8 +27,8 @@ Run all commands from the repository root.
 
 ### Rules
 
-- Claude can fill in an application form. Claude never submits it. The user submits.
-- Claude never types a password or a verification code.
+- The assistant can fill in an application form. The assistant never submits it. The user submits.
+- The assistant never types a password or a verification code.
 - Never invent a claim for a CV, a cover letter, or a form answer.
 - Paid sources (Firecrawl) stay off unless the user asks for them.
 - If the user has a mail connector, the mailbox is read-only.
@@ -54,6 +54,7 @@ Add `--json` to a read command for machine-readable output.
 | Skip old jobs that are not reviewed | `pnpm -s tj skip-stale --days 14` (dry run, add `--apply` to skip them) |
 | Answer Bank for forms | `pnpm -s tj answers list`, `pnpm -s tj answers import <file.json>` |
 | Applicant details | `pnpm -s tj applicant` |
+| AI assistant for ratings and CVs | `pnpm -s tj assistant`, `pnpm -s tj assistant <claude|codex|antigravity>` |
 | Job source switches | `pnpm -s tj sources`, `pnpm -s tj sources <name>=on` |
 | Company career boards | `pnpm -s tj ats list`, `pnpm -s tj ats add <greenhouse|lever|ashby> <slug> [name]`, `pnpm -s tj ats remove <slug>` |
 

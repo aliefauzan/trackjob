@@ -1,15 +1,18 @@
 /**
  * `pnpm check`: is everything TrackJob needs in place? Each failed line says how to fix it.
- * Read-only. Exit code 1 if a required part is missing.
+ * Changes nothing, except the stored state of the AI assistant (it gets one small test call). Exit code 1 if a required part is missing.
  */
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
+import { llmConfigSchema } from "../lib/config";
 import { closeDb, getDb } from "../lib/db";
+import { ASSISTANTS } from "../lib/llm/assistant-info";
+import { checkAssistant, probeAssistant, type AssistantStatus } from "../lib/llm/assistants";
 import { appUp, dbUp, dockerUp, has, localDir } from "../lib/local-stack";
 import { readSessionStatus } from "../lib/session-status";
+import { getConfig } from "../lib/settings";
 
 nextEnv.loadEnvConfig(process.cwd());
 
@@ -38,6 +41,10 @@ async function main() {
   const db = docker && (await dbUp());
   line(db, "Database answers", `cd ${dir} && supabase start   (pnpm launch does this for you)`);
 
+  // Without a database there is no saved choice: check the default assistant.
+  let llm = llmConfigSchema.parse({});
+  const usesAssistant = () => llm.lightweightProvider === "assistant" || llm.writingProvider === "assistant";
+  let ai: AssistantStatus | null = null;
   if (db) {
     const sql = getDb();
     const [tables] = await sql<{ n: number }[]>`select count(*)::int as n from information_schema.tables where table_schema = 'public' and table_name in ('jobs','settings','answers','tasks')`;
@@ -46,17 +53,19 @@ async function main() {
     line(!!owner, "Local account", "Run ./setup.sh: it creates the account");
     if (owner && tables.n === 4) {
       await runAsOwner(owner.id, async () => {
+        llm = await getConfig("llm");
+        if (usesAssistant()) ai = await checkAssistant(llm.assistant);
         const { setupSteps } = await import("../lib/onboarding");
         for (const s of await setupSteps()) line(s.done ? true : s.optional ? "warn" : false, `Setup: ${s.label}`, `Open the app → ${s.href}`);
       });
     }
   }
 
-  const claude = process.env.CLAUDE_CLI_PATH || "claude";
-  if (!has(claude)) line(false, "Claude CLI", "Install Claude Code: npm install -g @anthropic-ai/claude-code   (or set an API key in Settings → AI models)");
-  else {
-    const res = spawnSync(claude, ["auth", "status"], { encoding: "utf8", timeout: 20_000 });
-    line(res.status === 0 && !/not logged in|logged out/i.test(`${res.stdout}${res.stderr}`), "Claude CLI is logged in", "Run: claude auth login");
+  if (usesAssistant()) {
+    const { label, loginCommand, installHint } = ASSISTANTS[llm.assistant];
+    const { state, detail } = ai ?? (await probeAssistant(llm.assistant, llm));
+    const fix = { connected: "", login: `Run: ${loginCommand}`, missing: `Install it: ${installHint}   (or pick another assistant or an API key in Settings → AI models)`, error: detail }[state];
+    line(state === "connected", `AI assistant answers: ${label}`, fix);
   }
   line(fs.existsSync("/Applications/Google Chrome.app") ? true : "warn", "Google Chrome (Glints and JobStreet scraping)", "brew install --cask google-chrome");
 

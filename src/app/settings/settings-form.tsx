@@ -2,6 +2,7 @@
 
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, useTransition, type ReactNode, useId } from "react";
+import { AssistantPicker } from "@/components/assistant-picker";
 import { useUnsaved } from "@/components/use-unsaved";
 import { applyFreeSourcePreset, lookupTelegramChatId, refilterExisting, saveConfig, saveLlmConfig, scraperLogins, startScraperSignIn, testLightweightAi, testTelegram, testWritingAi } from "@/app/actions";
 import {
@@ -273,6 +274,7 @@ export function SettingsForm(props: Props) {
 
       {active === "ai" && (
       <Section title="AI models" subtitle="Choose separate models for lightweight tasks and document work. API keys stay server-side." configKey="llm" value={llm} onSave={saveAi}>
+        <AssistantPicker value={llm.assistant} onChange={(assistant) => setLlm({ ...llm, assistant })} />
         <div className="space-y-4 rounded-lg border border-zinc-200 p-4">
           <div>
             <h3 className="text-sm font-semibold">Lightweight tasks</h3>
@@ -282,11 +284,11 @@ export function SettingsForm(props: Props) {
             <div>
               <label className="label">Provider</label>
               <select aria-label="Provider" className="input" value={llm.lightweightProvider} onChange={(e) => setLlm({ ...llm, lightweightProvider: e.target.value as LlmConfig["lightweightProvider"] })}>
-                <option value="claude">Claude CLI</option>
+                <option value="assistant">AI assistant (CLI)</option>
                 <option value="openai_compatible">API (OpenAI-compatible)</option>
               </select>
             </div>
-            {llm.lightweightProvider === "claude" ? (
+            {llm.lightweightProvider === "assistant" ? (
               <div>
                 <label className="label">Claude scoring model</label>
                 <input aria-label="Claude scoring model" className="input" value={llm.scoringModel} onChange={(e) => setLlm({ ...llm, scoringModel: e.target.value })} />
@@ -355,11 +357,11 @@ export function SettingsForm(props: Props) {
                   });
                 }}
               >
-                <option value="claude">Claude CLI</option>
+                <option value="assistant">AI assistant (CLI)</option>
                 <option value="openai_compatible">API (OpenAI-compatible)</option>
               </select>
             </div>
-            {llm.writingProvider === "claude" ? (
+            {llm.writingProvider === "assistant" ? (
               <div>
                 <label className="label">Claude model</label>
                 <input aria-label="Claude model" className="input font-mono" value={llm.writingModel} onChange={(e) => setLlm({ ...llm, writingModel: e.target.value })} />
@@ -425,7 +427,7 @@ export function SettingsForm(props: Props) {
               onChange={(e) => setLlm({ ...llm, extraInstructions: e.target.value })}
             />
           </div>
-          {llm.writingProvider === "claude" && (
+          {llm.writingProvider === "assistant" && (
             <>
               <div className="max-w-xs">
                 <label className="label">Claude CLI path</label>

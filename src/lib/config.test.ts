@@ -17,7 +17,21 @@ describe("config schemas", () => {
 
   it("migrates the legacy 'openai' provider name", () => {
     expect(llmConfigSchema.parse({ writingProvider: "openai" }).writingProvider).toBe("openai_compatible");
-    expect(llmConfigSchema.parse({}).writingProvider).toBe("claude");
+    expect(llmConfigSchema.parse({}).writingProvider).toBe("assistant");
+  });
+
+  it("defaults to Claude Code and reads settings saved before the assistant choice", () => {
+    expect(llmConfigSchema.parse({})).toMatchObject({
+      assistant: "claude",
+      lightweightProvider: "assistant",
+      codexCliPath: "codex",
+      antigravityCliPath: "agy",
+      assistantModels: { codex: { light: "", writing: "" }, antigravity: { light: "", writing: "" } },
+    });
+    expect(llmConfigSchema.parse({ lightweightProvider: "claude", writingProvider: "claude" })).toMatchObject({
+      lightweightProvider: "assistant",
+      writingProvider: "assistant",
+    });
   });
 
   it("rejects out-of-range values instead of silently clamping", () => {

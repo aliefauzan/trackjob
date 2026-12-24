@@ -21,6 +21,7 @@
  *   pnpm tj skip-stale [--days 14] [--apply]      skip unreviewed jobs older than N days (dry run unless --apply)
  *   pnpm tj answers list | import <file.json>     Answer Bank ([{question, answer, tags?}])
  *   pnpm tj applicant [key=value…]      show or set Profile → Applicant details
+ *   pnpm tj assistant [claude|codex|antigravity]  show or choose the assistant for the AI work
  *   pnpm tj sources [name=on|off…]      show or switch the extra job sources
  *   pnpm tj ats add <greenhouse|lever|ashby> <slug> [name] | remove <slug> | list
  *
@@ -30,7 +31,7 @@ import { addWorkingDays } from "../lib/working-days";
 import fs from "node:fs";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
-import { ATS_KINDS, applicantConfigSchema } from "../lib/config";
+import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } from "../lib/config";
 import { closeDb, getDb } from "../lib/db";
 import { filterReason } from "../lib/filters";
 import * as repo from "../lib/repo";
@@ -358,6 +359,16 @@ async function applicant({ pos, json }: Ctx) {
   console.log(`Applicant details updated: ${pos.map((p) => p.split("=")[0]).join(", ")}`);
 }
 
+/** Without a name: prints only the id (setup.sh reads it). */
+export async function assistant({ pos }: Ctx) {
+  const llm = await getConfig("llm");
+  const id = pos[0] as AssistantId | undefined;
+  if (!id) return console.log(llm.assistant);
+  if (!ASSISTANT_IDS.includes(id)) throw new Error(`Unknown assistant "${id}". Use one of: ${ASSISTANT_IDS.join(", ")}`);
+  if (id !== llm.assistant) await setConfig("llm", { ...llm, assistant: id });
+  console.log(`Assistant: ${id}`);
+}
+
 const SOURCE_SWITCHES = ["kalibrr", "jobstreet", "glints", "gigs", "web", "threads", "remote", "ats", "dealls", "techinasia", "karirhub", "mycareersfuture", "session-threads", "session-linkedin"] as const;
 
 async function sources({ pos }: Ctx) {
@@ -410,7 +421,7 @@ async function ats({ pos }: Ctx) {
   console.log(`${a.companies.length} companies · ${a.enabled ? "on" : "off"} · locations: ${a.locationKeywords.join(", ")}`);
 }
 
-const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = { find, show, stage, set, add, due, top, stats, "skip-stale": skipStale, answers, applicant, sources, ats };
+const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = { find, show, stage, set, add, due, top, stats, "skip-stale": skipStale, answers, applicant, assistant, sources, ats };
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);

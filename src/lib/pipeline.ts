@@ -16,6 +16,7 @@ import { fetchExtraSources } from "./scraper/sources";
 import { ingestSourceJobs, tallyReason } from "./hunt/ingest";
 import { noopReporter, StopRequested, type NodeReporter, type Reporter } from "./hunt/reporter";
 import type { NodeId } from "./hunt/types";
+import { blocksEveryCall } from "./llm/cli";
 import { getConfig, getProfile, setProfile, safeJson } from "./settings";
 import { cvSchema, type Cv, type JobRow } from "./types";
 import { runApplyAssistant } from "./apply/linkedin";
@@ -446,8 +447,9 @@ export async function candidateEvidence(): Promise<string> {
 }
 
 /**
- * Rate jobs with Claude (the given ids, else up to 200 new unrated ones). Reports the `rate` node:
- * running, then done, warn (some calls failed) or failed (all failed, also thrown). A
+ * Rate jobs with the AI assistant (the given ids, else up to 200 new unrated ones). Reports the `rate` node:
+ * running, then done, warn (some calls failed) or failed (all failed, also thrown). An error that every
+ * next call would hit too (the assistant is logged out or not installed) empties the queue. A
  * `StopRequested` from the reporter stops all three workers and propagates.
  */
 export async function scoreJobs(progress: Progress, jobIds?: number[], reporter: Reporter = noopReporter) {
@@ -499,6 +501,7 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
         failed++;
         lastError = (e as Error).message;
         node.error(`${job.company} · ${job.title}: ${lastError.slice(0, 200)}`);
+        if (blocksEveryCall(e)) queue.length = 0;
         await repo.addEvent(job.id, "system", `Scoring failed: ${lastError.slice(0, 300)}`);
       }
       progress(`Scored ${++done}/${jobs.length}`);
@@ -507,13 +510,14 @@ export async function scoreJobs(progress: Progress, jobIds?: number[], reporter:
   });
   await Promise.all(workers);
   if (stop) throw stop;
-  // Every call failing (e.g. the Claude CLI is logged out) is a failed task, not a "done" one.
-  if (jobs.length > 0 && failed === jobs.length) {
-    node.state("failed", `All ${failed} scoring calls failed`);
-    throw new Error(`All ${failed} scoring calls failed: ${lastError.slice(0, 300)}`);
+  const untried = done < jobs.length ? `, ${jobs.length - done} not tried` : "";
+  // Every call failing (e.g. the assistant is logged out) is a failed task, not a "done" one.
+  if (failed > 0 && failed === done) {
+    node.state("failed", `All ${failed} scoring calls failed${untried}`);
+    throw new Error(`All ${failed} scoring calls failed${untried}: ${lastError.slice(0, 300)}`);
   }
   const result = { scored: done - failed, failed };
-  node.state(failed ? "warn" : "done", failed ? `${failed} scoring calls failed` : undefined, result);
+  node.state(failed ? "warn" : "done", failed ? `${failed} scoring calls failed${untried && `${untried}: ${lastError.slice(0, 200)}`}` : undefined, result);
   /** `shortlisted`: ids this call moved to Best matches. */
   return { ...result, shortlisted };
 }
@@ -789,7 +793,7 @@ export async function importCv(payload: { rawText?: string; pdfPath?: string }, 
     text = String(pages);
   }
   if (!text.trim()) throw new Error("CV text is empty.");
-  progress("Structuring your CV with Claude…");
+  progress("Structuring your CV with AI…");
   const cv = await parseCv(text);
   await setProfile({ cv, rawText: text });
   return { name: cv.name, experience: cv.experience.length };

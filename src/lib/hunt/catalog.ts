@@ -29,7 +29,7 @@ const LABEL: Record<NodeId, string> = {
   firecrawl: "Firecrawl",
   refilter: "Re-check",
   enrich: "Fill descriptions",
-  rate: "Rate with Claude",
+  rate: "Rate with AI",
   shortlist: "Shortlist",
   expire: "Expire stale",
   tailor_notify: "Auto-tailor + notify",

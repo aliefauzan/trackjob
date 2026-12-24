@@ -6,7 +6,7 @@ Jalur manual langkah demi langkah ada di [SETUP-LOCAL.id.md](SETUP-LOCAL.id.md).
 ## Yang kamu butuhkan
 
 - Mac (script ini hanya untuk macOS).
-- Akun Claude Pro atau Max. Claude memberi skor lowongan dan membaca CV kamu.
+- Langganan untuk satu asisten AI: Claude Pro atau Max (Claude Code), atau paket ChatGPT yang punya Codex. Asisten memberi skor lowongan dan membaca CV kamu. Bedanya ada di [Pilih asisten](README.id.md#pilih-asisten).
 - CV kamu: file PDF, Word `.docx`, `.txt`, atau link Google Docs publik.
 - Ruang disk kosong sekitar 10 GB.
 - Waktu 15 sampai 30 menit untuk pertama kali. Bagian terlama adalah download image database.
@@ -37,13 +37,14 @@ Sebelum itu, clone dengan `-b <branch>`, lalu jalankan `./setup.sh` di dalam clo
 Untuk bentuk `curl`, ganti `main` di URL dengan nama branch dan set `TRACKJOB_BRANCH=<branch>` di depan `bash`.
 
 Script aman dijalankan ulang. Tiap langkah mengecek dulu, dan `.env.local` yang sudah ada tidak ditimpa.
-Variabel opsional: `TRACKJOB_DIR`, `TRACKJOB_LOCAL_DIR`, `TRACKJOB_REPO`, `TRACKJOB_BRANCH`, `TRACKJOB_NO_LAUNCH=1` (pasang saja, app tidak dijalankan).
+Variabel opsional: `TRACKJOB_DIR`, `TRACKJOB_LOCAL_DIR`, `TRACKJOB_REPO`, `TRACKJOB_BRANCH`, `TRACKJOB_NO_LAUNCH=1` (pasang saja, app tidak dijalankan), `TRACKJOB_ASSISTANT=claude|codex|antigravity` (lewati pertanyaan asisten).
 
 ## Yang akan ditanyakan
 
 1. Password Mac. Hanya kalau Homebrew harus memasang sesuatu.
-2. Login Claude. Browser terbuka, kamu login sendiri di sana.
-3. Lokasi file CV. Hanya kalau kamu tidak menulisnya di perintah. Tekan Enter untuk upload nanti di app.
+2. Asisten yang kamu pakai. Tekan Enter untuk Claude Code.
+3. Login asisten itu. Browser terbuka, kamu login sendiri di sana.
+4. Lokasi file CV. Hanya kalau kamu tidak menulisnya di perintah. Tekan Enter untuk upload nanti di app.
 
 TrackJob tidak pernah mengetik password dan tidak pernah submit lamaran. Kamu yang klik Submit.
 
@@ -75,7 +76,7 @@ Jalankan `pnpm check` dulu. Tiap baris yang gagal menampilkan cara memperbaikiny
 |---|---|
 | Setup berhenti di "container runtime did not start" | Buka Docker Desktop atau jalankan `colima start`, lalu ulangi `./setup.sh` |
 | App tidak terbuka atau database mati | `pnpm launch`, lalu `pnpm check` |
-| Lowongan ketemu tapi tidak ada skor | `claude auth login`, lalu `pnpm hunt` lagi |
+| Lowongan ketemu tapi tidak ada skor | `pnpm check`. Kalau asistennya logout: `claude auth login` atau `codex login`, lalu `pnpm hunt` lagi |
 | Output berisi `LOGIN_NEEDED threads` atau `LOGIN_NEEDED linkedin` | `pnpm signin <site>`, login sendiri di jendela yang terbuka |
 | Glints dan JobStreet dilewati | Pasang Google Chrome: `brew install --cask google-chrome` |
 

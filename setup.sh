@@ -15,15 +15,17 @@
 #   2. Clones the repo to ~/trackjob (skipped inside a clone) and installs dependencies.
 #   3. Creates the local Supabase stack in ~/trackjob-local and starts it.
 #   4. Creates your local account and writes .env.local (never overwrites an existing one).
-#   5. Installs Claude Code if missing and asks you to log in (your browser opens).
+#   5. Asks which AI assistant you use (Claude Code, Codex or Antigravity), installs it if
+#      missing and asks you to log in (your browser opens).
 #   6. Imports your CV, picks search keywords, switches on the free job sources.
 #   7. Starts the app and opens it in your browser.
 #
 # You are asked for: your Mac password (only if Homebrew has to install something),
-# the Claude login, and your CV (a file or a Google Docs link). Nothing else.
+# your AI assistant and its login, and your CV (a file or a Google Docs link). Nothing else.
 #
 # Environment (optional): TRACKJOB_DIR, TRACKJOB_LOCAL_DIR, TRACKJOB_REPO, TRACKJOB_BRANCH,
-# TRACKJOB_NO_LAUNCH=1 (set up only, do not start the app).
+# TRACKJOB_NO_LAUNCH=1 (set up only, do not start the app),
+# TRACKJOB_ASSISTANT=claude|codex|antigravity (skip the question about the assistant).
 set -euo pipefail
 
 REPO="${TRACKJOB_REPO:-https://github.com/aliefauzan/trackjob.git}"
@@ -171,21 +173,49 @@ EOF
   info "Account created and .env.local written."
 fi
 
-# --- 5. Claude ----------------------------------------------------------------
-step "5/7 Claude (rates jobs against your CV and reads your CV)"
-if ! have claude; then
-  info "Installing Claude Code…"
-  npm install -g @anthropic-ai/claude-code >/dev/null 2>&1 || info "Claude Code did not install. Install it from https://claude.com/claude-code"
+# --- 5. AI assistant ----------------------------------------------------------
+step "5/7 AI assistant (rates jobs against your CV and reads your CV)"
+# The saved choice is the default, so running this again does not change it. A new account has "claude".
+CURRENT="$(pnpm -s tj assistant 2>/dev/null | tail -1 || true)"
+case "$CURRENT" in claude|codex|antigravity) ;; *) CURRENT="claude" ;; esac
+ASSISTANT="${TRACKJOB_ASSISTANT:-}"
+if [ -z "$ASSISTANT" ]; then
+  ANSWER="$(ask "Pakai asisten apa? 1) Claude Code 2) Codex 3) Antigravity (Enter = $CURRENT):")"
+  case "$ANSWER" in
+    1) ASSISTANT="claude" ;;
+    2) ASSISTANT="codex" ;;
+    3) ASSISTANT="antigravity" ;;
+    *) ASSISTANT="$CURRENT" ;;
+  esac
 fi
-claude_ok() { have claude && claude auth status >/dev/null 2>&1 && ! claude auth status 2>&1 | grep -qiE 'not logged in|logged out'; }
-if claude_ok; then
-  info "Claude is logged in."
-elif have claude && tty_ok; then
-  info "Log in to Claude in the browser window that opens (needs a Claude Pro or Max plan)."
-  claude auth login </dev/tty || true
-  claude_ok && info "Claude is logged in." || info "Claude is not logged in. Jobs will be found but not rated. Later: claude auth login"
+# "Logged in" from the CLI can be wrong when the login expired. The app and "pnpm check" test it with a real call.
+case "$ASSISTANT" in
+  claude)
+    AI_NAME="Claude Code"; AI_BIN="claude"; AI_PACKAGE="@anthropic-ai/claude-code"; AI_PLAN="needs a Claude Pro or Max plan"
+    ai_status() { claude auth status; }; ai_login() { claude auth login; }; AI_LOGIN="claude auth login" ;;
+  codex)
+    AI_NAME="Codex"; AI_BIN="codex"; AI_PACKAGE="@openai/codex"; AI_PLAN="needs a ChatGPT plan that includes Codex"
+    ai_status() { codex login status; }; ai_login() { codex login; }; AI_LOGIN="codex login" ;;
+  antigravity) AI_NAME="Antigravity"; AI_BIN="agy" ;;
+  *) die "TRACKJOB_ASSISTANT must be claude, codex or antigravity (it is \"$ASSISTANT\")." ;;
+esac
+pnpm -s tj assistant "$ASSISTANT" >/dev/null 2>&1 || info "Could not save the choice. Set it in the app: Settings → AI models."
+if [ "$ASSISTANT" = "antigravity" ]; then
+  have agy || info "Install the Antigravity CLI from https://antigravity.google/docs/cli, then run 'agy' once to sign in."
+  info "TrackJob cannot let Antigravity rate jobs or write CVs by itself yet: it can read other files on this Mac."
+  info "Jobs will be found but not rated until you add an API key or pick Claude Code or Codex in Settings → AI models."
 else
-  info "Claude is not logged in. Jobs will be found but not rated. Later: claude auth login"
+  if ! have "$AI_BIN"; then
+    info "Installing $AI_NAME…"
+    npm install -g "$AI_PACKAGE" >/dev/null 2>&1 || info "$AI_NAME did not install. Later: npm install -g $AI_PACKAGE"
+  fi
+  ai_ok() { local out; have "$AI_BIN" && out="$(ai_status 2>&1)" && ! printf '%s' "$out" | grep -qiE 'not logged in|logged out'; }
+  if ! ai_ok && have "$AI_BIN" && tty_ok; then
+    info "Log in to $AI_NAME in the browser window that opens ($AI_PLAN)."
+    ai_login </dev/tty || true
+  fi
+  if ai_ok; then info "$AI_NAME is logged in."
+  else info "$AI_NAME is not logged in. Jobs will be found but not rated. Later: $AI_LOGIN"; fi
 fi
 
 # --- 6. Your data -------------------------------------------------------------

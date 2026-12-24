@@ -10,7 +10,8 @@ const m = vi.hoisted(() => ({
   enrichAds: vi.fn(),
   finishRun: vi.fn(async () => {}),
   resolveScrapeOverrides: vi.fn(async () => ({})),
-  spawnSync: vi.fn(() => ({ status: 0, stdout: "Logged in", stderr: "" })),
+  activeAssistant: vi.fn(async (): Promise<string | null> => "claude"),
+  checkAssistant: vi.fn(async (): Promise<{ state: string; kind?: string; detail: string; at: string }> => ({ state: "connected", detail: "", at: "" })),
   query: vi.fn((text: string): unknown[] => {
     void text;
     return [];
@@ -23,7 +24,7 @@ vi.mock("../enrich", () => ({ enrichLinkedin: m.enrichLinkedin, enrichAds: m.enr
 vi.mock("./store", () => ({ finishRun: m.finishRun }));
 vi.mock("./scrape-args", () => ({ resolveScrapeOverrides: m.resolveScrapeOverrides }));
 vi.mock("../auth", () => ({ currentOwnerId: async () => "owner-1" }));
-vi.mock("node:child_process", () => ({ spawnSync: m.spawnSync }));
+vi.mock("../llm/assistants", () => ({ activeAssistant: m.activeAssistant, checkAssistant: m.checkAssistant }));
 vi.mock("../db", () => ({
   getDb: () => (strings: TemplateStringsArray) => Promise.resolve(m.query(strings.join("?"))),
 }));
@@ -77,7 +78,8 @@ beforeEach(() => {
   m.enrichLinkedin.mockImplementation(stepping("enrich", { attempted: 0, updated: 0, closed: 0, missing: 0, rateLimited: false }));
   m.enrichAds.mockImplementation(stepping("enrich", { attempted: 0, updated: 0, closed: 0, failed: 0 }));
   m.scoreJobs.mockImplementation(stepping("rate", { scored: 1, failed: 0 }));
-  m.spawnSync.mockReturnValue({ status: 0, stdout: "Logged in", stderr: "" });
+  m.activeAssistant.mockResolvedValue("claude");
+  m.checkAssistant.mockResolvedValue({ state: "connected", detail: "", at: "" });
   m.resolveScrapeOverrides.mockResolvedValue({});
   m.query.mockImplementation((text: string) => {
     if (text.includes("select 1")) return [{ "?column?": 1 }];
@@ -164,11 +166,49 @@ describe("runHunt", () => {
   });
 
   it("rate is skipped when the Claude CLI is logged out", async () => {
-    m.spawnSync.mockReturnValue({ status: 1, stdout: "Not logged in", stderr: "" });
+    m.checkAssistant.mockResolvedValue({ state: "login", kind: "login", detail: "", at: "" });
     const f = fakeReporter();
     await runHunt(opts(), () => {}, f.reporter);
     expect(f.states.filter((s) => s.node === "rate").at(-1)).toMatchObject({ status: "skipped", note: "Claude CLI is logged out" });
     expect(m.scoreJobs).not.toHaveBeenCalled();
+  });
+
+  it("rate names the chosen assistant when it is logged out", async () => {
+    m.activeAssistant.mockResolvedValue("codex");
+    m.checkAssistant.mockResolvedValue({ state: "login", kind: "login", detail: "", at: "" });
+    const f = fakeReporter();
+    const lines: string[] = [];
+    await runHunt(opts(), (l) => lines.push(l), f.reporter);
+    expect(m.checkAssistant).toHaveBeenCalledWith("codex");
+    expect(lines).toContain("Skipped: Codex is not logged in. Run `codex login`, then press Rate in the app.");
+    expect(f.states.filter((s) => s.node === "rate").at(-1)).toMatchObject({ status: "skipped", note: "Codex CLI is logged out" });
+  });
+
+  it("rate is skipped when every call would fail, but not after a passing problem", async () => {
+    m.activeAssistant.mockResolvedValue("antigravity");
+    for (const [state, kind, detail, runs] of [
+      ["missing", "missing", 'Antigravity CLI not found ("agy"). Install it', 0],
+      ["error", "disabled", "Antigravity error: not enabled for background work until …", 0],
+      ["error", "timeout", "Antigravity CLI timed out after 60s", 1],
+      ["error", "other", "Antigravity returned data that doesn't match the schema: 401 not logged in", 1],
+    ] as const) {
+      m.scoreJobs.mockClear();
+      m.checkAssistant.mockResolvedValue({ state, kind, detail, at: "" });
+      const lines: string[] = [];
+      await runHunt(opts(), (l) => lines.push(l), fakeReporter().reporter);
+      expect(m.scoreJobs).toHaveBeenCalledTimes(runs);
+      expect(lines.includes(`Skipped: ${detail}`)).toBe(runs === 0);
+    }
+  });
+
+  it("rating through an API key needs no assistant", async () => {
+    m.activeAssistant.mockResolvedValue(null);
+    const f = fakeReporter();
+    const lines: string[] = [];
+    await runHunt(opts(), (l) => lines.push(l), f.reporter);
+    expect(m.checkAssistant).not.toHaveBeenCalled();
+    expect(f.last("rate")).toBe("done");
+    expect(lines.some((l) => l.endsWith("── 4/5 Rate 1 new jobs with AI"))).toBe(true);
   });
 
   it("rate is skipped when the worker is already rating", async () => {
