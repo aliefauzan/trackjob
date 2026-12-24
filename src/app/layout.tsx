@@ -8,6 +8,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { bestMatches } from "@/lib/best-matches";
 import { activeRun } from "@/lib/hunt/store";
 import * as repo from "@/lib/repo";
+import { latestApplyRuns } from "@/lib/apply-runs";
 import { todayTasks } from "@/lib/today";
 import { ACTIVE_STAGES } from "@/lib/types";
 import "./globals.css";
@@ -56,7 +57,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   }
 
   const [open, matches, hunting] = await Promise.all([repo.listJobs({ stages: ["ready", ...ACTIVE_STAGES], limit: 2000 }), bestMatches(), huntRunning()]);
-  const count: Record<string, number> = { "/": todayTasks(open).length, "/jobs": matches.jobs.length, "/lamaran": open.length };
+  const runs = await latestApplyRuns(open.filter((j) => j.stage === "ready").map((j) => j.id));
+  const count: Record<string, number> = { "/": todayTasks(open, runs).length, "/jobs": matches.jobs.length, "/lamaran": open.length };
 
   return (
     <html lang="id" className={`${geist.variable} h-full antialiased`}>
