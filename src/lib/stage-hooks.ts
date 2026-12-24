@@ -1,5 +1,6 @@
 import { closeApplyRun, FOLLOW_UP_NOTE, reopenSentRun, runStatusForStage, stagePatch } from "./apply-runs";
-import { cancelQueuedForJob, enqueueTask, getJob, setStage, updateJob } from "./repo";
+import { cancelQueuedForJob, enqueueTask, getJob, setStage, updateJob, waitingVacancies } from "./repo";
+import { copiesOf } from "./same-vacancy";
 import { getConfig } from "./settings";
 import { INTERVIEW_STAGES, type Stage } from "./types";
 import { addWorkingDays } from "./working-days";
@@ -25,6 +26,20 @@ export async function changeStage(jobId: number, stage: Stage, message?: string)
 }
 
 /**
+ * "Lewati", "Nggak jadi" and `tj stage <id> skipped`. The lists show one vacancy from two sites as one row,
+ * so skipping it must not bring up its copy as a new match. Returns the copies that went along.
+ */
+export async function skipVacancy(jobId: number, message?: string): Promise<number[]> {
+  const job = await getJob(jobId);
+  if (!job) return [];
+  const [waiting, { shortlistMinScore }] = await Promise.all([waitingVacancies(), getConfig("automation")]);
+  const copies = copiesOf({ ...job, text_length: job.description_text?.length ?? 0 }, !["new", "shortlisted"].includes(job.stage), waiting, shortlistMinScore);
+  await changeStage(jobId, "skipped", message);
+  for (const id of copies) await changeStage(id, "skipped", "Dilewati bareng loker yang sama dari situs lain");
+  return copies;
+}
+
+/**
  * Sent without the "Sudah terkirim?" dialog ("Ganti tahap", `tj add`): the follow-up gets the usual number of days.
  * A date from before it was sent was about sending it ("closes on Friday"), so it does not count as one.
  */
@@ -33,5 +48,5 @@ export async function markSent(jobId: number, message?: string) {
   await changeStage(jobId, "applied", message);
   if (!before || (before.next_action_at && !["new", "shortlisted", "ready", "skipped"].includes(before.stage))) return;
   const { followUpAfterDays } = await getConfig("automation");
-  await updateJob(jobId, { next_action_at: addWorkingDays(new Date(), followUpAfterDays).toISOString(), next_action_note: before.next_action_note || FOLLOW_UP_NOTE });
+  await updateJob(jobId, { next_action_at: addWorkingDays(new Date(), followUpAfterDays).toISOString(), next_action_note: { ...before, ...stagePatch(before, "applied") }.next_action_note || FOLLOW_UP_NOTE });
 }

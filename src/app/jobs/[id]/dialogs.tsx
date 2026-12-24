@@ -3,7 +3,7 @@
 import { Check, ChevronDown, Ellipsis, ExternalLink, ListChecks, Loader2, Pencil, Star, Trash2, X } from "lucide-react";
 import { Fragment, useState, useTransition, type ReactNode } from "react";
 import { addNote, deleteJob, setJobStage, setStar, updateJobDetails } from "@/app/actions";
-import { ActionButton } from "@/components/client";
+import { ActionButton, tell } from "@/components/client";
 import { Modal } from "@/components/modal";
 import { reach, reachError } from "@/components/offline";
 import { Popover, POPOVER_ITEM } from "@/components/popover";
@@ -31,7 +31,6 @@ const DIALOG_LABEL: Partial<Record<Stage, string>> = { new: "Baru ketemu", withd
 function StageDialog({ job, open, onClose }: { job: DialogJob; open: boolean; onClose: () => void }) {
   const [pending, start] = useTransition();
   const [picked, setPicked] = useState<Stage | null>(null);
-  const [error, setError] = useState<string | null>(null);
   return (
     <Modal open={open} onClose={onClose} title={`${job.company} sudah sampai mana?`} sub="Pilih tahap yang sekarang" width={460}>
       {STAGE_GROUPS.map((g) => (
@@ -50,8 +49,9 @@ function StageDialog({ job, open, onClose }: { job: DialogJob; open: boolean; on
                   setPicked(s);
                   start(async () => {
                     const failed = reachError(await reach(setJobStage(job.id, s, undefined, job.stage)));
-                    setError(failed);
-                    if (!failed) onClose();
+                    // In the task cards: after a refusal the page shows the new stage, which can have no "Ganti tahap" button and so no dialog.
+                    if (failed) tell(failed);
+                    onClose();
                   });
                 }}
                 className={`flex min-h-10 w-full items-center justify-between gap-3 rounded-[10px] px-3.5 text-left text-[15px] leading-[21px] disabled:cursor-wait ${on ? "bg-recessed font-semibold" : "font-medium hover:bg-hover"} ${g.ends ? "text-destructive" : ""}`}
@@ -63,7 +63,6 @@ function StageDialog({ job, open, onClose }: { job: DialogJob; open: boolean; on
           })}
         </div>
       ))}
-      {error && <p role="alert" className="pt-2 text-[14px] text-destructive">{error}</p>}
     </Modal>
   );
 }
@@ -271,9 +270,9 @@ export function DialogButton({ button, className = "btn", title, sub, children, 
   return (
     <>
       <button type="button" className={className} aria-label={label} onClick={() => setOpen(true)}>{button}</button>
-      {/* A saved form closes the dialog: the page re-renders with the new content behind it. */}
+      {/* A saved TaskForm closes the dialog: the page re-renders with the new content behind it. */}
       <Modal open={open} onClose={() => setOpen(false)} title={title} sub={sub}>
-        <div onSubmit={() => setTimeout(() => setOpen(false), 0)}>{children}</div>
+        {children}
       </Modal>
     </>
   );

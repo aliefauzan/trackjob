@@ -2,6 +2,12 @@ import { JOB_BOARD } from "./quick-fit";
 import { roleKey } from "./role-key";
 import type { JobRow } from "./types";
 
+/** The waiting copies that the lists show again once this job is skipped. One you already worked on goes first, whatever its source. */
+export function copiesOf(job: VacancyRow, worked: boolean, waiting: VacancyRow[], min: number): number[] {
+  const rows = [...waiting.filter((r) => r.id !== job.id), worked ? { ...job, starred: 1 } : job];
+  return [...twins(rows, min).values()].filter((t) => t.shownId === job.id).map((t) => t.id);
+}
+
 /** What is needed to see that two rows are one vacancy, without loading the ads themselves. */
 export type VacancyRow = Pick<JobRow, "id" | "source" | "title" | "company" | "location" | "score" | "starred"> & { text_length: number };
 

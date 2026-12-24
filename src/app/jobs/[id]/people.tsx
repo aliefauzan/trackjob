@@ -27,7 +27,7 @@ export function People({ job, contacts, drafting }: { job: JobRow; contacts: Con
             <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="btn"><Search aria-hidden className="size-3.5" /> {SEARCH_LABEL[i] ?? l.label}</a>
           ))}
           <DialogButton className="btn btn-primary" button={<><Plus aria-hidden className="size-3.5" /> Tambah orang</>} title="Tambah orang" sub={`Orang di ${job.company} yang mau lo sapa`}>
-            <form
+            <TaskForm
               action={async (fd: FormData) => {
                 "use server";
                 await addContact(job.id, fd);
@@ -35,7 +35,7 @@ export function People({ job, contacts, drafting }: { job: JobRow; contacts: Con
             >
               <ContactFields id="new" />
               <div className="mt-5 flex justify-end"><button className="btn btn-primary btn-lg">Simpan</button></div>
-            </form>
+            </TaskForm>
           </DialogButton>
         </div>
       </section>
@@ -87,7 +87,7 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
         </div>
         {contact.linkedin_url && <a href={contact.linkedin_url} target="_blank" rel="noreferrer" className="btn"><ExternalLink aria-hidden className="size-3.5" /> Buka LinkedIn</a>}
         <DialogButton button="Ubah" label={`Ubah ${contact.name}`} title={`Ubah ${contact.name}`}>
-          <form
+          <TaskForm
             action={async (fd: FormData) => {
               "use server";
               await updateContactDetails(contact.id, fd);
@@ -95,7 +95,7 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
           >
             <ContactFields contact={contact} id={`edit-${contact.id}`} />
             <div className="mt-5 flex justify-end"><button className="btn btn-primary btn-lg">Simpan</button></div>
-          </form>
+          </TaskForm>
           <ActionButton action={removeContact.bind(null, contact.id)} confirm={`Hapus ${contact.name} dan semua percakapannya?`} className="mt-2 inline-flex min-h-10 items-center gap-1.5 text-[14px] font-medium text-destructive hover:underline">
             <X aria-hidden className="size-3.5" /> Hapus orang ini
           </ActionButton>
@@ -152,30 +152,20 @@ function ContactCard({ job, contact, drafting }: { job: JobRow; contact: Contact
         <button className="btn btn-lg" disabled={drafting}>{suggestions ? "Buat saran lain" : "Buat saran"}</button>
       </TaskForm>
 
-      <form className="mt-4">
+      <TaskForm
+        className="mt-4"
+        action={async (fd: FormData) => {
+          "use server";
+          await logContactMessage(contact.id, fd.get("from") === "them" ? "them" : "me", String(fd.get("text") ?? ""));
+        }}
+      >
         <label className="label" htmlFor={`${id}-text`}>Catat pesan</label>
         <textarea id={`${id}-text`} name="text" rows={2} className="input" placeholder="Tempel balasan dia, atau pesan yang lo tulis sendiri" />
         <div className="mt-2 flex flex-wrap gap-2">
-          <button
-            className="btn"
-            formAction={async (fd: FormData) => {
-              "use server";
-              await logContactMessage(contact.id, "them", String(fd.get("text") ?? ""));
-            }}
-          >
-            Ini balasan dia
-          </button>
-          <button
-            className="btn"
-            formAction={async (fd: FormData) => {
-              "use server";
-              await logContactMessage(contact.id, "me", String(fd.get("text") ?? ""));
-            }}
-          >
-            Ini pesan gw
-          </button>
+          <button className="btn" name="from" value="them">Ini balasan dia</button>
+          <button className="btn" name="from" value="me">Ini pesan gw</button>
         </div>
-      </form>
+      </TaskForm>
     </section>
   );
 }

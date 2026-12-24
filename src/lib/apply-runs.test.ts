@@ -73,6 +73,12 @@ describe("marking as sent, and undoing it", () => {
     expect(stagePatch({ ...job, stage: "ready", waiting_on: "me", todo: "Rekam video" }, "applied")).toEqual({ waiting_on: null, todo: null });
     expect(stagePatch({ ...job, waiting_on: "me", todo: "Ikut tes" }, "assessment")).toEqual({});
   });
+  it("the note about sending it goes to the notes, not on as the next step", () => {
+    const ready = { ...job, stage: "ready" as Stage, next_action_note: "Klik Kirim di LinkedIn", notes: "Lewat Rina" };
+    expect(stagePatch(ready, "applied")).toEqual({ next_action_note: null, notes: "Lewat Rina\nKlik Kirim di LinkedIn" });
+    expect(stagePatch({ ...ready, notes: null }, "interview_hr")).toEqual({ next_action_note: null, notes: "Klik Kirim di LinkedIn" });
+    expect(stagePatch({ ...ready, next_action_note: job.next_action_note }, "applied")).toEqual({});
+  });
   it("a reply ends the follow-up and their turn", () => {
     expect(stagePatch({ ...job, waiting_on: "them" }, "interview_hr")).toEqual({ next_action_at: null, next_action_note: null, waiting_on: null });
     expect(stagePatch({ ...job, next_action_note: "Follow up if there is no reply" }, "assessment")).toEqual({ next_action_at: null, next_action_note: null });

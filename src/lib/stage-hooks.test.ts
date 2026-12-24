@@ -1,13 +1,13 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ closeApplyRun: vi.fn(async () => {}), reopenSentRun: vi.fn(async () => {}), setStage: vi.fn(async () => undefined), updateJob: vi.fn(async () => {}), cancelQueuedForJob: vi.fn(async () => {}), enqueueTask: vi.fn(async () => 1), job: undefined as object | undefined }));
+const m = vi.hoisted(() => ({ closeApplyRun: vi.fn(async () => {}), reopenSentRun: vi.fn(async () => {}), setStage: vi.fn(async () => undefined), updateJob: vi.fn(async () => {}), cancelQueuedForJob: vi.fn(async () => {}), enqueueTask: vi.fn(async () => 1), job: undefined as object | undefined, waiting: [] as object[] }));
 vi.mock("./auth", () => ({ currentOwnerId: async () => "o" }));
 vi.mock("./db", () => ({ getDb: () => vi.fn() }));
-vi.mock("./settings", () => ({ getConfig: async () => ({ autoPrepOnInterview: true, followUpAfterDays: 7 }) }));
-vi.mock("./repo", () => ({ getJob: async () => m.job, setStage: m.setStage, updateJob: m.updateJob, enqueueTask: m.enqueueTask, cancelQueuedForJob: m.cancelQueuedForJob }));
+vi.mock("./settings", () => ({ getConfig: async () => ({ autoPrepOnInterview: true, followUpAfterDays: 7, shortlistMinScore: 60 }) }));
+vi.mock("./repo", () => ({ getJob: async () => m.job, setStage: m.setStage, updateJob: m.updateJob, enqueueTask: m.enqueueTask, cancelQueuedForJob: m.cancelQueuedForJob, waitingVacancies: async () => m.waiting }));
 vi.mock("./apply-runs", async () => ({ ...(await vi.importActual<object>("./apply-runs")), closeApplyRun: m.closeApplyRun, reopenSentRun: m.reopenSentRun }));
 
-const { changeStage, markSent } = await import("./stage-hooks");
+const { changeStage, markSent, skipVacancy } = await import("./stage-hooks");
 beforeEach(() => {
   vi.clearAllMocks();
   m.job = { id: 1, stage: "ready", applied_at: null };
@@ -57,6 +57,10 @@ it("an application marked as sent outside the dialog gets a follow-up too, but k
   m.job = { id: 1, stage: "applied", next_action_at: "2027-01-04T02:00:00Z" };
   await markSent(1, "x");
   expect(m.updateJob).not.toHaveBeenCalled();
+  m.job = { id: 1, stage: "ready", applied_at: null, next_action_note: "Klik Kirim di LinkedIn" };
+  await markSent(1, "x");
+  expect(m.updateJob).toHaveBeenLastCalledWith(1, { next_action_at: expect.any(String), next_action_note: "Follow-up kalau belum dibalas" });
+  m.updateJob.mockClear();
   // This one said when to send it: as a follow-up it was late the moment you sent.
   m.job = { id: 1, stage: "ready", applied_at: null, next_action_at: "2026-12-01T02:00:00Z" };
   await markSent(1, "x");
@@ -69,4 +73,17 @@ it("drops waiting AI work when the application is over, and only then", async ()
   m.cancelQueuedForJob.mockClear();
   await changeStage(1, "interview_hr");
   expect(m.cancelQueuedForJob).not.toHaveBeenCalled();
+});
+
+it("skipping a vacancy from two sites also skips its copy, also when it was in Siap dikirim already", async () => {
+  const row = (id: number, source: string, company = "Acme") => ({ id, source, company, title: "Dev", location: "Jakarta", score: 80, starred: 0, text_length: 900 });
+  m.waiting = [row(2, "kalibrr"), row(3, "kalibrr", "Other")];
+  m.job = { ...row(1, "linkedin"), stage: "ready", applied_at: null };
+  expect(await skipVacancy(1, "Nggak jadi dilamar")).toEqual([2]);
+  expect(m.setStage.mock.calls.map((c: unknown[]) => c.slice(0, 2))).toEqual([[1, "skipped"], [2, "skipped"]]);
+  // From the list: the row that is skipped is the one that hides the other.
+  m.setStage.mockClear();
+  m.waiting = [row(1, "kalibrr"), row(2, "linkedin")];
+  m.job = { ...row(1, "kalibrr"), description_text: "x".repeat(900), stage: "new", applied_at: null };
+  expect(await skipVacancy(1)).toEqual([2]);
 });

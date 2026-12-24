@@ -116,6 +116,11 @@ describe("tj stage", () => {
     await run({ date: "2026-12-17", salary: "12" }, "applied");
     expect(job.updateJob).toHaveBeenCalledWith(7, expect.objectContaining({ next_action_at: new Date(2026, 11, 22, 9).toISOString(), notes: "Salary asked: 12" }));
   });
+  it("the note about sending it does not become the follow-up", async () => {
+    job.row!.next_action_note = "Klik Kirim di LinkedIn";
+    await run({ salary: "12" }, "applied");
+    expect(job.updateJob).toHaveBeenCalledWith(7, expect.objectContaining({ next_action_note: "Follow-up kalau belum dibalas", notes: "Klik Kirim di LinkedIn\nSalary asked: 12" }));
+  });
   it("--next 0 means no follow-up", async () => {
     await run({ next: "0" }, "applied");
     expect(job.updateJob).toHaveBeenCalledWith(7, expect.objectContaining({ next_action_at: null }));

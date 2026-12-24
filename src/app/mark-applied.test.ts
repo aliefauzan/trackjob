@@ -36,6 +36,11 @@ describe("markApplied", () => {
     await markApplied(7, form({ follow_up_days: "0" }));
     expect(patch()).toMatchObject({ next_action_at: null });
   });
+  it("the note about sending it is not the note of the follow-up, and is kept with the salary", async () => {
+    Object.assign(m.job!, { next_action_note: "Klik Kirim di LinkedIn", notes: "Salary asked: 10" });
+    await markApplied(7, form({ salary_asked: "12" }));
+    expect(patch()).toMatchObject({ next_action_note: "Follow-up kalau belum dibalas", notes: "Klik Kirim di LinkedIn\nSalary asked: 12" });
+  });
   it("an emptied CV link is not kept", async () => {
     Object.assign(m.job!, { cv_doc_url: "https://docs.google.com/document/d/x/edit?tab=t.1", cv_doc_label: "CV lama" });
     await markApplied(7, form({}));

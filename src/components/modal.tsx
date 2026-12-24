@@ -23,6 +23,10 @@ export function Modal({ open, onClose, title, sub, children, footer, width = 540
     }
     if (!open && d.open) d.close();
   }, [open]);
+  // Page data that changed behind the dialog waited for it to close: see TaskWatcher.
+  useEffect(() => {
+    if (open) return () => void dispatchEvent(new Event("trackjob:tasks"));
+  }, [open]);
   return (
     <dialog
       ref={ref}

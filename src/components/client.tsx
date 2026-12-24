@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, useTransition, type ComponentProps, type R
 import { cancelTask, runTask } from "@/app/actions";
 import { type TaskRow, type TaskType } from "@/lib/types";
 import { failureCard } from "@/lib/task-failure";
+import { laterRefresh } from "./later-refresh";
 import { reach, reachError, sentToLogin } from "./offline";
 import { ageLabel, toDate } from "./ui";
 import { cardProgress, finishClock, formatDuration, progressText, STUCK_QUEUE_MS, toastCards } from "@/lib/task-progress";
@@ -72,7 +73,7 @@ const TASK_LABEL: Record<TaskType, string> = {
 };
 
 /** Shows a message in the task cards, for controls that have no room for one of their own. */
-const tell = (message: string) => dispatchEvent(new CustomEvent("trackjob:problem", { detail: message }));
+export const tell = (message: string) => dispatchEvent(new CustomEvent("trackjob:problem", { detail: message }));
 
 export function TaskWatcher() {
   const [problem, setProblem] = useState<string | null>(null);
@@ -93,6 +94,7 @@ export function TaskWatcher() {
 
   useEffect(() => {
     let stop = false;
+    const page = laterRefresh(() => router.refresh());
     const poll = async (): Promise<boolean> => {
       try {
         const res = await fetch("/api/tasks", { cache: "no-store" });
@@ -107,13 +109,15 @@ export function TaskWatcher() {
         // Only after an answer, because a refresh without a server replaces the page with an error.
         if (wasHidden.current && document.visibilityState === "visible") {
           wasHidden.current = false;
-          router.refresh();
+          page.want();
         }
+        // A refresh that waited for a dialog: closing one asks for a poll (see Modal).
+        page.flush();
         setActive(data.active);
         setNow(Date.now());
         const fresh = seen.current ? data.recent.filter((r) => !seen.current!.has(r.id)) : [];
         if (fresh.length) {
-          router.refresh();
+          page.want();
           const newFailures = fresh.filter((r) => r.status === "failed").map((r) => ({ id: r.id, type: r.type, error: r.error }));
           // Keep failures you have not dismissed yet; add the new ones.
           if (newFailures.length) setFailed((x) => [...x.filter((f) => !newFailures.some((n) => n.id === f.id)), ...newFailures]);
@@ -309,17 +313,34 @@ export function TaskButton({
   );
 }
 
-/** A form that starts a background task: the task card shows at once, and a refusal is said instead of swallowed. */
-export function TaskForm({ action, ...rest }: { action: (fd: FormData) => Promise<{ ok: boolean; error?: string }> } & Omit<ComponentProps<"form">, "action">) {
+/**
+ * A form for a server action. Refused or no connection: it says why (a dialog covers the task cards) and what was typed stays.
+ * Saved: the form is empty again, the dialog around it closes, and a task that it started shows at once.
+ */
+export function TaskForm({ action, children, ...rest }: { action: (fd: FormData) => Promise<{ ok: boolean; error?: string } | void> } & Omit<ComponentProps<"form">, "action" | "onSubmit">) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   return (
     <form
       {...rest}
-      action={async (fd) => {
-        const failed = reachError(await reach(action(fd)));
-        if (failed) tell(failed);
-        else dispatchEvent(new Event("trackjob:tasks"));
+      // onSubmit, not action: a form action clears the form also when it was refused, and a lost connection replaces the whole page.
+      onSubmit={(e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const fd = new FormData(form, (e.nativeEvent as SubmitEvent).submitter);
+        start(async () => {
+          const failed = reachError(await reach(action(fd)));
+          setError(failed);
+          if (failed) return;
+          form.reset();
+          form.closest("dialog")?.close();
+          dispatchEvent(new Event("trackjob:tasks"));
+        });
       }}
-    />
+    >
+      <fieldset disabled={pending} className="contents">{children}</fieldset>
+      {error && <p role="alert" className="mt-2 basis-full text-[14px] leading-5 text-destructive">{error}</p>}
+    </form>
   );
 }
 

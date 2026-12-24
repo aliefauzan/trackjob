@@ -62,12 +62,13 @@ export const FOLLOW_UP_NOTE = "Follow-up kalau belum dibalas";
 /** The default note, also the English one that older versions wrote. */
 export const isFollowUpNote = (note: string | null) => !!note && [FOLLOW_UP_NOTE, "Follow up if there is no reply"].includes(note.trim());
 
-type SentFields = Pick<JobRow, "stage" | "applied_at" | "next_action_note" | "waiting_on" | "todo">;
+type SentFields = Pick<JobRow, "stage" | "applied_at" | "next_action_note" | "waiting_on" | "todo"> & Partial<Pick<JobRow, "notes">>;
 
 /**
  * What else changes on a job when it is sent, or when that turns out to be a mistake. Going back
  * takes the sent date and the follow-up off, or the job keeps counting as an application. The
- * task for sending it ("Rekam video dulu") is done once it is sent. A reply ends the follow-up and
+ * task for sending it ("Rekam video dulu") is done once it is sent, and the note about sending it
+ * ("klik Kirim di LinkedIn") goes to the notes: it is no longer the next step. A reply ends the follow-up and
  * "their turn", and the task of a test does not go along to the interview.
  */
 export function stagePatch(before: SentFields, to: Stage): Partial<JobRow> {
@@ -75,7 +76,13 @@ export function stagePatch(before: SentFields, to: Stage): Partial<JobRow> {
     return { applied_at: null, interview_at: null, next_action_at: null, next_action_note: isFollowUpNote(before.next_action_note) ? null : before.next_action_note, waiting_on: null, todo: null };
   }
   if (!ACTIVE_STAGES.includes(to) || before.stage === to) return {};
-  if (PRE_APPLY.includes(before.stage)) return before.waiting_on || before.todo ? { waiting_on: null, todo: null } : {};
+  if (PRE_APPLY.includes(before.stage)) {
+    const note = isFollowUpNote(before.next_action_note) ? null : before.next_action_note;
+    return {
+      ...(before.waiting_on || before.todo ? { waiting_on: null, todo: null } : {}),
+      ...(note ? { next_action_note: null, notes: [before.notes, note].filter(Boolean).join("\n") } : {}),
+    };
+  }
   if (!ACTIVE_STAGES.includes(before.stage)) return {};
   return {
     // With a task of its own the date belongs to that task.
