@@ -8,6 +8,7 @@
  */
 import type { Page } from "playwright";
 import { openChrome } from "./chrome";
+import { jobStreetMode, withMode } from "./sources";
 
 /** Marks a description that already holds the full ad, so it is not fetched again. */
 export const fullAdMark = (source: string) => `<!-- ${source}:full -->`;
@@ -52,6 +53,8 @@ export interface JobStreetDetail {
   workType: string;
   salary: string;
   classification: string;
+  /** "Bandung, West Java (Remote)": the only place on the page that says how you work. */
+  location: string;
 }
 
 const TAGS: Record<string, string> = { P: "p", UL: "ul", OL: "ol", LI: "li", STRONG: "strong", B: "strong", EM: "em", I: "em", BR: "br", H1: "h3", H2: "h3", H3: "h3", H4: "h4", H5: "h4", H6: "h4" };
@@ -113,6 +116,7 @@ const READ_JOBSTREET_DETAIL = `(() => {
     workType: one("job-detail-work-type"),
     salary: one("job-detail-salary"),
     classification: one("job-detail-classifications"),
+    location: one("job-detail-location"),
   };
 })()`;
 
@@ -134,6 +138,8 @@ export interface GlintsDetail {
   /** The posting's exact pay range (the search card rounds it, e.g. "Rp 1-1 jt"). */
   pay?: { min: number; max: number; currency: string; unit: string } | null;
   closed: boolean;
+  /** The posting date in the page data. Not every search card has one. */
+  posted?: string;
 }
 
 /**
@@ -183,6 +189,7 @@ const READ_GLINTS_DETAIL = `(() => {
       return min || max ? { min, max, currency: String(b.currency || "IDR"), unit: String(v.unitText || "MONTH") } : null;
     })(),
     category: flat(jp.occupationalCategory).join(", "),
+    posted: String(jp.datePosted || ""),
     closed,
   };
 })()`;
@@ -223,13 +230,23 @@ export async function readGlintsDetail(page: Page, url: string): Promise<PageRea
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 
-export type FullAdJob = { id: number; source: string; stage: string; external_id: string; url: string; employment_type: string | null; salary: string | null; job_function: string | null };
+export type FullAdJob = { id: number; source: string; stage: string; external_id: string; url: string; employment_type: string | null; salary: string | null; job_function: string | null; location: string | null; posted_at: string | null };
 
 /**
  * Open each job page (JobStreet, Glints) and store the full ad.
  * A closed posting has no ad left: it moves to Skipped (when not yet reviewed) and is not fetched again.
  * One shared headless Chrome; a page that fails is reported and the teaser is kept.
  */
+/** What the job page knows and the search card did not. */
+export function pageFacts(job: Pick<FullAdJob, "location" | "posted_at">, page: { location?: string; posted?: string }): { location?: string; posted_at?: string } {
+  const mode = jobStreetMode(page.location ?? "");
+  const posted = page.posted ? Date.parse(page.posted) : NaN;
+  return {
+    ...(mode && !jobStreetMode(job.location ?? "") ? { location: withMode(job.location || "Indonesia", mode) } : {}),
+    ...(!job.posted_at && posted <= Date.now() ? { posted_at: new Date(posted).toISOString() } : {}),
+  };
+}
+
 /** Prefix the job's description with the fetched mark without changing it. */
 async function markFetched(job: FullAdJob) {
   const { getDb } = await import("../db");
@@ -260,6 +277,7 @@ export async function enrichFullAds(jobs: FullAdJob[], progress: (m: string) => 
           if (d && d.text.trim()) {
             patch = {
               ...jobStreetDescription(d),
+              ...pageFacts(job, { location: d.location }),
               ...(!job.employment_type && d.workType ? { employment_type: d.workType } : {}),
               ...(!job.salary && d.salary ? { salary: d.salary } : {}),
               ...(!job.job_function && d.classification ? { job_function: d.classification } : {}),
@@ -271,6 +289,7 @@ export async function enrichFullAds(jobs: FullAdJob[], progress: (m: string) => 
           if (d && d.text.trim()) {
             patch = {
               ...glintsDescription(d),
+              ...pageFacts(job, { posted: d.posted }),
               ...(!job.employment_type && d.employmentType ? { employment_type: d.employmentType } : {}),
               ...(!job.job_function && d.category ? { job_function: d.category } : {}),
               ...(d.pay ? { salary: formatPay(d.pay) } : {}),

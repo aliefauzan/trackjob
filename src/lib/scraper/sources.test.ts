@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { extraSourcesSchema } from "../config";
-import { agentReachQueries, isThreadsJobPost, mapGlintsCard, parseExaText, threadsPostedAt, threadsQueries, mapJobStreet, mapKalibrr, mapThreads, mapWeb, parseCliJson, parseGlintsMarkdown, splitTitle } from "./sources";
+import { agentReachQueries, checkSearchPages, isThreadsJobPost, mapGlintsCard, mapJobStreetCard, parseExaText, threadsPostedAt, threadsQueries, mapJobStreet, mapKalibrr, mapThreads, mapWeb, parseCliJson, parseGlintsMarkdown, splitTitle } from "./sources";
 
 const GLINTS_MD = `# Backend Engineer Job Vacancy
 
@@ -307,6 +307,24 @@ describe("JobStreet search cards (headless Chrome)", () => {
   });
 });
 
+describe("JobStreet work arrangement", () => {
+  const card = { id: "1", title: "Go Developer", company: "PT A", locations: ["Bandung, Jawa Barat"], salary: "", teaser: "", bullets: [], ago: "" };
+  it("reads the note next to the place", () => {
+    expect(mapJobStreetCard({ ...card, arrangement: "(Jarak jauh)" }, "q")).toMatchObject({ location: "Remote · Bandung, Jawa Barat", tags: ["Remote"] });
+    expect(mapJobStreetCard({ ...card, arrangement: "(Hibrid)" }, "q")).toMatchObject({ location: "Bandung, Jawa Barat (hybrid)", tags: [] });
+    expect(mapJobStreetCard({ ...card, arrangement: "" }, "q")).toMatchObject({ location: "Bandung, Jawa Barat" });
+  });
+});
+
+describe("search pages without jobs", () => {
+  it("is an error when the site refuses, or when no keyword finds a single job", () => {
+    expect(() => checkSearchPages(["a", "b"], ['"a" HTTP 403', '"b" HTTP 403'], 0)).toThrow("refused");
+    expect(() => checkSearchPages(["a", "b", "c"], [], 0)).toThrow("may have changed");
+    expect(() => checkSearchPages(["a"], [], 0)).not.toThrow();
+    expect(() => checkSearchPages(["a", "b", "c"], [], 4)).not.toThrow();
+  });
+});
+
 describe("JobStreet job page", () => {
   it("builds safe HTML from the page tree", async () => {
     const { safeHtml } = await import("./full-ads");
@@ -323,7 +341,7 @@ describe("JobStreet job page", () => {
 
   it("adds the employer questions to the description", async () => {
     const { jobStreetDescription, fullAdMark } = await import("./full-ads");
-    const d = jobStreetDescription({ tree: [["P", ["Full ad"]]], text: "Full ad", questions: ["Berapa gaji bulanan yang kamu inginkan?"], workType: "", salary: "", classification: "" });
+    const d = jobStreetDescription({ tree: [["P", ["Full ad"]]], text: "Full ad", questions: ["Berapa gaji bulanan yang kamu inginkan?"], workType: "", salary: "", classification: "", location: "" });
     expect(d.description_html).toBe(`${fullAdMark("jobstreet")}<p>Full ad</p><h3>Employer questions</h3><ul><li>Berapa gaji bulanan yang kamu inginkan?</li></ul>`);
     expect(d.description_text).toBe("Full ad\n\nEmployer questions:\n• Berapa gaji bulanan yang kamu inginkan?");
   });

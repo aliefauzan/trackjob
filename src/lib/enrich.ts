@@ -129,7 +129,7 @@ export async function enrichAds(opts: EnrichAdsOptions, progress: Progress, repo
   const db = getDb();
   const ownerId = await currentOwnerId();
   const jobs = await db<FullAdJob[]>`
-    select id, source, stage, external_id, url, employment_type, salary, job_function from jobs
+    select id, source, stage, external_id, url, employment_type, salary, job_function, location, posted_at from jobs
     where owner_id = ${ownerId} and source = any(${sources})
       and (${onlyId}::int is not null and id = ${onlyId}
            or ${onlyId}::int is null and coalesce(description_html, '') not like ${FULL_AD_LIKE}

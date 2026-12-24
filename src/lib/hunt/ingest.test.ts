@@ -21,7 +21,7 @@ const glintsCards = [
   { href: "https://glints.com/id/en/opportunities/jobs/go-developer/22222222-2222-2222-2222-222222222222", title: "Go Developer", company: "B", places: ["Bali"], lines: [], logo: null },
 ];
 vi.mock("playwright", () => {
-  const page = { goto: async () => null, waitForSelector: async () => null, waitForTimeout: async () => {}, evaluate: async () => glintsCards };
+  const page = { goto: async () => ({ status: () => 200 }), waitForSelector: async () => null, waitForTimeout: async () => {}, evaluate: async () => glintsCards };
   const browser = { newPage: async () => page, close: async () => {} };
   return { chromium: { launch: async () => browser } };
 });
