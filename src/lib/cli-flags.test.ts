@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFlags, wholeNumber } from "./cli-flags";
+import { errorText, readFlags, wholeNumber } from "./cli-flags";
 
 const known = { values: ["--days"], switches: ["--dry"] };
 
@@ -16,5 +16,14 @@ describe("readFlags", () => {
     expect(wholeNumber({ "--days": "7" }, "--days", 30)).toBe(7);
     expect(() => wholeNumber({ "--days": "two" }, "--days", 30)).toThrow("--days must be a whole number, 1 or more");
     expect(() => wholeNumber({ "--days": "0" }, "--days", 30)).toThrow("1 or more");
+  });
+});
+
+describe("errorText", () => {
+  it("says what to do when the database is off, and leaves other errors as they are", () => {
+    expect(errorText(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:54322"), { code: "ECONNREFUSED" }))).toContain("pnpm launch");
+    // Node gives this one no message at all when "localhost" has two addresses.
+    expect(errorText(Object.assign(new AggregateError([]), { code: "ECONNREFUSED" }))).toContain("pnpm launch");
+    expect(errorText(new Error("No job #7"))).toBe("No job #7");
   });
 });

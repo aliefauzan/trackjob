@@ -28,6 +28,7 @@ export function parseArgs(argv: string[]): ParsedScrapeArgs {
       if (v === undefined) throw new Error(`${flag} needs a value`);
       return v;
     };
+    if (flag === "--") continue; // pnpm passes it on
     if (flag === "--linkedin") linkedinOnly = true;
     else if (flag === "--no-linkedin") skipLinkedin = true;
     else if (flag === "--threads") threads = true;

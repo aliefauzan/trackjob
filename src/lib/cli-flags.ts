@@ -26,3 +26,9 @@ export function wholeNumber(flags: Record<string, string>, name: string, fallbac
   if (!Number.isInteger(n) || n < min) throw new Error(`${name} must be a whole number, ${min} or more`);
   return n;
 }
+
+/** An error as a line in the terminal. "connect ECONNREFUSED 127.0.0.1:54322" does not say what to do. */
+export function errorText(e: unknown): string {
+  if (/^(ECONNREFUSED|ECONNRESET|ENOTFOUND|CONNECT_TIMEOUT|CONNECTION_(CLOSED|ENDED|DESTROYED)|57P03)$/.test(String((e as { code?: unknown } | null)?.code))) return "The database does not answer. Start it with: pnpm launch   (pnpm check shows what is missing)";
+  return e instanceof Error ? e.message : String(e);
+}

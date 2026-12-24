@@ -16,7 +16,7 @@
  *                                       cv_doc_url, cv_doc_label, interview_at, applied_at, salary_offer, starred
  *   pnpm tj add --url <u> --title <t> --company <c> [--location l] [--salary s] [--stage s] [--note n] [--desc-file f]
  *   pnpm tj due                         what is your turn: interviews, follow-ups, forms to send
- *   pnpm tj top [n] [--stage shortlisted,ready]   best matches you have not applied to
+ *   pnpm tj top [n] [--stage new,shortlisted]     best matches you have not applied to, as in Cari loker
  *   pnpm tj stats                       counts per stage, funnel, backlog, gaps in the records
  *   pnpm tj skip-stale [--days 14] [--apply]      skip unreviewed jobs older than N days (dry run unless --apply)
  *   pnpm tj answers list | import <file.json>     Answer Bank ([{question, answer, tags?}])
@@ -40,6 +40,8 @@ import fs from "node:fs";
 import nextEnv from "@next/env";
 import { runAsOwner } from "../lib/auth";
 import { ASSISTANT_IDS, ATS_KINDS, applicantConfigSchema, type AssistantId } from "../lib/config";
+import { bestMatches } from "../lib/best-matches";
+import { errorText } from "../lib/cli-flags";
 import { closeDb, getDb } from "../lib/db";
 import { docHome } from "../lib/cv/doc-home";
 import { ADDED_BY_HAND, filterReason } from "../lib/filters";
@@ -51,8 +53,9 @@ import { getConfig, setConfig } from "../lib/settings";
 import { changeStage, markSent, skipVacancy } from "../lib/stage-hooks";
 import { countStaleJobs, skipStaleJobs } from "../lib/stale-jobs";
 import { yourTurn } from "../lib/today";
-import { waitingOn } from "../lib/turn";
+import { interviewAhead, waitingOn } from "../lib/turn";
 import { ACTIVE_STAGES, STAGES, STAGE_LABEL, type JobRow, type Stage } from "../lib/types";
+import { parseBoard } from "../app/settings/search-config";
 import { findByUrl, identify } from "./import-sheet-jobs";
 import { apply, docs, mail, tailor } from "./tj-apply";
 
@@ -102,10 +105,20 @@ export function yesNo(value: string): boolean {
 export function localIso(value: string): string {
   const v = value.trim();
   const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T12:00:00` : v.replace(" ", "T"));
-  const typed = /^\d{4}-\d{2}-(\d{2})(?:$|[ T]\d{1,2}:\d{2}(?::\d{2})?$)/.exec(v);
-  // JavaScript reads "2026-02-31" as 3 March.
-  if (Number.isNaN(d.getTime()) || (typed && d.getDate() !== Number(typed[1]))) throw new Error(`Not a date: "${value}". Use 2026-12-14 or "2026-12-18 14:45".`);
+  // Only this form: JavaScript reads "5" as May 2001, "1/2/2027" as 2 January and "2026-02-31" as 3 March.
+  const typed = /^\d{4}-\d{2}-(\d{2})(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/.exec(v);
+  if (Number.isNaN(d.getTime()) || !typed || (!typed[2] && d.getDate() !== Number(typed[1]))) throw new Error(`Not a date: "${value}". Use 2026-12-14 or "2026-12-18 14:45".`);
   return d.toISOString();
+}
+
+/** What to say about an interview time that was stored, so a slip in the year or an invented hour is seen at once. */
+export function interviewNote(typed: string, iso: string, now: Date = new Date()): string {
+  const at = new Date(iso).toLocaleString("sv-SE").slice(0, 16);
+  const doubts = [
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(typed.trim()) ? ["no time given, so 12:00 is only a guess: ask the user"] : []),
+    ...(Date.parse(iso) < now.getTime() ? ["this is in the past: check the year"] : []),
+  ];
+  return `interview ${at}${doubts.length ? ` (${doubts.join("; ")})` : ""}`;
 }
 
 /** When an application was sent: a day, or a day and time, that is not still to come. */
@@ -130,9 +143,9 @@ export function cvUrl(value: string, docBase: string): string {
 }
 
 export function parseContact(value: string): { name: string; email: string | null } {
-  const m = /^(.*?)\s*<([^>]+)>\s*$/.exec(value);
-  if (m) return { name: m[1].trim(), email: m[2].trim() };
-  return /@/.test(value) && !/\s/.test(value.trim()) ? { name: "", email: value.trim() } : { name: value.trim(), email: null };
+  // "Rina <rina@acme.co>", and also without the brackets: the address must not end up in the name.
+  const m = /^(.*?)[\s<(,]*([^\s<>(),]+@[^\s<>(),]+)[>)]?$/.exec(value.trim());
+  return m ? { name: m[1].trim(), email: m[2] } : { name: value.trim(), email: null };
 }
 
 // --- Output ------------------------------------------------------------------
@@ -140,14 +153,14 @@ export function parseContact(value: string): { name: string; email: string | nul
 const day = (v: string | null) => (v ? new Date(v).toLocaleDateString("sv-SE") : "–");
 const cut = (s: string | null, n: number) => ((s ?? "").length > n ? `${(s ?? "").slice(0, n - 1)}…` : s ?? "");
 
-function line(j: JobRow) {
-  const score = j.score === null ? "  –" : String(j.score).padStart(3);
+function line(j: JobRow, estimate?: number) {
+  const score = (j.score !== null ? String(j.score) : estimate !== undefined ? `±${estimate}` : "–").padStart(3);
   const when = j.applied_at ? ` · applied ${day(j.applied_at)}` : "";
   return `#${String(j.id).padEnd(5)} ${score}  ${j.stage.padEnd(12)} ${cut(j.title, 52)} — ${cut(j.company, 30)} · ${cut(j.location, 28)} [${j.source}]${when}`;
 }
 
-function print(rows: JobRow[], json: boolean) {
-  if (json) console.log(JSON.stringify(rows.map((j) => ({ id: j.id, stage: j.stage, score: j.score, title: j.title, company: j.company, location: j.location, source: j.source, url: j.url, applied_at: j.applied_at, next_action_at: j.next_action_at, cv_doc_label: j.cv_doc_label, app: `${APP}/jobs/${j.id}` }))));
+function print(rows: (JobRow & { rank?: number })[], json: boolean) {
+  if (json) console.log(JSON.stringify(rows.map((j) => ({ id: j.id, stage: j.stage, score: j.score, ...(j.score === null && j.rank !== undefined ? { estimate: j.rank } : {}), title: j.title, company: j.company, location: j.location, source: j.source, url: j.url, applied_at: j.applied_at, next_action_at: j.next_action_at, cv_doc_label: j.cv_doc_label, app: `${APP}/jobs/${j.id}` }))));
   else for (const j of rows) console.log(line(j));
 }
 
@@ -157,6 +170,8 @@ const SLIM = "id, source, external_id, url, apply_type, title, company, location
 
 type Ctx = { ownerId: string; pos: string[]; opt: Record<string, string>; json: boolean };
 
+const FIND_LIMIT = 40;
+
 async function find({ ownerId, pos, json }: Ctx) {
   const text = pos.join(" ").trim();
   if (!text) throw new Error("Usage: tj find <text>");
@@ -165,12 +180,13 @@ async function find({ ownerId, pos, json }: Ctx) {
   const rows = await sql<JobRow[]>`
     select ${sql.unsafe(SLIM)} from jobs
     where owner_id = ${ownerId} and (company ilike ${like} or title ilike ${like} or url ilike ${like})
-    order by (stage in ${sql(ACTIVE_STAGES)}) desc, (stage = 'skipped') asc, coalesce(applied_at, scraped_at) desc limit 40`;
-  if (!rows.length && !json) console.log(`Nothing in TrackJob matches "${text}".`);
+    order by (stage in ${sql(ACTIVE_STAGES)}) desc, (stage = 'skipped') asc, coalesce(applied_at, scraped_at) desc limit ${FIND_LIMIT}`;
+  if (!rows.length && !json) console.log(`Nothing in TrackJob matches "${text}".${/\s/.test(text) ? " The words must stand next to each other. Search for the company alone before you say it is not there." : ""}`);
   print(rows, json);
+  if (rows.length === FIND_LIMIT && !json) console.log(`Only the first ${FIND_LIMIT} are listed. Use a longer text, or the company.`);
 }
 
-async function show({ pos, json }: Ctx) {
+export async function show({ pos, json }: Ctx) {
   const id = jobNumber(pos[0]);
   if (!id) throw new Error("Usage: tj show <id>");
   const job = await repo.getJob(id);
@@ -192,10 +208,11 @@ async function show({ pos, json }: Ctx) {
     ["Skipped", job.filter_reason],
     ["Notes", job.notes],
     ["Posting", job.url],
+    ["Job ad", job.description_text ? `${job.description_text.length} characters. To read it: pnpm tj show ${job.id} --json` : "not saved. Open the posting"],
     ["App", `${APP}/jobs/${job.id}`],
   ];
   for (const [k, v] of rows) if (v) console.log(`${k.padEnd(10)} ${v}`);
-  for (const e of events.slice(0, 8)) console.log(`  ${day(e.at)} ${e.type}${e.to_stage ? ` → ${e.to_stage}` : ""}${e.message ? `: ${cut(e.message, 120)}` : ""}`);
+  for (const e of events.slice(0, 8)) console.log(`  ${day(e.at)} ${e.type}${e.to_stage ? ` → ${e.to_stage}` : ""}${e.message ? `: ${cut(e.message, 500)}` : ""}`);
 }
 
 const STAGE_OPTIONS = ["note", "date", "cv", "cv-label", "salary", "contact", "next", "interview"];
@@ -231,7 +248,7 @@ export async function stage({ pos, opt }: Ctx) {
     if (cv) {
       patch.cv_doc_url = cv;
       patch.cv_doc_label = opt["cv-label"] ?? before.cv_doc_label ?? "CV";
-    }
+    } else if (opt["cv-label"]?.trim()) patch.cv_doc_label = opt["cv-label"].trim();
     if (opt.contact) {
       const c = parseContact(opt.contact);
       if (c.name) patch.contact_name = c.name;
@@ -246,10 +263,10 @@ export async function stage({ pos, opt }: Ctx) {
       if (!moved.next_action_note) patch.next_action_note = FOLLOW_UP_NOTE;
     } else if (opt.next !== undefined) patch.next_action_at = null;
     // Closed applications need no follow-up.
-    if (["rejected", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
+    if (["rejected", "withdrawn", "skipped", "accepted"].includes(target)) patch.next_action_at = null;
     if (Object.keys(patch).length) await repo.updateJob(id, patch);
     const after = (await repo.getJob(id))!;
-    console.log(`#${id} ${before.stage} → ${after.stage}  ${cut(after.title, 50)} — ${cut(after.company, 30)}${after.applied_at ? ` · applied ${day(after.applied_at)}` : ""}${after.next_action_at ? ` · follow up ${day(after.next_action_at)}` : ""}`);
+    console.log(`#${id} ${before.stage} → ${after.stage}  ${cut(after.title, 50)} — ${cut(after.company, 30)}${after.applied_at ? ` · applied ${day(after.applied_at)}` : ""}${after.next_action_at ? ` · follow up ${day(after.next_action_at)}` : ""}${opt.interview && interviewAt ? ` · ${interviewNote(opt.interview, interviewAt)}` : ""}`);
     if (copies.length) console.log(`  also skipped, the same job on another site: ${copies.map((c) => `#${c}`).join(", ")}`);
   }
 }
@@ -257,17 +274,23 @@ export async function stage({ pos, opt }: Ctx) {
 const SETTABLE = ["notes", "next_action_note", "next_action_at", "contact_name", "contact_email", "cv_doc_url", "cv_doc_label", "interview_at", "applied_at", "salary_offer", "starred", "waiting_on", "todo"] as const;
 const DATE_FIELDS = new Set(["next_action_at", "interview_at"]);
 
-async function set({ pos }: Ctx) {
+export async function set({ pos }: Ctx) {
   const id = jobNumber(pos[0]);
   const pairs = pos.slice(1);
   if (!id || !pairs.length) throw new Error(`Usage: tj set <id> field=value…  Fields: ${SETTABLE.join(", ")}`);
   const patch: Record<string, string | number | null> = {};
+  let note = "";
   for (const p of pairs) {
-    const [key, value] = pair(p);
+    const [key, raw] = pair(p);
+    const value = raw.trim();
     if (!(SETTABLE as readonly string[]).includes(key)) throw new Error(`Cannot set "${key}". Fields: ${SETTABLE.join(", ")}`);
-    if (value === "") patch[key] = null;
+    if (value === "") patch[key] = key === "starred" ? 0 : null;
     else if (key === "applied_at") patch[key] = sentIso(value);
-    else if (DATE_FIELDS.has(key)) patch[key] = localIso(value);
+    else if (DATE_FIELDS.has(key)) {
+      const at = localIso(value);
+      patch[key] = at;
+      if (key === "interview_at") note = ` · ${interviewNote(value, at)}`;
+    } else if (key === "contact_email" && !/^[^\s@<>]+@[^\s@<>]+$/.test(value)) throw new Error(`Not a mail address: "${value}". The name goes in contact_name`);
     else if (key === "starred") patch[key] = yesNo(value) ? 1 : 0;
     else if (key === "cv_doc_url") patch[key] = cvUrl(value, await cvDocBase());
     else if (key === "waiting_on" && value !== "me" && value !== "them") throw new Error("waiting_on is me, them, or empty (TrackJob decides)");
@@ -276,7 +299,7 @@ async function set({ pos }: Ctx) {
   }
   if (!(await repo.getJob(id))) throw new Error(`No job #${id}`);
   await repo.updateJob(id, patch as Partial<JobRow>);
-  console.log(`#${id} updated: ${Object.keys(patch).join(", ")}`);
+  console.log(`#${id} updated: ${Object.keys(patch).join(", ")}${note}`);
 }
 
 async function add({ ownerId, opt, json }: Ctx) {
@@ -331,11 +354,12 @@ async function add({ ownerId, opt, json }: Ctx) {
   else console.log(`Added #${newId} (${target})${warn ? ` · note: your filters would skip it (${warn})` : ""}  ${APP}/jobs/${newId}`);
 }
 
-async function due({ json }: Ctx) {
+export async function due({ json }: Ctx) {
   const automation = await getConfig("automation");
-  const [open, runs, interviews, past] = await Promise.all([
+  const [open, runs, dated, past] = await Promise.all([
     repo.listJobs({ stages: ["ready", ...ACTIVE_STAGES], limit: 2000 }), latestApplyRuns(), repo.upcomingInterviews(), repo.followUpsDue(automation.followUpAfterDays),
   ]);
+  const interviews = dated.filter((j) => interviewAhead(j, new Date()));
   const { followUps, ready, stuck } = yourTurn(open, runs);
   // Hari ini leaves these out: nothing to do without anyone to write to, or it is their turn.
   const waiting = past.filter((j) => waitingOn(j) === "them");
@@ -357,10 +381,20 @@ async function due({ json }: Ctx) {
   if (waiting.length) console.log(`\nNo reply yet, and nothing to do: ${waiting.length}. To follow one up, set who to write to: pnpm tj set <id> contact_email=<mail>`);
 }
 
-async function top({ ownerId, pos, opt, json }: Ctx) {
+export async function top({ ownerId, pos, opt, json }: Ctx) {
   const n = Number(pos[0] ?? 15);
   if (!Number.isInteger(n) || n < 1) throw new Error(`Usage: tj top [n]. n is a whole number, 1 or more, not "${pos[0]}"`);
-  const stages = (opt.stage ?? "shortlisted,ready").split(",").map((s) => s.trim()) as Stage[];
+  // The list of Cari loker, so the chat and the app name the same jobs: without a role the user already
+  // applied to, and without the second copy of one vacancy.
+  if (opt.stage === undefined) {
+    const jobs = (await bestMatches()).jobs.slice(0, n);
+    if (json) return print(jobs, json);
+    for (const j of jobs) console.log(line(j, j.score === null ? j.rank : undefined));
+    if (jobs.some((j) => j.score === null)) console.log("± is a guess from keywords: the AI has not rated that job yet.");
+    if (!jobs.length) console.log("No best matches now. Run pnpm hunt, or look at every job that waits: pnpm tj top --stage new,shortlisted");
+    return;
+  }
+  const stages = opt.stage.split(",").map((s) => s.trim()) as Stage[];
   const bad = stages.find((s) => !STAGES.includes(s));
   if (bad !== undefined) throw new Error(`Unknown stage "${bad}". Stages: ${STAGES.join(", ")}`);
   const sql = getDb();
@@ -408,15 +442,20 @@ export function readAnswers(raw: string): { question: string; answer: string; ta
     throw new Error(`Not valid JSON. ${shape}`);
   }
   if (!Array.isArray(rows)) throw new Error(shape);
+  const seen = new Map<string, number>();
   return rows.map((r: Record<string, unknown> | null, i) => {
     const text = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
     const [question, answer] = [text(r?.question), text(r?.answer)];
     if (!question || !answer) throw new Error(`Entry ${i + 1} has no question or no answer. ${shape}`);
+    // Two rows for one question: a form could get either of them.
+    const first = seen.get(question.toLowerCase());
+    if (first) throw new Error(`Entries ${first} and ${i + 1} are the same question: "${question}". Keep one of them.`);
+    seen.set(question.toLowerCase(), i + 1);
     return { question, answer, ...(r?.tags != null ? { tags: Array.isArray(r.tags) ? r.tags.join(",") : String(r.tags) } : {}) };
   });
 }
 
-async function answers({ pos, json }: Ctx) {
+export async function answers({ pos, json }: Ctx) {
   if (pos[0] === "import") {
     if (!pos[1]) throw new Error("Usage: tj answers import <file.json>");
     const rows = readAnswers(fs.readFileSync(pos[1], "utf8"));
@@ -435,7 +474,8 @@ async function answers({ pos, json }: Ctx) {
   if (pos[0] && pos[0] !== "list") throw new Error("Usage: tj answers list | tj answers import <file.json>");
   const rows = await repo.listAnswers();
   if (json) return console.log(JSON.stringify(rows));
-  for (const r of rows) console.log(`${cut(r.question, 70).padEnd(72)} ${cut(r.answer, 70)}${r.tags ? `  [${r.tags}]` : ""}`);
+  // In full: these answers go into forms.
+  for (const r of rows) console.log(`${r.question.padEnd(72)} ${r.answer}${r.tags ? `  [${r.tags}]` : ""}`);
   console.log(`${rows.length} answers.`);
 }
 
@@ -494,14 +534,17 @@ async function sources({ pos }: Ctx) {
   console.log(`career boards       ${xs.ats.companies.length} companies (pnpm tj ats list)`);
 }
 
-async function ats({ pos }: Ctx) {
+export async function ats({ pos }: Ctx) {
   const cfg = await getConfig("search");
   const a = cfg.extraSources.ats;
   if (pos[0] === "add") {
-    const [, kind, slug, ...name] = pos;
-    if (!(ATS_KINDS as readonly string[]).includes(kind) || !slug) throw new Error(`Usage: tj ats add <${ATS_KINDS.join("|")}> <slug> [name]`);
+    const [, given, address, ...name] = pos;
+    if (!(ATS_KINDS as readonly string[]).includes(given) || !address) throw new Error(`Usage: tj ats add <${ATS_KINDS.join("|")}> <slug> [name]`);
+    const board = parseBoard(address, given as (typeof ATS_KINDS)[number]);
+    if (!board) throw new Error(`Not a career board: "${address}". Use the name in its address, like acme in jobs.lever.co/acme`);
+    const { ats: kind, slug } = board;
     if (a.companies.some((c) => c.ats === kind && c.slug === slug)) return console.log(`${kind}/${slug} is already listed.`);
-    a.companies.push({ ats: kind as (typeof ATS_KINDS)[number], slug, name: name.join(" ") });
+    a.companies.push({ ats: kind, slug, name: name.join(" ") });
     await setConfig("search", cfg);
     return console.log(`Added ${kind}/${slug}. ${a.companies.length} companies.${a.enabled ? "" : " Switch the source on: pnpm tj sources ats=on"}`);
   }
@@ -509,6 +552,7 @@ async function ats({ pos }: Ctx) {
     if (!pos[1]) throw new Error("Usage: tj ats remove <slug>");
     const before = a.companies.length;
     a.companies = a.companies.filter((c) => c.slug !== pos[1]);
+    if (a.companies.length === before) throw new Error(`No career board "${pos[1]}". See: pnpm tj ats list`);
     await setConfig("search", cfg);
     return console.log(`Removed ${before - a.companies.length}. ${a.companies.length} companies.`);
   }
@@ -554,7 +598,7 @@ async function main() {
 if (process.argv[1]?.endsWith("tj.ts"))
   main()
     .catch((e) => {
-      console.error(e instanceof Error ? e.message : e);
+      console.error(errorText(e));
       process.exitCode = 1;
     })
     .finally(() => closeDb());

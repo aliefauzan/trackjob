@@ -45,8 +45,9 @@ Add `--json` to a read command for machine-readable output.
 | Task | Command |
 |---|---|
 | Find a job, or see whether the user applied | `pnpm -s tj find "<company or title>"` |
-| Show one job in full | `pnpm -s tj show <id>` |
+| Show one job (add `--json` to read the job ad) | `pnpm -s tj show <id>` |
 | The user submitted an application | `pnpm -s tj stage <id> applied --cv "<CV URL>" --cv-label "<CV name>" --salary "<salary entered>"` |
+| The user applied on an earlier day | `pnpm -s tj stage <id> applied --date <YYYY-MM-DD>` |
 | A rejection arrived | `pnpm -s tj stage <id> rejected --note "<source>"` |
 | An interview invitation arrived | `pnpm -s tj stage <id> interview_hr --interview "<YYYY-MM-DD HH:MM>"` |
 | Add a job by hand | `pnpm -s tj add --url '<url>' --title '<title>' --company '<company>' --location '<location>' --note '<source>'` |
