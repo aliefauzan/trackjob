@@ -99,6 +99,8 @@ export interface JobFilter {
   minScore?: number;
   q?: string;
   unscoredOnly?: boolean;
+  /** Rated at least this high, or not rated yet. */
+  scoreFrom?: number;
   /** Only jobs that were actually sent (have an applied date). */
   appliedOnly?: boolean;
   starredOnly?: boolean;
@@ -120,6 +122,7 @@ export async function listJobs(f: JobFilter = {}): Promise<JobRow[]> {
   const conditions = [sql`owner_id = ${ownerId}`];
   if (f.stages?.length) conditions.push(sql`stage in ${sql(f.stages)}`);
   if (f.minScore != null) conditions.push(sql`score >= ${f.minScore}`);
+  if (f.scoreFrom != null) conditions.push(sql`(score is null or score >= ${f.scoreFrom})`);
   if (f.unscoredOnly) conditions.push(sql`score is null`);
   if (f.appliedOnly) conditions.push(sql`applied_at is not null`);
   if (f.starredOnly) conditions.push(sql`starred = 1`);

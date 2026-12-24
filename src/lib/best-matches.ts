@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { getConfig, getProfile } from "./settings";
 import * as repo from "./repo";
-import { quickFit, skillTokens, type QuickFit, type QuickFitContext } from "./quick-fit";
+import { NO_FIT, quickFit, skillTokens, type QuickFit, type QuickFitContext } from "./quick-fit";
 import { roleKey } from "./role-key";
 import { STAGES, type JobRow, type Stage } from "./types";
 
@@ -65,18 +65,19 @@ export const ESTIMATE_MARGIN = 10;
  * Reposts of a role you already applied to are left out. Everything else stays in "Not reviewed".
  */
 export const bestMatches = cache(async (q?: string): Promise<{ jobs: RankedJob[]; min: number; estimateMin: number }> => {
-  const [ctx, auto, rows, applied] = await Promise.all([
+  const min = (await getConfig("automation")).shortlistMinScore;
+  // Every page counts its matches in the menu. Loading and estimating the jobs that the AI already
+  // rated too low took most of the time of every page and every click.
+  const [ctx, rows, applied] = await Promise.all([
     fitContext(),
-    getConfig("automation"),
-    repo.listJobs({ stages: ["new", "shortlisted"], q, sort: "score", limit: 5000 }),
+    repo.listJobs({ stages: ["new", "shortlisted"], q, sort: "score", scoreFrom: min, limit: 5000 }),
     appliedRoleKeys(),
   ]);
-  const min = auto.shortlistMinScore;
   const estimateMin = Math.min(100, min + ESTIMATE_MARGIN);
   const jobs = rows
     .filter((job) => !applied.has(roleKey(job)))
     .map((job) => {
-      const fit = quickFit(job, ctx);
+      const fit = job.score == null ? quickFit(job, ctx) : NO_FIT;
       return { ...job, fit, rank: rankScore(job, fit) };
     })
     .filter((job) => (job.score != null ? job.score >= min : job.fit.score >= estimateMin))
