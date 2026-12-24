@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventLine, fitTag, jobLevel, jobType, messageTitle, noteText, pay, place, skipReason } from "./job-text";
+import { eventLine, fitTag, jobLevel, jobType, messageTitle, noteText, pay, place, skipReason, foundVia } from "./job-text";
 
 describe("skipReason", () => {
   it.each([
@@ -47,11 +47,21 @@ describe("place", () => {
     ["Indonesia", "Indonesia"],
     ["See posting", null],
     ["", null],
+    ["Jakarta Selatan · Indonesia · on Site", "Jakarta Selatan (di kantor)"],
+    ["Kuala Lumpur · Malaysia · hybrid", "Kuala Lumpur, Malaysia (hybrid)"],
+    ["Remote · Kab. Bantul, DI Yogyakarta", "Kab. Bantul, DI Yogyakarta (remote)"],
+    ["Remote · Anywhere in the World, 🇨🇦 Canada", "Remote, seluruh dunia"],
+    ["Remote · location not stated", "Remote"],
+    ["Remote (see post)", "Remote"],
+    ["Bandung, Jawa Barat · onsite ID", "Bandung, Jawa Barat (di kantor)"],
+    ["Singapore, Singapore · Singapore", "Singapore"],
+    ["Sweden (Remote) · Canada (Remote)", "Sweden, Canada (remote)"],
   ])("%s", (raw, out) => expect(place(raw)).toBe(out));
 
   it("keeps only the first part when short", () => {
     expect(place("Jakarta Utara, Jakarta Raya", true)).toBe("Jakarta Utara");
     expect(place("Jakarta Barat, DKI Jakarta (hybrid)", true)).toBe("Jakarta Barat (hybrid)");
+    expect(place("Remote · Bhutan, Brazil, India, Indonesia, Malaysia", true)).toBe("Indonesia dan 4 negara lain (remote)");
   });
 });
 
@@ -70,12 +80,18 @@ describe("pay", () => {
     ["€3,000.00/month - €5,000.00/month", "€3,000.00 - €5,000.00 per bulan"],
     ["Asked: USD 1000/month", "Diminta USD 1000 per bulan"],
     ["Rp 12.750.000 per month", "Rp 12,75 juta per bulan"],
+    ["Gaji: Rp 8.000.000 - Rp 8.000.000 / monthly", "Rp 8 juta per bulan"],
+    ["Rp 2.8-2.8 jt", "Rp 2,8 juta"],
+    ["USD 85–85 /hour", "USD 85 per jam"],
+    ["Salary Range: $115,200—$162,000 USD", "$115,200—$162,000 USD"],
+    ["Rp 5-5.5 jt", "Rp 5-5,5 juta"],
     [null, null],
   ])("%s", (raw, out) => expect(pay(raw)).toBe(out));
 });
 
 it("names job types and levels", () => {
   expect([jobType("Full time"), jobType("Contract/Temp"), jobType("Internship"), jobType("Freelance / contract"), jobType(null)]).toEqual(["Full-time", "Kontrak", "Magang", "Freelance, kontrak", null]);
+  expect([jobType("FULL_TIME"), jobType("full Time"), jobType("Casual/Vacation"), jobType("Volunteer"), jobType("Other")]).toEqual(["Full-time", "Full-time", "Kerja lepas", "Sukarela", null]);
   expect([jobLevel("Entry level"), jobLevel("Not Applicable"), jobLevel(null)]).toEqual(["Pemula", null, null]);
 });
 
@@ -92,4 +108,20 @@ it("splits a stored message title into its kind and subject", () => {
 it("translates only its own default note", () => {
   expect(noteText("Follow up if there is no reply")).toBe("Follow-up kalau belum ada balasan");
   expect(noteText("Follow up Sarah")).toBe("Follow up Sarah");
+  expect(noteText("Waiting for reply")).toBe("Nunggu balasan");
+});
+
+it("talks to the reader in a note that an assistant wrote about the user", () => {
+  expect(noteText('User klik "Lanjut". Tinggal user submit. User: Kirim')).toBe('Lo klik "Lanjut". Tinggal lo submit. Lo: Kirim');
+  // The hiring manager is also called "user".
+  expect(noteText("Tunggu interview user, minggu depan")).toBe("Tunggu interview user, minggu depan");
+});
+
+describe("foundVia", () => {
+  it("says it in plain words", () => {
+    expect(foundVia("Added by hand · dari teman")).toBe("Ditambah sendiri · dari teman");
+    expect(foundVia("Backend Engineer @ Indonesia · past 24h")).toBe("Backend Engineer di Indonesia, 24 jam terakhir");
+    expect(foundVia("Golang @ Jakarta (remote) · signed in")).toBe("Golang di Jakarta (remote), pakai login lo");
+    expect(foundVia(" ")).toBeNull();
+  });
 });

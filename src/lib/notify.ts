@@ -37,7 +37,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 /** Telegram refuses a message over 4096 characters, and titles from posts can be whole paragraphs. */
 const short = (s: string) => esc(s.length > 120 ? `${Array.from(s).slice(0, 119).join("").trimEnd()}…` : s);
 
-/** After a pipeline run: tell the user what's waiting in the Approval Queue. Never throws. */
+/** After a pipeline run: tell the user what's waiting to be sent. Never throws. */
 export async function notifyQueue(newlyTailored: number[], log: (m: string) => void): Promise<void> {
   try {
     const cfg = await getConfig("notify");
@@ -45,17 +45,18 @@ export async function notifyQueue(newlyTailored: number[], log: (m: string) => v
     const address = cfg.publicUrl.trim() || "http://localhost:3000";
     const scheme = /^https?:\/\//i.test(address) ? "" : /^(localhost|[\d.]+)(:|\/|$)/i.test(address) ? "http://" : "https://";
     const base = (scheme + address).replace(/\/+$/, "");
-    const ready = await repo.listJobs({ stages: ["ready"], sort: "score", limit: 20 });
+    const ready = await repo.listJobs({ stages: ["ready"], sort: "score", limit: 1000 });
     const fresh = new Set(newlyTailored);
-    const lines = ready
+    // The new ones first: they are why this message comes.
+    const lines = [...ready.filter((j) => fresh.has(j.id)), ...ready.filter((j) => !fresh.has(j.id))]
       .slice(0, 8)
-      .map((j) => `${fresh.has(j.id) ? "🆕" : "•"} <b>${j.score ?? "–"}</b> ${short(j.title)} — ${short(j.company)}${j.apply_type === "easy_apply" ? " (Easy Apply)" : ""}`);
+      .map((j) => `${fresh.has(j.id) ? "🆕" : "•"} <b>${j.score == null ? "–" : `${j.score}%`}</b> ${short(j.title)}, ${short(j.company)}${j.apply_type === "easy_apply" ? " (Easy Apply)" : ""}`);
     const text = [
-      `<b>${newlyTailored.length} new application${newlyTailored.length > 1 ? "s" : ""} ready</b> · ${ready.length} waiting in total`,
+      `<b>${newlyTailored.length} lamaran baru siap lo cek</b>. Total ${ready.length} yang belum dikirim`,
       "",
       ...lines,
       "",
-      `<a href="${esc(base)}/lamaran/kirim">Open the Approval Queue</a>`,
+      `<a href="${esc(base)}/lamaran/kirim">Buka halaman Kirim</a>`,
     ].join("\n");
     await sendTelegram(text, cfg);
   } catch (e) {

@@ -36,6 +36,15 @@ describe("renderCvHtml (Google Docs layout)", () => {
     expect(html).toContain('<b>Tool – CLI</b> <a class="check" href="https://github.com/jane/tool">✔</a> (2026)<br>Does things.');
   });
 
+  it("lists the points of a project one by one, not as one paragraph", () => {
+    const html = renderCvHtml({ ...cv, projects: [{ ...cv.projects[0], description: "Lead · 2026", bullets: ["Built <A>", "Cut B by 40%"] }] });
+    expect(html).toContain("(2026)<br>Lead · 2026<ul><li>Built &lt;A&gt;</li><li>Cut B by 40%</li></ul></li>");
+  });
+
+  it("puts the city first in the contact line", () => {
+    expect(renderCvHtml({ ...cv, contact: { ...cv.contact, location: "Denpasar, Bali" } })).toContain('<div class="contact">Denpasar, Bali<span class="sep"> | </span>+62 800');
+  });
+
   it("separates contact items with grey bars and escapes text", () => {
     expect(html).toContain('+62 800<span class="sep"> | </span><a href="mailto:jane@example.com">');
     expect(html).toContain("Built &lt;APIs&gt;");

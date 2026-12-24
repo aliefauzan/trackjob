@@ -142,7 +142,10 @@ export function KeywordsSection({ initial, stats }: { initial: SearchConfig; sta
 }
 
 function QueryDetails({ queries, byKey }: { queries: Query[]; byKey: Map<string, QueryStat> }) {
-  const rows = queries.flatMap((q) => byKey.get(queryKey(q)) ?? []);
+  const rows = queries.flatMap((q) => {
+    const s = byKey.get(queryKey(q));
+    return s ? [{ ...s, query: `${q.keywords}, ${placeLabel(q)}` }] : [];
+  });
   if (!rows.length) return null;
   return (
     <Advanced title="Lihat rincian" sub="Hasil tiap kata kunci sampai sekarang">
@@ -153,7 +156,7 @@ function QueryDetails({ queries, byKey }: { queries: Query[]; byKey: Map<string,
         <tbody>
           {rows.map((s, i) => (
             <tr key={i}>
-              <td className="font-semibold">{s.query.replace(" @ ", ", ").replace("Worldwide", "Seluruh dunia").replace(" (remote)", ", remote")}</td>
+              <td className="font-semibold">{s.query}</td>
               <td data-label="Ketemu">{num(s.jobs)}</td>
               <td data-label="Dilewati">{num(s.skipped)}</td>
               <td data-label="Dinilai">{num(s.scored)}</td>

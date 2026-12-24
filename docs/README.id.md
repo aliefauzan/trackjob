@@ -82,7 +82,7 @@ Lalu di app:
 
 ## Hemat tenaga & kuota
 
-- **Filter sebelum scoring** (Pengaturan → Saringan): *Pengalaman maksimal yang diminta* membaca "3+ years of experience" / "minimal 3 tahun pengalaman", dan *Buang level ini* membuang Mid-Senior/Director yang lolos filter LinkedIn. Tombol *Cek dulu*, lalu *Lewati N loker*, menerapkannya ke lowongan lama yang masih "New".
+- **Filter sebelum scoring** (Pengaturan → Saringan): *Pengalaman maksimal yang diminta* membaca "3+ years of experience" / "minimal 3 tahun pengalaman", dan *Buang level ini* membuang Mid-Senior/Director yang lolos filter LinkedIn. Tombol *Cek dulu*, lalu *Lewati N loker*, menerapkannya ke lowongan lama yang belum kamu cek.
 - **Performa query**: tiap kata kunci di Pengaturan menampilkan jumlah job, rata-rata & skor terbaik, dan berapa yang ≥ threshold shortlist. Query lemah ditandai.
 - **Fakta kandidat** (Profil dan CV → Data diri: kota sekarang, mau relokasi, kota lain, bisa mulai, level English) dikirim ke scoring & tailoring dan mengalahkan isi CV/portfolio (mis. kota lama).
 - **Easy Apply**: *Bantu isi semua Easy Apply* di Lamaran → Kirim membuka form LinkedIn satu per satu dan mengisinya; tetap kamu yang klik kirim.
@@ -108,16 +108,16 @@ pnpm tj assistant codex    # ganti: claude, codex, atau antigravity
 
 Isi loker datang dari internet dan bisa berisi perintah titipan. Karena itu TrackJob tidak menjalankan Antigravity sendiri sampai akses filenya bisa dibatasi. Kamu tetap bisa membuka repo ini di Antigravity dan memakai skill-nya, sambil memakai API key untuk nilai loker.
 
-Setelah ganti asisten, klik **Cek koneksi** di Settings atau jalankan `pnpm check`. Keduanya mencoba satu panggilan kecil, jadi login yang kedaluwarsa ketahuan.
+Setelah ganti asisten, klik **Cek koneksi** di Pengaturan → Asisten AI, atau jalankan `pnpm check`. Keduanya mencoba satu panggilan kecil, jadi login yang kedaluwarsa ketahuan.
 
 ## Model AI via API
 
 Buka **Pengaturan → Asisten AI**:
 
-1. Untuk scoring/pesan pendek, pilih **API (OpenAI-compatible)** pada *Lightweight tasks*.
-2. Untuk parsing CV, tailoring/revisi, cover letter, dan interview research, pilih **API (OpenAI-compatible)** pada *Writing & research*.
-3. Isi model ID dan API key untuk bagian yang dipakai.
-4. Klik **Save**, lalu uji masing-masing model.
+1. Di **Pakai API key sendiri**, klik **Tambah key** dan tempel key-nya.
+2. Pilih **API key** pada *Nilai loker dan pesan pendek pakai*, pada *CV, surat, dan riset pakai*, atau keduanya.
+3. Isi alamat API dan nama model untuk bagian yang dipakai.
+4. Klik **Simpan**, lalu uji masing-masing model di **Lanjutan**.
 
 Scraping tidak memakai AI. Writing memakai endpoint `/responses` milik provider; interview prep mengaktifkan web search saat endpoint dan model mendukungnya. Satu API key dipakai bersama oleh lightweight tasks dan writing/research. Nilainya dienkripsi dengan AES-256-GCM memakai `TRACKJOB_SECRET_KEY` dan tidak dikirim kembali ke browser. `TRACKJOB_AI_API_KEY` bisa dipakai sebagai override server-side.
 
@@ -135,9 +135,9 @@ Kalau **Pengaturan → Asisten AI → Lanjutan → Folder portfolio** diisi, tai
 2. CV2 ditulis dari `assets/content-library.json` + contoh `assets/examples/*.json`; fakta tambahan di `src/data/` dilampirkan sebagai evidence terbatas saat memakai Codex atau API, atau dibaca lewat tool lokal saat memakai Claude.
 3. Render PDF (layout CV2, identik dengan `build-cv.mjs`) → checker (port `check-cv.mjs`): semua keyword requirement `covered` harus muncul, headline/fileName/lang/batas halaman cocok.
 4. Gagal → ronde perbaikan otomatis (default maks 3) sampai PASS.
-5. Hasil: PDF di `data/cv/job-<id>/doc-<id>/<fileName>.pdf`, cover letter, dan draft email lamaran kalau lowongan minta apply via email (tab Messages, tidak pernah dikirim otomatis).
+5. Hasil: PDF di `data/cv/job-<id>/doc-<id>/<fileName>.pdf`, cover letter, dan draft email lamaran kalau lowongan minta apply via email (di bagian Pesan, tidak pernah dikirim otomatis).
 
-Tab **CV & Cover letter** menampilkan coverage, gap (diminta tapi tidak ada buktinya → tidak dimasukkan), requirement map, dan editor JSON (simpan = render ulang + cek ulang). Folder kosong = perilaku lama (tailor master CV dari Profile).
+Halaman detail loker menampilkan coverage, gap (diminta tapi tidak ada buktinya → tidak dimasukkan), requirement map, dan editor JSON (simpan = render ulang + cek ulang). Folder kosong = perilaku lama (tailor master CV dari Profile).
 - **Data dipisahkan per akun.** Semua query memakai `owner_id`; tabel juga memiliki Row Level Security untuk akses lewat Supabase API.
 
 ## Akses global / self-host
@@ -176,7 +176,7 @@ Jangan jalankan `pnpm online`/`pnpm start` bersamaan dengan service (bentrok por
 
 Catatan:
 - Laptop harus menyala dan tidak sleep. `caffeinate` mencegah idle-sleep selama `pnpm online` jalan; menutup lid tetap membuat Mac tidur kecuali dicolok charger + monitor eksternal.
-- "Apply with assistant" yang diklik dari HP membuka browser **di laptop**.
+- "Bantu isi Easy Apply" yang diklik dari HP membuka browser **di laptop**.
 - Untuk pemakaian lokal biasa, `pnpm dev` tetap seperti sebelumnya.
 - Deploy di host Node yang persistent jika ingin worker, Playwright, PDF, dan file CV tersedia bersama web app. Vercel-only tidak cukup tanpa service worker dan shared file storage terpisah.
 
@@ -224,5 +224,5 @@ Menambah sumber lowongan baru (JobStreet, Glints, …): buat scraper di `src/lib
 - **Task tetap "queued"** → worker tidak jalan. Pakai `pnpm dev` (bukan `pnpm web`).
 - **"… CLI not found"** → pasang asistennya, lihat [Pilih asisten](#pilih-asisten). **"… not logged in" atau 401** → jalankan perintah login asisten itu di terminal.
 - **API error 401** → ganti API key di Pengaturan → Asisten AI. **404/model not found** → cek base URL dan model ID persis dari provider.
-- **LinkedIn rate-limit (HTTP 429/999)** → naikkan delay di Settings, kurangi pages per query, coba lagi nanti.
+- **LinkedIn rate-limit (HTTP 429/999)** → naikkan jeda di Pengaturan → Otomatis → Lanjutan, kurangi halaman per kata kunci di Pengaturan → Kata kunci → Lanjutan, coba lagi nanti.
 - **Apply assistant tidak menemukan tombol** → selector LinkedIn kadang berubah; browser dibiarkan terbuka supaya kamu bisa lanjut manual.

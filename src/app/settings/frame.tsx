@@ -9,6 +9,9 @@ import { Banner, PageHead, Tabs } from "@/components/ui";
 import { mergeEdits } from "@/lib/config";
 import { settingsTabs, type SectionKey } from "./sections";
 
+/** Only these are read when a search starts. The other settings count at once. */
+const SEARCH_TABS: SectionKey[] = ["sources", "keywords", "filters"];
+
 export type SaveResult = { ok: true } | { ok: false; error: string };
 
 /**
@@ -119,7 +122,7 @@ export function SettingsFrame({ tab, title, sub, actions, dirty, onSave, onDisca
       {(dirty || result?.ok) && (
         <div className="pointer-events-none sticky bottom-24 z-20 mt-6 flex justify-center lg:bottom-5">
           <div className="pointer-events-auto flex items-center gap-3 rounded-full border border-border bg-card py-1.5 pr-1.5 pl-4 text-[14px] font-medium shadow-[0_8px_28px_rgb(26_26_26/0.16)]">
-            {dirty ? <><span>Belum disimpan</span>{button()}</> : <span className="py-1.5 pr-2.5 text-success">Tersimpan. Dipakai mulai pencarian berikutnya.</span>}
+            {dirty ? <><span>Belum disimpan</span>{button()}</> : <span className="py-1.5 pr-2.5 text-success">{SEARCH_TABS.includes(tab) ? "Tersimpan. Dipakai mulai pencarian berikutnya." : "Tersimpan."}</span>}
           </div>
         </div>
       )}

@@ -1,7 +1,8 @@
-import { closeApplyRun, reopenSentRun, runStatusForStage, stagePatch } from "./apply-runs";
+import { closeApplyRun, FOLLOW_UP_NOTE, reopenSentRun, runStatusForStage, stagePatch } from "./apply-runs";
 import { enqueueTask, getJob, setStage, updateJob } from "./repo";
 import { getConfig } from "./settings";
 import { INTERVIEW_STAGES, type Stage } from "./types";
+import { addWorkingDays } from "./working-days";
 
 /** Move a job to a new stage, close its open apply run, and fire follow-on automation (e.g. interview prep). */
 export async function changeStage(jobId: number, stage: Stage, message?: string) {
@@ -15,9 +16,18 @@ export async function changeStage(jobId: number, stage: Stage, message?: string)
   if (Object.keys(patch).length) await updateJob(jobId, patch);
   const runStatus = runStatusForStage(stage);
   if (runStatus) await closeApplyRun(jobId, runStatus);
-  if (before.stage === "applied" && stage === "ready") await reopenSentRun(jobId);
+  if (unsent && stage === "ready") await reopenSentRun(jobId);
   if (before.stage !== stage && automation.autoPrepOnInterview && INTERVIEW_STAGES.includes(stage) && stage !== "assessment") {
     await enqueueTask("prep", { jobId, stage });
   }
   return after;
+}
+
+/** Sent without the "Sudah terkirim?" dialog (the extension, Easy Apply): the follow-up gets the usual number of days. */
+export async function markSent(jobId: number, message: string) {
+  const before = await getJob(jobId);
+  await changeStage(jobId, "applied", message);
+  if (!before || before.next_action_at) return;
+  const { followUpAfterDays } = await getConfig("automation");
+  await updateJob(jobId, { next_action_at: addWorkingDays(new Date(), followUpAfterDays).toISOString(), next_action_note: before.next_action_note || FOLLOW_UP_NOTE });
 }

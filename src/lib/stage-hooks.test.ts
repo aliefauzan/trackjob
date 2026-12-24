@@ -3,11 +3,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ closeApplyRun: vi.fn(async () => {}), reopenSentRun: vi.fn(async () => {}), setStage: vi.fn(async () => undefined), updateJob: vi.fn(async () => {}), enqueueTask: vi.fn(async () => 1), job: undefined as object | undefined }));
 vi.mock("./auth", () => ({ currentOwnerId: async () => "o" }));
 vi.mock("./db", () => ({ getDb: () => vi.fn() }));
-vi.mock("./settings", () => ({ getConfig: async () => ({ autoPrepOnInterview: true }) }));
+vi.mock("./settings", () => ({ getConfig: async () => ({ autoPrepOnInterview: true, followUpAfterDays: 7 }) }));
 vi.mock("./repo", () => ({ getJob: async () => m.job, setStage: m.setStage, updateJob: m.updateJob, enqueueTask: m.enqueueTask }));
 vi.mock("./apply-runs", async () => ({ ...(await vi.importActual<object>("./apply-runs")), closeApplyRun: m.closeApplyRun, reopenSentRun: m.reopenSentRun }));
 
-const { changeStage } = await import("./stage-hooks");
+const { changeStage, markSent } = await import("./stage-hooks");
 beforeEach(() => {
   vi.clearAllMocks();
   m.job = { id: 1, stage: "ready", applied_at: null };
@@ -41,4 +41,20 @@ it("does nothing for a deleted job, and no second prep when the stage stays the 
   m.job = { id: 1, stage: "interview_hr" };
   await changeStage(1, "interview_hr");
   expect(m.enqueueTask).not.toHaveBeenCalled();
+});
+
+it("brings the filled-in form back when the undo starts from a later stage", async () => {
+  m.job = { id: 1, stage: "interview_hr", applied_at: "2026-12-14T04:00:00Z", next_action_note: null };
+  await changeStage(1, "ready");
+  expect(m.reopenSentRun).toHaveBeenCalledWith(1);
+});
+
+it("an application marked as sent outside the dialog gets a follow-up too, but keeps one that is there", async () => {
+  await markSent(1, "Marked applied from the browser extension");
+  expect(m.setStage).toHaveBeenCalledWith(1, "applied", "Marked applied from the browser extension");
+  expect(m.updateJob).toHaveBeenCalledWith(1, { next_action_at: expect.any(String), next_action_note: "Follow-up kalau belum dibalas" });
+  m.updateJob.mockClear();
+  m.job = { id: 1, stage: "ready", applied_at: null, next_action_at: "2027-01-04T02:00:00Z" };
+  await markSent(1, "x");
+  expect(m.updateJob).not.toHaveBeenCalled();
 });

@@ -64,6 +64,54 @@ describe("answerFor (shared filler words)", () => {
   });
 });
 
+describe("answerFor (permission to work depends on the country)", () => {
+  const bank = [
+    row("Are you legally authorized to work in Indonesia?", "Yes"),
+    row("Do you require visa sponsorship to work in Indonesia?", "No", null, 2),
+    row("Are you legally authorized to work in this country (outside Indonesia)?", "No", null, 3),
+    row("Will you now or in the future require visa sponsorship to work outside Indonesia?", "Yes", null, 4),
+  ];
+  it("answers for the country that the question names", () => {
+    expect(answerFor("Will you require sponsorship to work in Indonesia?", empty, bank)).toBe("No");
+    expect(answerFor("Are you authorised to work in Indonesia", empty, bank)).toBe("Yes");
+    expect(answerFor("Do you need visa sponsorship to work outside Indonesia?", empty, bank)).toBe("Yes");
+  });
+  it("leaves it to you when the country is missing or has no saved answer", () => {
+    for (const q of ["Will you now or in the future require sponsorship?", "Will you require visa sponsorship to work in Singapore?", "Are you legally authorized to work in the country of this job?", "Let us know if you need visa sponsorship"]) expect(answerFor(q, empty, bank), q).toBeNull();
+  });
+  it("uses the only answer you have", () => {
+    expect(answerFor("Will you require sponsorship?", empty, [row("Do you need visa sponsorship?", "No")])).toBe("No");
+  });
+});
+
+describe("answerFor (a detail is named, but not asked for)", () => {
+  const me = applicantConfigSchema.parse({ fullName: "Umar Muhdhor", phone: "+62 811", city: "Denpasar", expectedSalary: "12000000", linkedinUrl: "https://linkedin.com/in/umar", githubUrl: "https://github.com/umar" });
+  const bank = [row("What is your expected monthly salary (IDR)?", "12000000"), row("What is your expected monthly salary (USD) for a remote role?", "2000", null, 2)];
+
+  it("never gives the salary you ask for as the salary you earn", () => {
+    for (const q of ["What is your current salary?", "Current CTC", "Current monthly salary (IDR)", "Gaji terakhir", "Last drawn salary"]) expect(answerFor(q, me, bank), q).toBeNull();
+    expect(answerFor("Expected salary", me, bank)).toBe("12000000");
+    expect(answerFor("Gaji yang diharapkan saat ini", me, bank)).toBe("12000000");
+  });
+  it("keeps rupiah and dollars apart", () => {
+    expect(answerFor("Expected monthly salary (USD)", me, bank)).toBe("2000");
+    expect(answerFor("Expected salary in USD", me, [])).toBeNull();
+    expect(answerFor("Expected salary (IDR)", me, [])).toBe("12000000");
+    expect(answerFor("Expected salary in USD", { ...me, expectedSalary: "USD 2000" }, [])).toBe("USD 2000");
+  });
+  it("does not answer a Yes/No question with your city or a link", () => {
+    for (const q of ["Are you located in the city of Jakarta?", "Do you have experience working with GitHub Actions?", "Do you have a LinkedIn account?"]) expect(answerFor(q, me, bank), q).toBeNull();
+    expect(answerFor("Are you willing to relocate?", { ...me, willingToRelocate: true }, [])).toBe("Yes");
+  });
+  it("uses your own answer to exactly this question first", () => {
+    expect(answerFor("What is your phone number (digits only)?", me, [row("What is your phone number (digits only)?", "62811")])).toBe("62811");
+    expect(answerFor("Phone number", me, [row("What is your phone number (digits only)?", "62811")])).toBe("+62 811");
+  });
+  it("leaves other people's numbers and where you heard about it alone", () => {
+    for (const q of ["Emergency contact phone", "Phone country code", "How did you hear about this job? (LinkedIn, website)"]) expect(answerFor(q, me, bank), q).toBeNull();
+  });
+});
+
 describe("withCvFallback", () => {
   it("fills empty applicant details from the CV", () => {
     const merged = withCvFallback(empty, cv);
@@ -163,6 +211,14 @@ describe("learnAnswers", () => {
     expect(setConfig).toHaveBeenCalledWith("applicant", expect.objectContaining({ phone: "+62 812 3456 7890", expectedSalary: "8.000.000", city: "Bali" }));
     expect(upsertAnswer).toHaveBeenCalledWith({ id: 7, question: "Are you authorized to work in Indonesia?", answer: "Yes", tags: "extension,learned" });
     expect(upsertAnswer).toHaveBeenCalledWith({ id: undefined, question: "Pronouns", answer: "he/him", tags: "extension,learned" });
+  });
+
+  it("does not save what you earn now as the salary you ask for", async () => {
+    vi.mocked(listAnswers).mockResolvedValue([]);
+    vi.mocked(setConfig).mockClear();
+    const result = await learnAnswers([{ question: "Current salary", answer: "9000000" }]);
+    expect(result).toMatchObject({ profile: [], bank: ["Current salary"] });
+    expect(setConfig).not.toHaveBeenCalled();
   });
 
   it("never overwrites an answer you already had", async () => {

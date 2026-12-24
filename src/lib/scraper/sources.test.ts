@@ -375,6 +375,20 @@ describe("postTitle", () => {
   });
 });
 
+describe("postHeadline", () => {
+  it("skips a greeting and takes the line that names the job", async () => {
+    const { postHeadline } = await import("./sources");
+    expect(postHeadline("hi, tech job seekers! ♡", "hi, tech job seekers! ♡\n\nAcme is hiring 2 Software Engineer Interns in South Jakarta.\n\nbasic knowledge of Go")).toBe("Acme is hiring 2 Software Engineer Interns in South Jakarta.");
+    expect(postHeadline("CHECK THIS!", "CHECK THIS!\nRemote for developers\nPosition: Junior Web Developer")).toBe("Junior Web Developer");
+    expect(postHeadline("📢 ACME IS HIRING!", "📢 ACME IS HIRING!\n📋𝗥𝗼𝗹𝗲 : Fullstack Development (Full-time)")).toBe("Fullstack Development (Full-time)");
+  });
+  it("keeps an opening line that names the job, or when no line does", async () => {
+    const { postHeadline } = await import("./sources");
+    expect(postHeadline("Hiring: Backend Developer", "Position: Data Analyst")).toBe("Hiring: Backend Developer");
+    expect(postHeadline("Fluent in Indonesian?", "Fluent in Indonesian?\nAcme is hiring linguists")).toBe("Fluent in Indonesian?");
+  });
+});
+
 describe("jobPostingFromText, cut off", () => {
   it("reads the fields of a JobPosting block that was truncated", async () => {
     const { jobPostingFromText } = await import("./sources");

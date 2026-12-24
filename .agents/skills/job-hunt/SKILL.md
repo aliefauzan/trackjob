@@ -24,9 +24,9 @@ Run it in the background. A full run can take 10 to 30 minutes. Read the output 
 The script does these steps in order:
 
 1. It starts Docker if Docker is off. Then it waits for the local Supabase database.
-2. It scrapes every source that is on in Settings → Job sources. It also searches Threads posts.
+2. It scrapes every source that is on in Pengaturan → Situs loker. It also searches Threads posts.
 3. It re-checks the jobs from this run with `pnpm refilter`. It skips closed, old, and filtered postings. Then it fills in missing descriptions.
-4. It rates the new jobs with the assistant that is selected in Settings → AI models.
+4. It rates the new jobs with the assistant that is selected in Pengaturan → Asisten AI.
 5. It prints the count of new jobs per source and the best matches.
 
 The script skips step 4 in these cases:
@@ -72,7 +72,7 @@ Example: `pnpm hunt --within day -- --only jobstreet,glints`
 
 Firecrawl uses paid credits. The hunt script never turns it on.
 Keep Firecrawl off unless the user asks for it in this request.
-If the user asks, set it in Settings → Job sources with a credit limit. Set it back to off after the run.
+If the user asks, set it in Pengaturan → Situs loker with a credit limit. Set it back to off after the run.
 
 ## A source fails
 

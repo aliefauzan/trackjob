@@ -8,10 +8,12 @@ export async function GET(req: Request) {
   const denied = await guardExtension(req);
   if (denied) return denied;
 
-  const [applicant, jobs] = await Promise.all([
+  const [applicant, found] = await Promise.all([
     getConfig("applicant"),
-    repo.listJobs({ stages: EXTENSION_JOB_STAGES, sort: "recent", limit: 80 }),
+    repo.listJobs({ stages: EXTENSION_JOB_STAGES, sort: "recent", limit: 1000 }),
   ]);
+  // The ones you are about to send come first, both in the picker and when a page could be two jobs.
+  const jobs = found.sort((a, b) => EXTENSION_JOB_STAGES.indexOf(a.stage) - EXTENSION_JOB_STAGES.indexOf(b.stage));
   const pdfs = await repo.latestPdfs(jobs.map((job) => job.id));
   const pdfFor = (jobId: number, kind: "cv" | "cover_letter") =>
     fileHref(pdfs.find((doc) => doc.job_id === jobId && doc.kind === kind)?.pdf_path);

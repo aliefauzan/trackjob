@@ -24,6 +24,8 @@ export interface SentDefaults {
   pdf: boolean;
   salary: string;
   followUpDays: number;
+  /** Without anyone to write to, the follow-up never shows on Hari ini. */
+  hasContact: boolean;
 }
 
 /** What the "Sudah terkirim?" dialog starts with: the linked CV and the salary the assistant entered. */
@@ -36,6 +38,7 @@ export async function sentDefaults(jobId: number): Promise<SentDefaults | null> 
     pdf: pdfs.some((p) => p.kind === "cv"),
     salary: salaryAnswer(runs.get(jobId)?.answers ?? []),
     followUpDays: automation.followUpAfterDays,
+    hasContact: !!(job.contact_name || job.contact_email),
   };
 }
 

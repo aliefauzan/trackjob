@@ -5,7 +5,7 @@ import { ChipList } from "./fields";
 
 export type SkillOptions = { requested: { name: string; count: number }[]; common: string[] };
 
-/** Tick the skills you have that the portfolio does not show yet. Stored in tailoring.extraSkills. */
+/** Tick the skills you have that your CV does not show yet. Stored in tailoring.extraSkills. */
 export function SkillPicker({ options, value, onChange }: { options: SkillOptions; value: string[]; onChange: (v: string[]) => void }) {
   const same = (a: string) => (b: string) => a.toLowerCase() === b.toLowerCase();
   const toggle = (n: string) => onChange(value.some(same(n)) ? value.filter((v) => !same(n)(v)) : [...value, n]);

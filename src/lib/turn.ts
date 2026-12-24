@@ -5,15 +5,20 @@ export type TurnJob = Pick<JobRow, "stage" | "waiting_on" | "interview_at" | "ne
 /** An interview stays on the list for an hour after it starts: someone who is late still needs the link. */
 export const INTERVIEW_RUNS_MS = 60 * 60_000;
 
+/** The interview is still to come or runs now. With an offer in hand there is none left to prepare. */
+export const interviewAhead = (job: Pick<JobRow, "stage" | "interview_at">, now: Date): boolean =>
+  !!job.interview_at && ACTIVE_STAGES.includes(job.stage) && job.stage !== "offer" && Date.parse(job.interview_at) + INTERVIEW_RUNS_MS >= now.getTime();
+
 /**
  * Whose move is it on this application? "me" puts it on Hari ini; "them" keeps it out.
  * A value set by hand (or by the assistant) wins; otherwise these rules decide.
  */
 export function waitingOn(job: TurnJob, now: Date = new Date()): "me" | "them" {
   if (job.waiting_on) return job.waiting_on;
-  if (job.stage === "ready") return "me";
+  // An offer waits for an answer from the user.
+  if (job.stage === "ready" || job.stage === "offer") return "me";
   if (!ACTIVE_STAGES.includes(job.stage)) return "them";
-  if (job.interview_at && Date.parse(job.interview_at) + INTERVIEW_RUNS_MS >= now.getTime()) return "me";
+  if (interviewAhead(job, now)) return "me";
   const due = !!job.next_action_at && Date.parse(job.next_action_at) <= now.getTime();
   if (!due) return "them";
   // A follow-up without anyone to write to is not a task you can do.

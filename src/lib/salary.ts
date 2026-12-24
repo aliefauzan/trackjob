@@ -78,6 +78,8 @@ export function salaryPerMonthUsd(raw: string | null | undefined): number | null
   if (currency === "USD" && top >= 3_000_000) currency = "IDR";
 
   let usd = top * perMonth(text) * USD_PER[currency];
+  // "Rp 5.800.000 per hour" is a monthly wage with the wrong period picked: nobody pays USD 350+ an hour here.
+  if (perMonth(text) === 160 && top * USD_PER[currency] > 350) usd = top * USD_PER[currency];
   // No period given and over USD 30k "a month": it is a yearly figure ("£65,000 - £80,000").
   if (!PERIOD.test(text) && usd > 30_000) usd /= 12;
   return Math.round(usd);

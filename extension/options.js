@@ -17,17 +17,17 @@ $("save").addEventListener("click", async () => {
   try {
     origin = new URL($("url").value.trim()).origin;
   } catch {
-    return setStatus("Enter a full URL, like https://tj.example.com or http://127.0.0.1:3210", "error");
+    return setStatus("Isi alamat lengkap, misalnya http://127.0.0.1:3000 atau https://tj.example.com", "error");
   }
   // The extension needs host access to send your TrackJob session cookie with its requests.
   const granted = await chrome.permissions.request({ origins: [`${origin}/*`] });
-  if (!granted) return setStatus("Permission refused, so the extension can't talk to that TrackJob.", "error");
+  if (!granted) return setStatus("Izinnya ditolak, jadi extension nggak bisa nyambung ke TrackJob itu.", "error");
   await chrome.storage.sync.set({ baseUrl: origin });
   $("url").value = origin;
-  setStatus("Testing…");
+  setStatus("Lagi dites…");
   const ctx = await chrome.runtime.sendMessage({ type: "context" });
   if (ctx?.error) return setStatus(ctx.error, "error");
-  setStatus(`Connected${ctx.applicant?.fullName ? ` as ${ctx.applicant.fullName}` : ""}. ${ctx.jobs.length} job${ctx.jobs.length === 1 ? "" : "s"} available.`, "ok");
+  setStatus(`Tersambung${ctx.applicant?.fullName ? ` sebagai ${ctx.applicant.fullName}` : ""}. ${ctx.jobs.length} loker bisa dipilih.`, "ok");
 });
 
 $("all").addEventListener("change", async (e) => {

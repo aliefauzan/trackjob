@@ -5,13 +5,16 @@ const m = vi.hoisted(() => ({
   check: vi.fn(),
   run: vi.fn(),
   hasKey: vi.fn(async () => false),
+  search: {} as object,
+  setConfig: vi.fn<(key: string, value: unknown) => Promise<void>>(async () => {}),
   assistant: "claude",
 }));
 vi.mock("./llm/assistants", () => ({ lastAssistantStatus: m.last, checkAssistant: m.check, runAssistant: m.run }));
 vi.mock("./settings", async () => {
   const { configSchemas } = await vi.importActual<typeof import("./config")>("./config");
   return {
-    getConfig: async (key: keyof typeof configSchemas) => configSchemas[key].parse(key === "llm" ? { assistant: m.assistant } : {}),
+    getConfig: async (key: keyof typeof configSchemas) => configSchemas[key].parse(key === "llm" ? { assistant: m.assistant } : key === "search" ? m.search : {}),
+    setConfig: m.setConfig,
     getProfile: async () => ({ cv: null }),
     hasLlmApiKey: m.hasKey,
   };
@@ -19,7 +22,8 @@ vi.mock("./settings", async () => {
 vi.mock("./repo", () => ({ listAnswers: async () => [] }));
 vi.mock("./session-status", () => ({ readSessionStatus: () => ({}) }));
 
-import { setupSteps } from "./onboarding";
+import { applySourcePreset, setupSteps } from "./onboarding";
+import { REMOTE_BOARDS, type SearchConfig } from "./config";
 
 const first = async () => (await setupSteps())[0];
 
@@ -46,4 +50,11 @@ describe("setupSteps", () => {
     m.hasKey.mockResolvedValue(true);
     expect((await first()).done).toBe(true);
   });
+});
+
+it("the free preset brings back remote boards that were switched off one by one", async () => {
+  m.search = { remoteBoards: { enabled: false, sources: [] } };
+  const res = await applySourcePreset();
+  expect(res.sources).toContain("Remote boards");
+  expect((m.setConfig.mock.calls[0][1] as SearchConfig).remoteBoards).toMatchObject({ enabled: true, sources: [...REMOTE_BOARDS] });
 });

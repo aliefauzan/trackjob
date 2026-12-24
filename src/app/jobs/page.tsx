@@ -6,12 +6,13 @@ import { ApplyButton } from "@/components/apply-button";
 import { ActionButton, TaskButton } from "@/components/client";
 import { Popover, POPOVER_ITEM } from "@/components/popover";
 import { Banner, CompanyLogo, EmptyState, num, PageHead, Score, StageBadge, Tabs } from "@/components/ui";
-import { appliedRoleKeys, bestMatches, fitFor, roleKey } from "@/lib/best-matches";
+import { appliedRoleKeys, bestMatches, fitFor } from "@/lib/best-matches";
 import { FIRST_DIR, readQuery, readSort, SORT_KEYS, sortJobs, type SortKey } from "@/lib/job-sort";
 import { pay, place, skipReason } from "@/lib/job-text";
 import type { QuickFit } from "@/lib/quick-fit";
 import { activeRun } from "@/lib/hunt/store";
 import * as repo from "@/lib/repo";
+import { roleKey } from "@/lib/role-key";
 import { failureReason, taskFailed } from "@/lib/task-failure";
 import type { JobRow, Stage } from "@/lib/types";
 

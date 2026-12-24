@@ -2,7 +2,7 @@ import { z } from "zod";
 import { getConfig } from "../settings";
 import { cvSchema, matchSchema, prepSchema, tailorSchema, type Cv, type JobRow, type Match } from "../types";
 import { cv2Schema, requirementSpecSchema, type CheckResult, type Cv2, type RequirementSpec } from "../cv/cv2";
-import { BASE_EXAMPLES, declaredSkillsBlock, type PortfolioAssets } from "../cv/portfolio";
+import { BASE_EXAMPLES, declaredSkills, declaredSkillsBlock, type PortfolioAssets } from "../cv/portfolio";
 import {
   CONNECT_NOTE_MAX,
   OUTREACH_STEPS,
@@ -54,7 +54,7 @@ export async function candidateFactsBlock(): Promise<string> {
     a.yearsOfExperience && `Total years of experience (self-reported): ${a.yearsOfExperience}`,
     a.englishLevel && `English: ${a.englishLevel}`,
   ].filter((l): l is string => !!l);
-  if (!a.city && !a.willingToRelocate && !a.preferredLocations.length && !a.availableFrom && !a.englishLevel) return "";
+  if (!a.city && !a.willingToRelocate && !a.preferredLocations.length && !a.availableFrom && !a.englishLevel && !a.yearsOfExperience) return "";
   return `<candidate_facts>\n${lines.join("\n")}\n</candidate_facts>`;
 }
 
@@ -135,8 +135,8 @@ export async function scoreJob(job: JobRow, evidence: string): Promise<Match> {
 // ---------------------------------------------------------------------------
 
 export async function tailorForJob(job: JobRow, cv: Cv, match: Match | null) {
-  const [applicant, language, extra, candidateFacts] = await Promise.all([
-    getConfig("applicant"), languageRule(match), extraInstructions(), candidateFactsBlock(),
+  const [applicant, language, extra, candidateFacts, declared] = await Promise.all([
+    getConfig("applicant"), languageRule(match), extraInstructions(), candidateFactsBlock(), declaredSkills(),
   ]);
   return runWriting({
     schema: tailorSchema,
@@ -144,6 +144,7 @@ export async function tailorForJob(job: JobRow, cv: Cv, match: Match | null) {
 
 Honesty rules — these are absolute:
 - Use ONLY facts present in the master CV. Never add employers, titles, dates, degrees, certifications, metrics, tools, or skills that aren't there.
+- <declared_skills> (if given) are skills the candidate personally confirms. They may appear in the skills list, spelled the job's way. Never write bullets, projects, metrics or years of experience about them.
 - You MAY: rewrite the headline and summary for this role; reorder and rephrase bullets to foreground relevant work using the job's vocabulary where it truthfully applies; drop or shorten irrelevant bullets/projects; reorder and regroup skills so the relevant ones come first; choose which projects to include.
 - If the job asks for something the candidate lacks, leave it out. Do not imply it.
 - Keep dates, company names and job titles exactly as in the master CV.
@@ -164,7 +165,7 @@ ${language}${extra}`,
       email: applicant.email || cv.contact.email,
       phone: applicant.phone || cv.contact.phone,
       location: applicant.city || cv.contact.location,
-    })}\n</candidate_contact>${facts(candidateFacts)}`,
+    })}\n</candidate_contact>${facts(declared)}${facts(candidateFacts)}`,
     timeoutMs: 360_000,
   });
 }

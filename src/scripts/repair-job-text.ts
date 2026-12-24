@@ -3,7 +3,10 @@
  *   - garbled characters from Remote OK ("thatâs" -> "that’s"), any source,
  *   - Remote OK salaries: mark them yearly, and rupiah typed as USD -> IDR,
  *   - web-search results stored as raw JobPosting JSON -> the posting's own fields,
- *   - Threads titles with the next line's label glued on ("… Developer Location").
+ *   - Threads titles with the next line's label glued on ("… Developer Location"),
+ *   - posts titled by their greeting ("hi, tech job seekers!") -> the line that names the job,
+ *   - web-search results with the site as the employer -> the employer, place and date of the page,
+ *   - ad text stored several times over (nested divs), and character codes escaped twice.
  * Safe to run again: rows already fixed are left alone.
  *
  * Usage: pnpm repair:text [--dry]
@@ -11,17 +14,18 @@
 import nextEnv from "@next/env";
 import { closeDb, getDb } from "../lib/db";
 import { htmlToText } from "../lib/scraper/linkedin";
-import { jobPostingFromText, postTitle } from "../lib/scraper/sources";
-import { fixMojibake } from "../lib/text-repair";
+import { jobPostingFromText, postHeadline, postTitle } from "../lib/scraper/sources";
+import { webJobFields } from "../lib/scraper/web-job";
+import { fixDoubleEntities, fixMojibake } from "../lib/text-repair";
 
 nextEnv.loadEnvConfig(process.cwd());
 
-type Row = { id: number; source: string; title: string; company: string; location: string | null; description_html: string | null; description_text: string | null; salary: string | null; posted_at: string | null };
+type Row = { id: number; source: string; url: string; title: string; company: string; location: string | null; description_html: string | null; description_text: string | null; salary: string | null; posted_at: string | null };
 
 async function main() {
   const dry = process.argv.includes("--dry");
   const db = getDb();
-  const tally = { mojibake: 0, remoteokSalary: 0, jsonLd: 0, threadsTitle: 0 };
+  const tally = { mojibake: 0, remoteokSalary: 0, jsonLd: 0, postTitle: 0, webFields: 0, repeatedText: 0 };
   const save = async (id: number, patch: Partial<Row>) => {
     if (dry || !Object.keys(patch).length) return;
     await db`update jobs set ${db(patch as Record<string, unknown>)} where id = ${id}`;
@@ -44,10 +48,10 @@ async function main() {
   }
 
   // 2. Remote OK salaries come from yearly fields.
-  const pay = await db<Row[]>`select id, salary from jobs where source = 'remoteok' and salary ~ '^(USD|IDR) [0-9]' and salary not like '%/year'`;
+  const pay = await db<Row[]>`select id, salary from jobs where source = 'remoteok' and salary ~ '^(USD|IDR) [0-9]' and salary !~ '/(year|hour)$'`;
   for (const r of pay) {
     const top = Math.max(...(r.salary!.match(/[\d,]+/g) ?? []).map((n) => Number(n.replace(/,/g, "")) || 0));
-    const salary = `${top >= 3_000_000 ? r.salary!.replace(/^USD/, "IDR") : r.salary} /year`;
+    const salary = `${top >= 3_000_000 ? r.salary!.replace(/^USD/, "IDR") : r.salary} /${top < 500 ? "hour" : "year"}`;
     tally.remoteokSalary++;
     await save(r.id, { salary });
   }
@@ -70,14 +74,44 @@ async function main() {
     });
   }
 
-  // 4. Threads titles.
-  const posts = await db<Row[]>`select id, title from jobs where source = 'threads'`;
+  // 4. Titles of posts.
+  const posts = await db<Row[]>`select id, source, title, description_text from jobs where source in ('threads', 'linkedinpost')`;
   for (const r of posts) {
-    const title = postTitle(r.title);
+    const title = postHeadline(r.source === "threads" ? postTitle(r.title) : r.title, r.description_text ?? "").slice(0, 160);
     if (title !== r.title) {
-      tally.threadsTitle++;
+      tally.postTitle++;
       await save(r.id, { title });
     }
+  }
+
+  // 5. Employer, place and date of web-search results. Jobs you already acted on keep what you saw then.
+  const web = await db<Row[]>`
+    select id, url, title, company, location, description_text, posted_at from jobs
+    where source in ('agentreach', 'firecrawl') and stage in ('new', 'shortlisted', 'skipped')`;
+  for (const r of web) {
+    if (!URL.canParse(r.url)) continue;
+    const f = webJobFields(r, new URL(r.url).hostname.replace(/^www\./, ""), r.description_text ?? "");
+    const patch: Partial<Row> = {};
+    if (f.title !== r.title) patch.title = f.title;
+    if (f.company !== r.company) patch.company = f.company;
+    if (f.location && (!r.location || /^see post/i.test(r.location))) patch.location = f.location;
+    if (f.postedAt && !r.posted_at) patch.posted_at = f.postedAt;
+    if (!Object.keys(patch).length) continue;
+    tally.webFields++;
+    await save(r.id, patch);
+  }
+
+  // 6. Text repeated by nested divs, and double-escaped codes: read it again from the stored HTML.
+  const nested = await db<Row[]>`
+    select id, description_html, description_text from jobs
+    where description_html ~* '<div[^>]*>.*<div|&amp;#(\\d+|x[0-9a-f]+);' and source not in ('jobstreet', 'glints')`;
+  for (const r of nested) {
+    const html = fixDoubleEntities(r.description_html!);
+    const text = htmlToText(html);
+    // Only a clear case: the stored text is much longer than its own HTML says, or the codes were visible.
+    if (!text || (html === r.description_html && (r.description_text ?? "").length < text.length * 1.5)) continue;
+    tally.repeatedText++;
+    await save(r.id, { description_html: html, description_text: text });
   }
 
   console.log(`${dry ? "Would repair" : "Repaired"}: ${JSON.stringify(tally)}`);

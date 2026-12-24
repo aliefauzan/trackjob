@@ -131,7 +131,7 @@ Setiap kali diminta bikin/update CV untuk lowongan:
    Maks 2 halaman, maks 5 proyek, 2–3 bullet per proyek, maks 3 per pengalaman, bullet ≤ ~120 karakter.
 5. Jangan mengarang skill, tool, angka, atau pengalaman. Kata kunci lowongan hanya dipakai kalau benar.
 6. Cek: jumlah halaman di Docs ≤ 2, link masih bisa diklik, tidak ada sisa isi role lain.
-7. Simpan link tab ke kartu "CV in Google Docs" di halaman lowongan TrackJob.
+7. Simpan link tab ke bagian "CV yang dikirim" di halaman lowongan TrackJob.
 8. Jangan hapus/timpa tab lama, jangan bikin Google Doc baru, jangan submit lamaran.
 9. Laporkan: link tab, bullet/proyek yang dibuang, kata kunci lowongan yang tidak bisa diklaim.
 ```

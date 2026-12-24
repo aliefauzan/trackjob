@@ -39,7 +39,7 @@ export function People({ job, contacts, drafting }: { job: JobRow; contacts: Con
           </DialogButton>
         </div>
       </section>
-      {contacts.length === 0 && <p className="px-1 text-[14px] text-muted-foreground">Belum ada orangnya. Mulai dari HR atau calon atasan lo. AI bikin saran sapaannya, lo sendiri yang ngirim di LinkedIn.</p>}
+      {contacts.length === 0 && <p className="px-1 text-[14px] text-muted-foreground">{job.contact_name || job.contact_email ? `Kontak di Info: ${[job.contact_name, job.contact_email].filter(Boolean).join(", ")}. Tambahin orangnya di sini kalau mau dibikinin sapaan.` : "Belum ada orangnya. Mulai dari HR atau calon atasan lo. AI bikin saran sapaannya, lo sendiri yang ngirim di LinkedIn."}</p>}
       {contacts.map((c) => <ContactCard key={c.id} job={job} contact={c} drafting={drafting.includes(c.id)} />)}
     </div>
   );

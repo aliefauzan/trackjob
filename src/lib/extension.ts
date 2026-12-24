@@ -10,8 +10,8 @@ import type { Stage } from "./types";
 
 export const EXTENSION_HEADER = "x-trackjob-extension";
 
-/** Jobs the extension offers in its picker: the ones you're about to apply to or just did. */
-export const EXTENSION_JOB_STAGES: Stage[] = ["shortlisted", "ready", "applied", "screening"];
+/** Jobs the extension offers in its picker, in this order: the ones you're about to apply to or just did. */
+export const EXTENSION_JOB_STAGES: Stage[] = ["ready", "shortlisted", "applied", "screening"];
 
 /** Stages from which "Mark as applied" moves a job forward (never backwards from screening/offer). */
 export const PRE_APPLY_STAGES: Stage[] = ["new", "shortlisted", "ready"];
@@ -32,7 +32,7 @@ export function extensionRequestError(req: Request): string | null {
 export async function guardExtension(req: Request): Promise<Response | null> {
   const error = extensionRequestError(req);
   if (error) return Response.json({ error }, { status: 403 });
-  if (!(await getCurrentUser())) return Response.json({ error: "Log in to TrackJob first." }, { status: 401 });
+  if (!(await getCurrentUser())) return Response.json({ error: "Masuk ke TrackJob dulu." }, { status: 401 });
   return null;
 }
 

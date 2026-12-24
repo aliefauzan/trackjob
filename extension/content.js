@@ -168,7 +168,7 @@
   function fillText(field, answer) {
     const { el } = field;
     const numeric = el.type === "number" || el.inputMode === "numeric";
-    const value = numeric ? (String(answer).match(/\d+(\.\d+)?/)?.[0] ?? "") : String(answer);
+    const value = numeric ? M.numberText(answer) : String(answer);
     if (!value) return false;
     el.focus();
     setValue(el, value);
@@ -236,19 +236,19 @@
       const kind = M.fileKind(text, inputs.length === 1);
       if (!kind) continue;
       const url = kind === "cv" ? job?.cvPdf : job?.coverLetterPdf;
-      const label = kind === "cv" ? "CV" : "Cover letter";
+      const label = kind === "cv" ? "CV" : "Surat lamaran";
       const visibleTarget = isVisible(input) ? input : input.closest("label, div") ?? input;
       const needsYou = (question) => {
         summary.needsYou.push({ question, el: visibleTarget });
         mark(visibleTarget, NEEDS_YOU, question);
       };
       if (!url) {
-        needsYou(`${label} upload (no tailored PDF in TrackJob for this job)`);
+        needsYou(`Upload ${label} (belum ada PDF-nya di TrackJob buat loker ini)`);
         continue;
       }
       const res = await send({ type: "file", url });
       if (!res || res.error) {
-        needsYou(`${label} upload failed: ${res?.error ?? "no response"}`);
+        needsYou(`Upload ${label} gagal: ${res?.error ?? "nggak ada jawaban"}`);
         continue;
       }
       const bytes = Uint8Array.from(atob(res.base64), (c) => c.charCodeAt(0));
@@ -258,7 +258,7 @@
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
       summary.files.push(`${label}: ${res.name}`);
-      mark(visibleTarget, FILLED, `TrackJob attached ${res.name}`);
+      mark(visibleTarget, FILLED, `TrackJob ngelampirin ${res.name}`);
     }
   }
 
@@ -321,14 +321,14 @@
         else lastSent.set(item.question, item.previous);
         if (!pending.has(item.question)) pending.set(item.question, item.answer);
       }
-      return showSaved(`Couldn't save your answers to TrackJob: ${res?.error ?? "no response"}`);
+      return showSaved(`Jawaban lo gagal disimpan ke TrackJob: ${res?.error ?? "nggak ada jawaban"}`);
     }
     for (const q of res.profile ?? []) savedTo.profile.add(q);
     for (const q of res.bank ?? []) savedTo.bank.add(q);
     const parts = [];
-    if (savedTo.profile.size) parts.push(`${savedTo.profile.size} to Profile`);
-    if (savedTo.bank.size) parts.push(`${savedTo.bank.size} to Answer Bank`);
-    if (parts.length) showSaved(`✓ Saved your answers to TrackJob: ${parts.join(", ")}. Next time they fill themselves.`);
+    if (savedTo.profile.size) parts.push(`${savedTo.profile.size} ke Data diri`);
+    if (savedTo.bank.size) parts.push(`${savedTo.bank.size} ke Jawaban form`);
+    if (parts.length) showSaved(`✓ Jawaban lo kesimpan di TrackJob: ${parts.join(", ")}. Lain kali keisi sendiri.`);
   }
 
   // Leaving the page or submitting: send whatever is still waiting.
@@ -354,15 +354,15 @@
         @media (prefers-color-scheme: dark){.card{background:#0f172a;color:#e2e8f0;border-color:#334155}.note{color:#94a3b8;border-color:#1e293b}}
       </style>
       <div class="card" role="status">
-        <div class="head"><span>TrackJob Autofill</span><button title="Close" aria-label="Close">×</button></div>
+        <div class="head"><span>TrackJob Autofill</span><button title="Tutup" aria-label="Tutup">×</button></div>
         <div class="row ok"></div>
         <div class="files"></div>
         <div class="needs"></div>
         <div class="row ok saved" hidden></div>
-        <div class="note">Fill the orange fields and TrackJob remembers your answers. Review everything, then click Submit yourself. TrackJob never submits.</div>
+        <div class="note">Isi kolom yang oranye, TrackJob inget jawaban lo. Cek semuanya, lalu klik kirim sendiri. TrackJob nggak pernah ngirim.</div>
       </div>`;
     root.querySelector("button").onclick = () => host.remove();
-    root.querySelector(".ok").textContent = `✓ Filled ${summary.filled} field${summary.filled === 1 ? "" : "s"}`;
+    root.querySelector(".ok").textContent = `✓ ${summary.filled} kolom keisi`;
     const files = root.querySelector(".files");
     for (const f of summary.files) {
       const div = document.createElement("div");
@@ -374,7 +374,7 @@
       const needs = root.querySelector(".needs");
       const title = document.createElement("div");
       title.className = "row warn";
-      title.textContent = `● ${summary.needsYou.length} need${summary.needsYou.length === 1 ? "s" : ""} you (orange outline):`;
+      title.textContent = `● ${summary.needsYou.length} butuh lo (garis oranye):`;
       const list = document.createElement("ul");
       for (const item of summary.needsYou) {
         const li = document.createElement("li");
@@ -389,7 +389,7 @@
       if (summary.addedToBank) {
         const note = document.createElement("div");
         note.className = "note";
-        note.textContent = `${summary.addedToBank} new question${summary.addedToBank === 1 ? "" : "s"} saved to your TrackJob Answer Bank. Answer once, and next time it fills itself.`;
+        note.textContent = `${summary.addedToBank} pertanyaan baru masuk ke Jawaban form di TrackJob. Jawab sekali, lain kali keisi sendiri.`;
         needs.append(note);
       }
     }
@@ -418,7 +418,7 @@
     if (fields.length) {
       const questions = [...new Set(fields.map((f) => f.question))];
       const res = await send({ type: "answers", questions });
-      if (!res || res.error) return { frame: location.href, error: res?.error ?? "No response from TrackJob.", filled: 0, needsYou: [], files: [] };
+      if (!res || res.error) return { frame: location.href, error: res?.error ?? "TrackJob nggak jawab.", filled: 0, needsYou: [], files: [] };
       summary.addedToBank = res.addedToBank ?? 0;
 
       for (const field of fields) {
@@ -433,11 +433,11 @@
         const target = field.kind === "radio" ? field.el.closest("fieldset, [role=radiogroup], [role=group]") ?? field.radios[0] : field.el;
         if (ok) {
           summary.filled++;
-          mark(target, FILLED, "Filled by TrackJob. Check it.");
+          mark(target, FILLED, "Diisi TrackJob. Cek dulu.");
         } else {
           summary.needsYou.push({ question: field.question, el: target });
           watch(field);
-          mark(target, NEEDS_YOU, answer ? `TrackJob's answer "${answer}" didn't match an option` : "Not in your TrackJob Answer Bank yet");
+          mark(target, NEEDS_YOU, answer ? `Jawaban TrackJob "${answer}" nggak ada di pilihannya` : "Belum ada di Jawaban form TrackJob");
         }
       }
     }

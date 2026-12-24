@@ -1,5 +1,6 @@
-import { isApplyLost, isOpen } from "./apply-rules";
-import { INTERVIEW_RUNS_MS, waitingOn } from "./turn";
+import { canSend } from "./applications";
+import { isOpen } from "./apply-rules";
+import { interviewAhead, waitingOn } from "./turn";
 import type { ApplyRun, JobRow } from "./types";
 
 export interface TodayTask {
@@ -11,6 +12,19 @@ export interface TodayTask {
   /** When it was or is due; null = no date. */
   dueAt: string | null;
   action: { label: string; href: string; external?: boolean };
+  /** The assistant cannot go on without the user: this one is not ready to send yet. */
+  stuck?: boolean;
+}
+
+/** The same tasks per job, for `tj due`: what the user follows up, sends, or has to do for the assistant. */
+export function yourTurn(jobs: JobRow[], runs: Map<number, ApplyRun>, now: Date = new Date()): { followUps: JobRow[]; ready: JobRow[]; stuck: JobRow[] } {
+  const mine = jobs.filter((j) => waitingOn(j, now) === "me");
+  const ready = mine.filter((j) => j.stage === "ready");
+  return {
+    followUps: mine.filter((j) => j.stage !== "ready" && !interviewAhead(j, now)).sort((a, b) => (a.next_action_at ?? "9").localeCompare(b.next_action_at ?? "9")),
+    ready: ready.filter((j) => canSend(runs.get(j.id), now)),
+    stuck: ready.filter((j) => runs.get(j.id)?.status === "needs_you"),
+  };
 }
 
 const isHttp = (u: string | null) => !!u && /^https?:\/\//i.test(u);
@@ -26,20 +40,19 @@ export function todayTasks(jobs: JobRow[], runs: Map<number, ApplyRun>, now: Dat
     return run && isOpen(run.status) ? run : undefined;
   };
   const mine = jobs.filter((j) => waitingOn(j, now) === "me");
-  const ready = mine.filter((j) => {
-    const run = openRun(j);
-    return j.stage === "ready" && (!run || run.status === "ready" || isApplyLost(run, now));
-  });
+  const ready = mine.filter((j) => j.stage === "ready" && canSend(runs.get(j.id), now));
   const groups = new Map<string, TodayTask>();
 
   for (const job of mine) {
     const stuck = openRun(job)?.status === "needs_you" ? openRun(job) : undefined;
     if (job.stage === "ready" && !stuck) continue;
-    const coming = !!job.interview_at && Date.parse(job.interview_at) + INTERVIEW_RUNS_MS >= now.getTime();
+    const coming = interviewAhead(job, now);
     const base = stuck
       ? { title: stuck.needs ?? "Asisten butuh lo", detail: `Lamaran ${job.company}, ${job.title}`, action: { label: "Lanjutin lamaran", href: `/lamaran/kirim?job=${job.id}` } }
       : coming
       ? { title: `Siapin interview ${job.company}`, detail: job.title, action: { label: "Buka bahan interview", href: `/jobs/${job.id}?tab=prep` } }
+      : job.stage === "offer"
+        ? { title: `Balas offer dari ${job.company}`, detail: job.title, action: { label: "Tulis pesan", href: `/jobs/${job.id}?tab=messages` } }
       : job.stage === "applied"
         ? { title: `Follow-up ke ${job.company}`, detail: "Belum ada balasan sampai hari ini.", action: { label: "Tulis pesan", href: `/jobs/${job.id}?tab=messages` } }
         : job.interview_at && job.stage.startsWith("interview")
@@ -47,16 +60,18 @@ export function todayTasks(jobs: JobRow[], runs: Map<number, ApplyRun>, now: Dat
           : { title: `Cek kabar dari ${job.company}`, detail: job.title, action: { label: "Buka lamaran", href: `/jobs/${job.id}` } };
     const todo = stuck ? null : job.todo;
     const title = todo ?? base.title;
-    const dueAt = stuck ? null : coming ? job.interview_at : (job.next_action_at ?? job.interview_at);
+    // A date still to come is when to check again, not when this task is due: it is yours now.
+    const date = job.next_action_at ?? job.interview_at;
+    const dueAt = stuck ? null : coming ? job.interview_at : date && Date.parse(date) <= now.getTime() ? date : null;
     const key = `${job.company.toLowerCase()}|${title.toLowerCase()}`;
     const same = groups.get(key);
     if (same) {
       same.jobs.push(job);
       if (dueAt && (!same.dueAt || dueAt < same.dueAt)) same.dueAt = dueAt;
       same.detail = `${same.jobs.length} posisi`;
-      same.action = { label: "Buka lamaran", href: "/lamaran?view=list" };
+      same.action = { label: "Buka lamaran", href: `/lamaran?${new URLSearchParams({ view: "list", q: job.company })}` };
     } else {
-      groups.set(key, { jobs: [job], title, detail: todo ? `${job.company}, ${job.title}` : base.detail, dueAt, action: todo ? { label: "Buka lamaran", href: `/jobs/${job.id}` } : base.action });
+      groups.set(key, { jobs: [job], title, detail: todo ? `${job.company}, ${job.title}` : base.detail, dueAt, action: todo ? { label: "Buka lamaran", href: `/jobs/${job.id}` } : base.action, ...(stuck ? { stuck: true } : {}) });
     }
   }
 

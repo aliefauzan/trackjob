@@ -8,7 +8,8 @@ import type { TaskRow, TaskType } from "../lib/types";
 import type { MessageKind } from "../lib/llm/prompts";
 import { asStep } from "../lib/outreach";
 import * as huntTasks from "../lib/hunt/tasks";
-import { closeWorkerRuns } from "../lib/hunt/store";
+import { activeRun, closeWorkerRuns } from "../lib/hunt/store";
+import { fillLogos } from "../lib/logo-finder";
 import { scheduler } from "./schedules";
 
 nextEnv.loadEnvConfig(process.cwd());
@@ -151,6 +152,29 @@ for (let attempt = 1; ; attempt++) {
 log("TrackJob Supabase worker ready");
 setInterval(() => void tick().catch((error) => log(`Worker tick failed: ${(error as Error).message}`)), 1500);
 setInterval(() => void syncSchedules().catch((error) => log(`Scheduler sync failed: ${(error as Error).message}`)), 30_000);
+
+// Jobs come in from many places (hunts, an assistant, the extension, by hand), so logos are filled in here for all of
+// them. Never during a hunt: both read the same job sites.
+let findingLogos = false;
+const LOGO_EVERY_MS = 5 * 60_000;
+async function findLogos() {
+  if (findingLogos || [...running.values()].some((t) => HUNT_GROUP.includes(t))) return;
+  findingLogos = true;
+  try {
+    for (const ownerId of await repo.ownersWithJobs()) {
+      await runAsOwner(ownerId, async () => {
+        if (await activeRun()) return;
+        const r = await fillLogos();
+        if (r.borrowed || r.found) log(`Logos: ${r.found} found, ${r.borrowed} taken from another job of the same company, ${r.left} companies left`);
+      });
+    }
+  } finally {
+    findingLogos = false;
+  }
+}
+const logosNow = () => void findLogos().catch((error) => log(`Logos: ${(error as Error).message}`));
+setTimeout(logosNow, 20_000);
+setInterval(logosNow, LOGO_EVERY_MS);
 
 const shutdown = async () => {
   schedules.stop();

@@ -16,7 +16,7 @@ const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(
 export function prepStatus(job: PrepJob, now: Date): PrepStatus {
   const days = (iso: string) => Math.round((midnight(new Date(iso)) - midnight(now)) / DAY);
   const at = job.interview_at ? Date.parse(job.interview_at) : null;
-  if (at != null && at >= now.getTime()) {
+  if (at != null && at >= now.getTime() && job.stage !== "offer") {
     const d = days(job.interview_at!);
     const clock = new Date(at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
     const day = d === 0 ? "hari ini" : d === 1 ? "besok" : new Date(at).toLocaleDateString("id-ID", { day: "numeric", month: "short" });

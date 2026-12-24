@@ -119,10 +119,10 @@ export function AiSection({ initialLlm, initialTailoring, keySaved, skills }: { 
               </div>
             )}
           </fieldset>
-          <SettingRow title="Revisi CV otomatis" sub="Sampai semua syarat kebahas">
+          <SettingRow title="Revisi CV otomatis" sub={tailoring.portfolioDir.trim() ? "Sampai semua syarat kebahas" : "Cuma jalan kalau Folder portfolio di Lanjutan diisi"}>
             <NumberSelect label="Revisi CV otomatis" className="w-[170px]" values={[0, 1, 2, 3, 4, 5]} text={(n) => (n ? `Maksimal ${n} kali` : "Nggak direvisi")} value={tailoring.maxRevisions} onChange={(v) => setCv({ maxRevisions: v })} />
           </SettingRow>
-          <Disclosure title="Skill lain yang lo punya" sub={`${tailoring.extraSkills.length ? `${tailoring.extraSkills.length} dipilih` : "Belum ada yang dipilih"}. Buat yang belum kelihatan di portfolio`}>
+          <Disclosure title="Skill lain yang lo punya" sub={`${tailoring.extraSkills.length ? `${tailoring.extraSkills.length} dipilih` : "Belum ada yang dipilih"}. Buat yang belum kelihatan di CV`}>
             <SkillPicker options={skills} value={tailoring.extraSkills} onChange={(v) => setCv({ extraSkills: v })} />
           </Disclosure>
         </Rows>

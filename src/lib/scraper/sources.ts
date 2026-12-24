@@ -1,7 +1,9 @@
+import { usableLogo } from "../company-logo";
 import { execFile } from "node:child_process";
 import { type ExtraSource, type ExtraSourcesConfig, type SearchConfig } from "../config";
 import type { NodeId } from "../hunt/types";
 import { agoToTimestamp, htmlToText } from "./linkedin";
+import { isClosedPage, isListPage, webJobFields } from "./web-job";
 
 /**
  * Extra job sources beyond LinkedIn and the remote boards.
@@ -151,7 +153,7 @@ export function mapJobStreet(j: Record<string, unknown>, query: string): SourceJ
     url: `https://id.jobstreet.com/job/${id}`,
     title,
     company: str(j.companyName) || str(employer.name) || str(advertiser.description),
-    company_logo: null,
+    company_logo: usableLogo(str(((j.branding ?? {}) as Record<string, unknown>).serpLogoUrl)),
     location,
     employment_type: workTypes[0] || null,
     description_html: html,
@@ -175,6 +177,8 @@ export interface JobStreetCard {
   bullets: string[];
   /** Relative date in Indonesian, e.g. "2 menit yang lalu", "3 hari yang lalu", "30+ hari yang lalu". */
   ago: string;
+  /** Only some advertisers have one. */
+  logo?: string | null;
 }
 
 const JS_UNIT_MS: Record<string, number> = { menit: 60e3, jam: 3600e3, hari: 86400e3, minggu: 7 * 86400e3, bulan: 30 * 86400e3 };
@@ -205,7 +209,7 @@ export function mapJobStreetCard(c: JobStreetCard, query: string, now = Date.now
     url: `https://id.jobstreet.com/job/${c.id}`,
     title: c.title,
     company: c.company,
-    company_logo: null,
+    company_logo: usableLogo(c.logo),
     location: remote ? `Remote · ${place}` : place,
     employment_type: null,
     description_html: html,
@@ -231,6 +235,7 @@ const READ_JOBSTREET_CARDS = `(() => {
       teaser: one("jobShortDescription"),
       bullets: Array.from(a.querySelectorAll("ul li")).map(text).filter(Boolean),
       ago: one("jobListingDate"),
+      logo: ((a.querySelector('img[src*="branding-gateway"]') || {}).src) || null,
     };
   });
 })()`;
@@ -375,7 +380,7 @@ export function mapGlintsCard(c: GlintsCard, query: string, now = new Date()): S
     url,
     title: c.title,
     company: c.company,
-    company_logo: c.logo,
+    company_logo: usableLogo(c.logo),
     location: remote ? `Remote · ${place}` : hybrid ? `${place} (hybrid)` : place,
     employment_type: tags.find((t) => /full-time|contract|internship|freelance|part-time/i.test(t)) ?? null,
     description_html: `<ul>${tags.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>`,
@@ -490,6 +495,23 @@ export function postTitle(line: string): string {
   return t || line.trim();
 }
 
+const POST_ROLE = /engineers?\b|engineering intern|developer|programmer|devops|\bsre\b|full-?\s?stack|back-?end|front-?end|data (analyst|scientist)|\bqa\b|\bit (support|staff)/i;
+const ROLE_LABEL = /^(?:open |job )?(?:positions?|roles?|posisi|job title)\s*:\s*/i;
+
+/**
+ * The line of a post that names the job, for posts that open with a greeting ("hi, tech job seekers! ♡",
+ * "🚀 WE'RE HIRING!"). The opening line stays when it names a role itself, or when no line does.
+ */
+export function postHeadline(opening: string, text: string): string {
+  if (POST_ROLE.test(opening) && !/https?:/i.test(opening)) return opening;
+  // NFKC turns styled letters ("𝗥𝗼𝗹𝗲") into plain ones; leading emoji and bullets go.
+  const lead = (l: string) => l.replace(/^[^\p{L}\p{N}(]+/u, "").replace(/[*\s]+$/, "");
+  const lines = text.split("\n").map((l) => lead(l.normalize("NFKC")));
+  const named = lines.filter((l) => l.length <= 140 && POST_ROLE.test(l) && !/https?:|#\w+ #/i.test(l));
+  const best = named.find((l) => ROLE_LABEL.test(l)) ?? named[0];
+  return best ? lead(best.replace(ROLE_LABEL, "")) : opening;
+}
+
 export function mapThreads(r: WebResult, query: string): SourceJob | null {
   const m = /threads\.(?:com|net)\/@([^/]+)\/post\/([^/?#]+)/.exec(r.url);
   if (!m) return null;
@@ -499,7 +521,7 @@ export function mapThreads(r: WebResult, query: string): SourceJob | null {
     source: "threads",
     external_id: m[2],
     url: urlKey(r.url),
-    title: postTitle(firstLine).slice(0, 140) || "Threads post",
+    title: postHeadline(postTitle(firstLine), text).slice(0, 140) || "Threads post",
     company: `@${m[1]}`,
     company_logo: null,
     location: "See post",
@@ -552,8 +574,10 @@ export function threadsPostedAt(shortcode: string): string | null {
   return new Date(ms).toISOString();
 }
 
+/** Sites with the same few roles under the name of many large employers, in towns where those have no such office. */
+const UNTRUSTED = /(^|\.)(hine-crull-cared-exiler\.com)$/i;
 /** Hosts that already have their own source: their results would only be duplicates. */
-const COVERED = /(^|\.)(linkedin\.com|glints\.com|jobstreet\.com|kalibrr\.com|kalibrr\.id|remotive\.com|remoteok\.com|himalayas\.app|weworkremotely\.com|google\.com)$/;
+const COVERED = /(^|\.)(linkedin\.com|glints\.com|jobstreet\.com|kalibrr\.com|kalibrr\.id|remotive\.com|remoteok\.com|himalayas\.app|weworkremotely\.com|techinasia\.com|dealls\.com|google\.com)$/;
 
 /**
  * Some pages come back from web search as their schema.org JobPosting JSON instead of text
@@ -617,12 +641,13 @@ export function mapWeb(r: WebResult, source: "firecrawl" | "agentreach", query: 
   } catch {
     return null;
   }
-  if (COVERED.test(host)) return null;
+  if (COVERED.test(host) || UNTRUSTED.test(host)) return null;
   // Career landing pages and articles name no role: not a posting.
-  if (!ROLE.test(r.title)) return null;
-  const { title, company } = splitTitle(r.title, r.url);
-  if (!title) return null;
+  if (!ROLE.test(r.title) || isListPage(r.title) || isClosedPage(r.description)) return null;
+  const split = splitTitle(r.title, r.url);
+  if (!split.title) return null;
   const jp = jobPostingFromText(r.description);
+  const { title, company, location, postedAt: pagePostedAt } = webJobFields(split, host.replace(/^www\./, ""), jp ? "" : r.description);
   const text = jp ? htmlToText(jp.html).slice(0, 6000) : r.description.slice(0, 6000);
   return {
     source,
@@ -631,11 +656,11 @@ export function mapWeb(r: WebResult, source: "firecrawl" | "agentreach", query: 
     title: (jp?.title || title).slice(0, 140),
     company: (jp?.company || company).slice(0, 120),
     company_logo: null,
-    location: jp?.location || "See posting",
+    location: jp?.location || location || "See posting",
     employment_type: null,
     description_html: jp ? jp.html : `<p>${escapeHtml(text).replace(/\n+/g, "</p><p>")}</p>`,
     description_text: text,
-    posted_at: jp?.postedAt ?? postedAt,
+    posted_at: jp?.postedAt ?? pagePostedAt ?? postedAt,
     salary: null,
     tags: [],
     query,

@@ -119,6 +119,18 @@ describe("ingestSourceJobs", () => {
     expect(stats.boards?.jobstreet).toEqual({ fetched: 6, matched: 4, inserted: 1, skipped: 1 });
   });
 
+  it("keeps software roles a board gave for the search, not every full-time job", async () => {
+    const { reporter } = memoryReporter();
+    const titles = ["Teknisi AC", "Site Supervisor", "Web Developer", "QA Tester"];
+    const at = { cfg, keywords: ["Full Stack Developer", "Site Reliability Engineer"], reporter, runId: 7 };
+    await ingestSourceJobs("glints", titles.map((title) => job({ source: "glints", external_id: title, title, tags: ["Full-Time"] })), { ...at, stats: newStats() });
+    expect(repo.insertJob.mock.calls.map(([j]) => j.title)).toEqual(["Web Developer", "QA Tester"]);
+    repo.insertJob.mockClear();
+    // A career board lists all jobs of the company: there only your keywords count.
+    await ingestSourceJobs("ats", [job({ source: "lever", title: "Web Developer" })], { ...at, stats: newStats() });
+    expect(repo.insertJob).not.toHaveBeenCalled();
+  });
+
   it("counts a posting outside the window as filtered", async () => {
     const { reporter, events } = memoryReporter();
     const stats = newStats();

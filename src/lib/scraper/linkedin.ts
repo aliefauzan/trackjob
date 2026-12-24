@@ -1,4 +1,5 @@
 import * as cheerio from "cheerio";
+import { usableLogo } from "../company-logo";
 import type { SearchConfig } from "../config";
 
 /**
@@ -98,7 +99,7 @@ export async function searchPage(keywords: string, location: string, cfg: Search
       title: clean(card.find(".base-search-card__title").text()),
       company: clean(card.find(".base-search-card__subtitle").text()),
       companyUrl: card.find(".base-search-card__subtitle a").attr("href")?.split("?")[0] ?? null,
-      companyLogo: card.find("img").attr("data-delayed-url") ?? null,
+      companyLogo: usableLogo(card.find("img").attr("data-delayed-url")),
       location: clean(card.find(".job-search-card__location").text()) || null,
       postedAt: (postedAgo && agoToTimestamp(postedAgo)) || (card.find("time").attr("datetime") ?? null),
       postedAgo,
@@ -190,8 +191,9 @@ export function agoToTimestamp(text: string, now: Date = new Date()): string | n
 /** Turn block-level tags into newlines so the plain text keeps its structure for the LLM. */
 export function htmlToText(html: string): string {
   const textHtml = html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|li|ul|ol|h\d|div)>/gi, "\n").replace(/<li[^>]*>/gi, "• ");
+  // The body, not every "div": an ad with nested divs would come out once per level.
   return cheerio
-    .load(`<div>${textHtml}</div>`)("div")
+    .load(textHtml)("body")
     .text()
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -199,7 +201,9 @@ export function htmlToText(html: string): string {
 }
 
 function clean(s: string): string {
-  return s.replace(/\s+/g, " ").trim();
+  // Some employers' titles arrive escaped twice: "Cloud Engineer &#8211; Jakarta".
+  const plain = s.replace(/&(?:amp;)?#(\d{2,5});/g, (_, n) => String.fromCharCode(Number(n)));
+  return plain.replace(/\s+/g, " ").trim();
 }
 
 export function sleep(ms: number) {

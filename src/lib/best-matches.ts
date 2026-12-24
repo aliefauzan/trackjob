@@ -2,6 +2,7 @@ import { cache } from "react";
 import { getConfig, getProfile } from "./settings";
 import * as repo from "./repo";
 import { quickFit, skillTokens, type QuickFit, type QuickFitContext } from "./quick-fit";
+import { roleKey } from "./role-key";
 import { STAGES, type JobRow, type Stage } from "./types";
 
 /** Places that count as "home" when the searches target Indonesia (job boards rarely add the country). */
@@ -47,13 +48,6 @@ export type RankedJob = JobRow & { fit: QuickFit; rank: number };
 /** The score a job is ranked by: the AI rating when there is one, else the instant estimate. */
 export function rankScore(job: JobRow, fit: QuickFit) {
   return job.score ?? fit.score;
-}
-
-/** Same role at the same company, ignoring "PT", "Limited", punctuation and case. */
-export function roleKey(job: Pick<JobRow, "title" | "company">) {
-  const company = job.company.toLowerCase().replace(/\b(pt|tbk|ltd|limited|inc|llc|corp|co)\b\.?/g, "").replace(/[^\p{L}\p{N}]+/gu, "");
-  const title = job.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-  return `${company}|${title}`;
 }
 
 /** Stages after the decision to apply: a repost of one of these is not a new match. */

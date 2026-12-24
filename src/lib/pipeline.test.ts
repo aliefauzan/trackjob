@@ -38,7 +38,7 @@ vi.mock("./repo", () => ({
 }));
 vi.mock("./scraper/linkedin", () => ({ searchPage: async () => [], fetchDetail: vi.fn(), politeDelay: async () => {}, RateLimitedError: class extends Error {} }));
 vi.mock("./scraper/sources", () => ({ fetchExtraSources: async () => {} }));
-vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, portfolioEvidence: vi.fn() }));
+vi.mock("./cv/portfolio", () => ({ loadPortfolio: async () => null, declaredSkills: async () => "<declared_skills>Terraform</declared_skills>", portfolioEvidence: vi.fn() }));
 vi.mock("./llm/prompts", () => ({ scoreJob: m.scoreJob, cvToText: () => "cv", tailorForJob: m.tailorForJob }));
 vi.mock("./notify", () => ({ notifyQueue: async () => {} }));
 
@@ -123,6 +123,11 @@ describe("runPipeline without a working assistant", () => {
 });
 
 describe("scoreJobs", () => {
+  it("counts the skills ticked in the settings, also without a portfolio folder", async () => {
+    await scoreJobs(() => {}, [1]);
+    expect(m.scoreJob).toHaveBeenCalledWith(expect.anything(), "cv\n\n<declared_skills>Terraform</declared_skills>");
+  });
+
   it("makes the first call alone, then three at a time", async () => {
     m.listJobs.mockResolvedValue(Array.from({ length: 7 }, (_, i) => ({ id: i + 1, title: "t", company: "c", stage: "new" })));
     let running = 0;

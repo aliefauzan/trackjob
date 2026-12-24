@@ -200,7 +200,7 @@ Stages: `new`, `shortlisted`, `ready`, `applied`, `screening`, `assessment`, `in
 | `--next <n>` | Follow up in n working days. `0` sets no follow-up |
 | `--interview "2026-12-18 14:45"` | Interview time, local time |
 
-A move to `applied` sets a follow-up in 7 working days when the job has no follow-up date.
+A move to `applied` sets a follow-up (7 working days, or the number in Pengaturan → Otomatis) when the job has no follow-up date.
 A move to `rejected`, `skipped` or `accepted` clears the follow-up date.
 A move out of `ready` closes the open run of the assistant (see `apply`): `sent` when the application went out, `stopped` when it was called off.
 
@@ -227,7 +227,7 @@ Example: `pnpm tj set 412 contact_name="Recruiter Name" next_action_note="Follow
 | `--stage <s>` | Start stage (default `new`) |
 | `--note <n>` | Where the job came from |
 | `--desc-file <f>` | Text file with the job description |
-| `--posted <date>` | Posting date. The code reads it, but the usage text does not list it |
+| `--posted <date>` | Posting date |
 
 Your filters do not skip a job that you add by hand. The command prints a note if they would.
 
@@ -235,7 +235,7 @@ Example: `pnpm tj add --url https://example.com/jobs/1 --title "Backend Engineer
 
 ### due
 
-`pnpm tj due` prints upcoming interviews, follow-ups that are due, and jobs in stage `ready`.
+`pnpm tj due` prints the same work as the page Hari ini: upcoming interviews, follow-ups that are due, applications where the assistant needs you, and applications that are not sent yet. The last line counts applications without a reply that have nobody to write to.
 
 Example: `pnpm tj due --json`
 
@@ -281,7 +281,7 @@ Example: `pnpm tj answers import ~/answers.json`
 
 ### applicant
 
-`pnpm tj applicant` prints Profile → Applicant details. `pnpm tj applicant key=value…` changes them.
+`pnpm tj applicant` prints Profil dan CV → Data diri. `pnpm tj applicant key=value…` changes them.
 
 Keys: `fullName`, `email`, `phone`, `city`, `linkedinUrl`, `githubUrl`, `portfolioUrl`, `expectedSalary`, `noticePeriod`, `yearsOfExperience`, `willingToRelocate`, `preferredLocations`, `availableFrom`, `englishLevel`.
 `preferredLocations` is a comma-separated list. `willingToRelocate` accepts `1`, `true`, `yes` or `on`.
@@ -300,7 +300,7 @@ Example: `pnpm tj assistant codex`
 `pnpm tj sources` prints the source switches. `pnpm tj sources name=on|off…` changes them.
 
 Names: `kalibrr`, `jobstreet`, `glints`, `gigs`, `web`, `threads`, `remote`, `ats`, `dealls`, `techinasia`, `karirhub`, `mycareersfuture`, `session-threads`, `session-linkedin`.
-`ats` is the "Company career boards" source. `session-threads` and `session-linkedin` are the logins under "Accounts for blocked searches".
+`ats` is "Situs karier perusahaan". `session-threads` and `session-linkedin` are the logins under "Akun buat situs yang minta login".
 
 Example: `pnpm tj sources dealls=on session-linkedin=off`
 
@@ -369,6 +369,7 @@ Example: `pnpm tj mail add --company Example --summary "Interview invitation" --
 ### docs
 
 `pnpm tj docs` prints where CVs are kept, the address of the CV Google Doc, and what the assistant last saw in it.
+`pnpm tj logos [--limit 40]` finds missing company logos now, only on the page that the job itself comes from. The worker does this by itself, a few companies every 5 minutes. A company whose page shows no logo keeps its initials.
 `pnpm tj docs link <link>` saves which Google Doc holds the CVs. Copy the address with the tab of the full CV open.
 `pnpm tj docs set <file.json>` saves what the assistant saw. TrackJob cannot open the document, and it warns when the document is almost full (100 tabs).
 

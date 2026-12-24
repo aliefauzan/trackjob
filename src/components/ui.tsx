@@ -1,3 +1,4 @@
+import { usableLogo } from "@/lib/company-logo";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, ChevronsUpDown, TriangleAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -326,8 +327,9 @@ export function CompanyLogo({ src, name, size = 36 }: { src: string | null; name
       {initials}
     </div>
   );
-  // Some boards save their own placeholder as "images/default-company-logo.webp", which is no address here.
-  return src && /^https?:\/\//i.test(src) ? <LogoImage src={src} size={size} radius={radius}>{box}</LogoImage> : box;
+  // "/sites/…" is one of our own files. A job site's stand-in for "no logo" says less than the initials.
+  const logo = src?.startsWith("/") ? src : usableLogo(src);
+  return logo ? <LogoImage src={logo} size={size} radius={radius}>{box}</LogoImage> : box;
 }
 
 /** A tappable row inside a grouped list. */

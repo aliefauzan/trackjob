@@ -82,6 +82,17 @@
     return i;
   };
 
+  /**
+   * The number to type into a field that takes digits only. "+62 812-0000-1" and "Rp 12.000.000"
+   * are one number with separators, "3.71 / 4.00" and "2 years" start with one. Empty when there is none.
+   */
+  const numberText = (answer) => {
+    const s = String(answer ?? "");
+    if (/^\s*\+?\d[\d\s().-]{7,}$/.test(s) && !/\s-\s|^\s*\d{4}-\d\d-\d\d|\d\.\d{1,2}\b(?!\.)/.test(s)) return s.replace(/\D/g, "");
+    const m = s.match(/\d+(?:[.,]\d{3})+(?!\d)|\d+(?:[.,]\d+)?/)?.[0] ?? "";
+    return /[.,]\d{3}(?!\d)/.test(m) ? m.replace(/[.,]/g, "") : m.replace(",", ".");
+  };
+
   /** Which PDF a file input wants, from its label/name/id/accept text. */
   const fileKind = (text, onlyFileInput) => {
     const t = norm(text);
@@ -148,5 +159,5 @@
     return scored[0]?.job ?? null;
   };
 
-  globalThis.TrackJobMatch = { norm, cleanLabel, humanizeName, autocompleteLabel, isPlaceholderOption, pickOption, fileKind, matchJob, linkedinJobId };
+  globalThis.TrackJobMatch = { norm, cleanLabel, humanizeName, autocompleteLabel, isPlaceholderOption, pickOption, numberText, fileKind, matchJob, linkedinJobId };
 })();

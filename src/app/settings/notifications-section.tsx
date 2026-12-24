@@ -4,7 +4,8 @@ import { Loader2 } from "lucide-react";
 import { useState, useTransition } from "react";
 import { lookupTelegramChatId, testTelegram } from "@/app/actions";
 import { Toggle } from "@/components/modal";
-import { Chip, CompanyLogo, SettingRow } from "@/components/ui";
+import { SiteLogo } from "@/components/site-logo";
+import { Chip, SettingRow } from "@/components/ui";
 import type { NotifyConfig } from "@/lib/config";
 import { saveSection } from "./actions";
 import { CardSection, CheckButton, Disclosure, Rows } from "./fields";
@@ -42,7 +43,7 @@ export function NotificationsSection({ initial }: { initial: NotifyConfig }) {
     >
       <section className="card p-5 lg:p-6">
         <div className="flex items-center gap-3.5">
-          <CompanyLogo src="/sites/telegram.png" name="Telegram" size={48} />
+          <SiteLogo name="Telegram" size={48} />
           <div className="min-w-0 flex-1">
             <h2 className="h-section">Telegram</h2>
             <p className="text-[14px] leading-5 text-muted-foreground">{!connected ? "Belum disambungkan" : cfg.enabled ? "Nyala" : "Tersambung, tapi mati"}</p>
@@ -89,7 +90,7 @@ export function NotificationsSection({ initial }: { initial: NotifyConfig }) {
       <CardSection title="Kabarin gw soal">
         <Rows>
           {/* The only thing TrackJob sends today, so it follows the Telegram switch. */}
-          <SettingRow title="Lamaran siap dicek" sub="Setelah pencarian selesai dan CV jadi">
+          <SettingRow title="Lamaran siap dicek" sub="Setelah pencarian terjadwal selesai dan CV-nya jadi">
             <Chip tone={cfg.enabled && connected ? "green" : "gray"}>{cfg.enabled && connected ? "Dikirim" : "Nggak dikirim"}</Chip>
           </SettingRow>
         </Rows>

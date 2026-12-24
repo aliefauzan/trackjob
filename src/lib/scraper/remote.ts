@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 import { BOARD_LABEL, REMOTE_BOARDS, type RemoteBoard, type RemoteBoardsConfig, type SearchConfig } from "../config";
 import { htmlToText } from "./linkedin";
-import { fixMojibake } from "../text-repair";
+import { fixDoubleEntities, fixMojibake } from "../text-repair";
 
 /**
  * International remote job boards with public APIs / RSS feeds. No login, one
@@ -49,8 +49,9 @@ const money = (min: unknown, max: unknown, cur = "USD") => {
   // Posters sometimes type rupiah into a USD field: no job pays USD 3M+ a year.
   if (cur === "USD" && Math.max(a, b) >= 3_000_000) cur = "IDR";
   const f = (x: number) => x.toLocaleString("en-US");
-  return a && b ? `${cur} ${f(a)}–${f(b)}` : `${cur} ${f(a || b)}`;
+  return a && b && a !== b ? `${cur} ${f(a)}–${f(b)}` : `${cur} ${f(a || b)}`;
 };
+const PERIOD: Record<string, string> = { annual: "year", yearly: "year", monthly: "month", weekly: "week", daily: "day", hourly: "hour" };
 
 // --- Boards -----------------------------------------------------------------
 
@@ -89,11 +90,11 @@ async function remoteok(): Promise<RemoteJob[]> {
       company_logo: str(j.company_logo || j.logo) || null,
       region: fixMojibake(str(j.location)),
       employment_type: null,
-      description_html: fixMojibake(str(j.description)),
-      description_text: htmlToText(fixMojibake(str(j.description))),
+      description_html: fixDoubleEntities(fixMojibake(str(j.description))),
+      description_text: htmlToText(fixDoubleEntities(fixMojibake(str(j.description)))),
       posted_at: iso(j.date ?? j.epoch),
-      // Remote OK's salary fields are yearly.
-      salary: money(j.salary_min, j.salary_max)?.concat(" /year") ?? null,
+      // Remote OK's salary fields are yearly, but some posters type an hourly rate: nobody earns USD 32 a year.
+      salary: money(j.salary_min, j.salary_max)?.concat(Math.max(Number(j.salary_min) || 0, Number(j.salary_max) || 0) < 500 ? " /hour" : " /year") ?? null,
       tags: Array.isArray(j.tags) ? j.tags.map(str) : [],
     }));
 }
@@ -118,7 +119,7 @@ async function himalayas(keywords: string[]): Promise<RemoteJob[]> {
         description_html: str(j.description),
         description_text: htmlToText(str(j.description)),
         posted_at: iso(j.pubDate),
-        salary: money(j.minSalary, j.maxSalary, str(j.currency) || "USD"),
+        salary: money(j.minSalary, j.maxSalary, str(j.currency) || "USD")?.concat(PERIOD[str(j.salaryPeriod)] ? ` /${PERIOD[str(j.salaryPeriod)]}` : "") ?? null,
         tags: [...(Array.isArray(j.categories) ? j.categories.map(str) : []), ...(Array.isArray(j.seniority) ? j.seniority.map(str) : [])],
       });
     }
@@ -137,7 +138,7 @@ async function weworkremotely(): Promise<RemoteJob[]> {
       const item = $(el);
       const full = str(item.find("title").first().text());
       const i = full.indexOf(":");
-      const html = str(item.find("description").first().text());
+      const html = fixDoubleEntities(str(item.find("description").first().text()));
       const link = str(item.find("link").first().text()) || str(item.find("guid").first().text());
       out.push({
         source: "weworkremotely",
@@ -165,15 +166,20 @@ async function weworkremotely(): Promise<RemoteJob[]> {
 /** Words that say nothing about the role, ignored when matching keywords. */
 const GENERIC = new Set(["developer", "engineer", "programmer", "dev", "intern", "internship", "junior", "senior", "remote", "and", "the", "of"]);
 
-/** Job matches if its title or tags contain any core word of any keyword ("Flutter Developer" → flutter). */
+/**
+ * Job matches if its title or tags contain every core word of a keyword ("Flutter Developer" → flutter).
+ * Every, not any: "Site Reliability Engineer" must not match "Site Supervisor", nor "Full Stack" a
+ * "Full-Time" tag.
+ */
 export function matchesKeywords(job: Pick<RemoteJob, "title" | "tags">, keywords: string[]): boolean {
   const hay = ` ${[job.title, ...job.tags].join(" ").toLowerCase().replace(/[^a-z0-9+#.]+/g, " ")} `;
   const norm = (w: string) => w.replace(/[-\s]/g, "");
   const hayNorm = norm(hay);
   return keywords.some((k) => {
     const words = k.toLowerCase().split(/[^a-z0-9+#.]+/).filter((w) => w && !GENERIC.has(w));
-    // "Fullstack" should match "Full-Stack"/"full stack" too.
-    return words.some((w) => hay.includes(` ${w} `) || (w.length > 4 && hayNorm.includes(norm(w))));
+    // "Fullstack" should match "Full-Stack"/"full stack" too, and the other way round.
+    if (words.length > 1 && hay.includes(` ${words.join("")} `)) return true;
+    return words.length > 0 && words.every((w) => hay.includes(` ${w} `) || (w.length > 4 && hayNorm.includes(norm(w))));
   });
 }
 

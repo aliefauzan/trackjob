@@ -329,7 +329,7 @@ export type CvDocsConfig = z.infer<typeof cvDocsConfigSchema>;
 export const DOCS_TAB_LIMIT = 100;
 export const DOCS_TAB_WARN = 95;
 
-/** Telegram ping when the pipeline leaves new applications in the Approval Queue. */
+/** Telegram ping when the scheduled search leaves new applications to send. */
 export const notifyConfigSchema = z.object({
   enabled: z.boolean().default(false),
   /** From @BotFather. */
@@ -356,9 +356,12 @@ export type RemoteBoard = (typeof REMOTE_BOARDS)[number];
 export type ExtraSourcesConfig = z.infer<typeof extraSourcesSchema>;
 
 /** Display name for a job's `source` column. */
+/** Sources that are not a site with a name of its own, in the app's words. */
+const SOURCE_NAME: Record<string, string> = { linkedin: "LinkedIn", agentreach: "Pencarian web", web: "Pencarian web", firecrawl: "Pencarian web (Firecrawl)", linkedinpost: "Postingan LinkedIn", n8n: "Forum n8n", manual: "Ditambah manual", duet: "Claude Duet" };
+
 export function sourceLabel(source: string): string {
-  if (source === "linkedin") return "LinkedIn";
   return (
+    SOURCE_NAME[source] ??
     (BOARD_LABEL as Record<string, string>)[source] ??
     (EXTRA_SOURCE_LABEL as Record<string, string>)[source] ??
     source.charAt(0).toUpperCase() + source.slice(1)

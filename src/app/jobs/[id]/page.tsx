@@ -12,9 +12,9 @@ import { Banner, Chip, CompanyLogo, due, EmptyState, Facts, fmtDate, fmtDateTime
 import { isOpen, latestApplyRuns, listMail } from "@/lib/apply-runs";
 import { fitFor } from "@/lib/best-matches";
 import { sourceLabel } from "@/lib/config";
-import { eventLine, fitTag, jobLevel, jobType, pay, place, skipReason } from "@/lib/job-text";
+import { eventLine, fitTag, foundVia, jobLevel, jobType, pay, place, skipReason } from "@/lib/job-text";
 import { upgradeMarkdown } from "@/lib/markdown-html";
-import { nextStep, type NextStep } from "@/lib/next-step";
+import { infoNotes, nextStep, type NextStep } from "@/lib/next-step";
 import type { QuickFit } from "@/lib/quick-fit";
 import * as repo from "@/lib/repo";
 import { sanitizeJobHtml } from "@/lib/sanitize-html";
@@ -182,7 +182,7 @@ function NextStepCard({ step, job, formUrl, canFill, fillBusy }: { step: NextSte
     step.action === "form" ? (formUrl ? <OpenFormButton url={formUrl} className={cls} /> : null)
     : step.action === "message" ? <Link href={`/jobs/${job.id}?tab=messages`} className={cls}>Tulis pesan</Link>
     : step.action === "prep" ? <Link href={`/jobs/${job.id}?tab=prep`} className={cls}>Buka bahan interview</Link>
-    : step.action === "queue" ? <Link href="/lamaran/kirim" className={cls}>Lihat prosesnya</Link>
+    : step.action === "queue" ? <Link href={`/lamaran/kirim?job=${job.id}`} className={cls}>Lihat prosesnya</Link>
     : null;
   const fill = canFill && (
     <TaskButton type="apply" payload={{ jobId: job.id }} className="btn" confirm={job.cv_doc_url ? undefined : "Pastiin CV buat loker ini sudah ada. Lanjut isi form?"}>
@@ -194,7 +194,7 @@ function NextStepCard({ step, job, formUrl, canFill, fillBusy }: { step: NextSte
     return (
       <div className="mb-6">
         <Banner tone={step.tone} title={step.title} action={buttons}>
-          <span className="text-foreground">{[step.detail, when && step.action === "prep" ? `${when.text}.` : null].filter(Boolean).join(" ") || null}</span>
+          <span className="text-foreground">{[when && step.action === "prep" ? `${when.text}.` : null, step.detail].filter(Boolean).join(" ") || null}</span>
         </Banner>
       </div>
     );
@@ -235,7 +235,7 @@ async function Overview({ job, rating, children }: { job: JobRow; rating: boolea
         </div>
         {(job.industries || job.job_function || job.search_query) && (
           <div className="mt-5 border-t border-border pt-4">
-            <Facts rows={[["Bidang", job.industries], ["Fungsi", job.job_function], ["Ketemu lewat", job.search_query]]} />
+            <Facts rows={[["Bidang", job.industries], ["Fungsi", job.job_function], ["Ketemu lewat", foundVia(job.search_query)]]} />
           </div>
         )}
       </section>
@@ -321,6 +321,7 @@ const FIT_LEVEL = { under: "Lo di bawah levelnya", fit: "Pas buat lo", over: "Lo
 function Info({ job, match }: { job: JobRow; match: Match | null }) {
   const undecided = UNDECIDED.includes(job.stage);
   const sent = job.applied_at;
+  const notes = infoNotes(job);
   const type = [...new Set([jobType(job.employment_type), jobLevel(job.seniority)].filter(Boolean))].join(", ");
   return (
     <>
@@ -341,10 +342,10 @@ function Info({ job, match }: { job: JobRow; match: Match | null }) {
           ["Kontak", [job.contact_name, job.contact_email].filter(Boolean).join(", ") || null],
         ]}
       />
-      {job.notes && (
-        <details className="group mt-4 border-t border-border pt-3.5" open={job.notes.length < 240}>
+      {notes && (
+        <details className="group mt-4 border-t border-border pt-3.5" open={notes.length < 240}>
           <summary className="cursor-pointer text-[14px] leading-5 text-muted-foreground">Catatan</summary>
-          <p className="mt-1.5 text-[14px] leading-[22px] whitespace-pre-line [overflow-wrap:anywhere]">{job.notes}</p>
+          <p className="mt-1.5 text-[14px] leading-[22px] whitespace-pre-line [overflow-wrap:anywhere]">{notes}</p>
         </details>
       )}
     </>

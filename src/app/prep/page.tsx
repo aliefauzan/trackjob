@@ -27,7 +27,7 @@ export default async function PrepIndex() {
     <>
       <MenuBack />
       <PageHead
-        title={!jobs.length ? "Persiapan interview" : todo ? `${num(todo)} lamaran perlu disiapin` : `Bahan buat ${num(jobs.length)} lamaran udah siap`}
+        title={!jobs.length ? "Persiapan interview" : todo ? `${num(todo)} lamaran belum ada bahannya` : `Bahan buat ${num(jobs.length)} lamaran udah siap`}
         sub="AI bantu riset perusahaan, tebak pertanyaan, dan siapin jawaban"
       />
       {jobs.length === 0 ? (

@@ -37,7 +37,7 @@ export function AutomationSection({ initial }: { initial: AutomationConfig }) {
             <Toggle label="Cari loker terjadwal" on={cfg.enabled} onChange={(v) => patch({ enabled: v })} />
           </SettingRow>
           <Schedule cron={cfg.cron} times={times} onChange={(cron) => patch({ cron })} />
-          <SettingRow title="Nilai loker baru pakai AI">
+          <SettingRow title="Nilai loker baru pakai AI" sub={cfg.autoScore ? "Di pencarian terjadwal. Pencarian manual diatur waktu lo mulai" : "Mati, jadi CV otomatis juga nggak dibikin"}>
             <Toggle label="Nilai loker baru pakai AI" on={cfg.autoScore} onChange={(v) => patch({ autoScore: v })} />
           </SettingRow>
         </Rows>
@@ -48,11 +48,11 @@ export function AutomationSection({ initial }: { initial: AutomationConfig }) {
           <SettingRow title="Masuk daftar Cocok mulai dari" sub="Yang belum dinilai AI butuh 10% lebih tinggi">
             <NumberSelect label="Masuk daftar Cocok mulai dari" className="w-[110px]" values={PERCENTS} text={percent} value={cfg.shortlistMinScore} onChange={(v) => patch({ shortlistMinScore: v })} />
           </SettingRow>
-          <SettingRow title="Langsung dibuatin CV mulai dari">
+          <SettingRow title="Langsung dibuatin CV mulai dari" sub="Cuma habis pencarian terjadwal. Hasilnya PDF">
             <NumberSelect label="Langsung dibuatin CV mulai dari" className="w-[110px]" values={PERCENTS} text={percent} value={cfg.autoTailorMinScore} onChange={(v) => patch({ autoTailorMinScore: v })} />
           </SettingRow>
           <SettingRow title="Maksimal CV otomatis per pencarian">
-            <NumberSelect label="Maksimal CV otomatis per pencarian" className="w-[110px]" values={[0, 1, 2, 3, 5, 10, 15, 20, 30, 50]} text={(n) => (n ? `${n} CV` : "Nggak ada")} value={cfg.maxTailorPerRun} onChange={(v) => patch({ maxTailorPerRun: v })} />
+            <NumberSelect label="Maksimal CV otomatis per pencarian" className="w-[140px]" values={[0, 1, 2, 3, 5, 10, 15, 20, 30, 50]} text={(n) => (n ? `${n} CV` : "Nggak ada")} value={cfg.maxTailorPerRun} onChange={(v) => patch({ maxTailorPerRun: v })} />
           </SettingRow>
         </Rows>
       </CardSection>
@@ -63,7 +63,7 @@ export function AutomationSection({ initial }: { initial: AutomationConfig }) {
             <NumberSelect label="Maksimal bantuan isi form per hari" className="w-[120px]" values={[1, 3, 5, 10, 15, 20, 30, 50, 100]} text={(n) => `${n} form`} value={cfg.dailyApplyLimit} onChange={(v) => patch({ dailyApplyLimit: v })} />
           </SettingRow>
           <SettingRow title="Ingetin follow-up setelah" sub="Kalau belum ada balasan">
-            <NumberSelect label="Ingetin follow-up setelah" className="w-[120px]" values={[1, 3, 5, 7, 10, 14, 21, 30, 60]} text={(n) => `${n} hari`} value={cfg.followUpAfterDays} onChange={(v) => patch({ followUpAfterDays: v })} />
+            <NumberSelect label="Ingetin follow-up setelah" className="w-[150px]" values={[1, 3, 5, 7, 10, 14, 21, 30, 60]} text={(n) => `${n} hari kerja`} value={cfg.followUpAfterDays} onChange={(v) => patch({ followUpAfterDays: v })} />
           </SettingRow>
           <SettingRow title="Siapin bahan interview otomatis" sub="Begitu lamaran masuk tahap interview">
             <Toggle label="Siapin bahan interview otomatis" on={cfg.autoPrepOnInterview} onChange={(v) => patch({ autoPrepOnInterview: v })} />

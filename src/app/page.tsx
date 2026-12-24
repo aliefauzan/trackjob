@@ -1,9 +1,9 @@
-import { Check, ChevronDown, ChevronRight, KeyRound, ListChecks, Search } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, KeyRound, ListChecks, Mail, Search } from "lucide-react";
 import Link from "next/link";
 import { Fragment } from "react";
 import { Banner, Chip, CompanyLogo, due, EmptyState, num, PageHead, Score, SectionHead, StatCard, type Tone } from "@/components/ui";
 import { activeRun } from "@/lib/hunt/store";
-import { latestApplyRuns } from "@/lib/apply-runs";
+import { latestApplyRuns, listMail } from "@/lib/apply-runs";
 import { bestMatches } from "@/lib/best-matches";
 import { place } from "@/lib/job-text";
 import { setupSteps } from "@/lib/onboarding";
@@ -20,12 +20,14 @@ const BIG_CARDS = 3;
 const SITE = { linkedin: "LinkedIn", threads: "Threads" } as const;
 
 export default async function Today() {
-  const [counts, jobs, matches, setup] = await Promise.all([
+  const [counts, jobs, matches, setup, mails] = await Promise.all([
     repo.stageCounts(),
     repo.listJobs({ stages: ["ready", ...ACTIVE_STAGES], limit: 2000 }),
     bestMatches(),
     setupSteps(),
+    listMail(200),
   ]);
+  const answer = mails.filter((m) => !m.done && (m.needs_reply || m.kind === "draft"));
   const required = setup.filter((s) => !s.optional);
   const next = required.find((s) => !s.done);
   // Someone who already has applications or matches keeps their day; the open step becomes a notice.
@@ -45,7 +47,7 @@ export default async function Today() {
   return (
     <>
       <PageHead
-        title={tasks.length ? `Ada ${num(tasks.length)} yang perlu lo kerjain` : "Beres semua hari ini"}
+        title={tasks.length ? `Ada ${num(tasks.length)} yang perlu lo kerjain` : answer.length ? "Tinggal balas email" : "Beres semua hari ini"}
         sub={date}
         actions={
           <Link href="/hunt" className="btn btn-glow max-md:size-[42px] max-md:px-0">
@@ -55,8 +57,17 @@ export default async function Today() {
         }
       />
 
-      {(logins.length > 0 || next) && (
+      {(answer.length > 0 || logins.length > 0 || next) && (
         <div className="mb-6 space-y-3">
+          {answer.length > 0 && (
+            <Banner
+              title={`${num(answer.length)} email nunggu balasan lo`}
+              icon={<Mail aria-hidden className="size-[18px]" />}
+              action={<Link href="/lamaran/kabar" className="btn btn-primary">Buka kabar</Link>}
+            >
+              {[...new Set(answer.map((m) => m.company))].slice(0, 3).join(", ")}
+            </Banner>
+          )}
           {logins.length > 0 && (
             <Banner
               title={`${logins.map((s) => SITE[s]).join(" dan ")} minta login`}
@@ -80,7 +91,7 @@ export default async function Today() {
       )}
 
       {tasks.length === 0 ? (
-        <EmptyState icon={<Check />} title="Nggak ada yang perlu dikerjain" action={found > 0 ? <Link href="/jobs" className="btn btn-primary btn-lg">Lihat {num(found)} loker cocok</Link> : undefined}>
+        <EmptyState icon={<Check />} title={answer.length ? "Selain email, nggak ada yang perlu dikerjain" : "Nggak ada yang perlu dikerjain"} action={found > 0 ? <Link href="/jobs" className="btn btn-primary btn-lg">Lihat {num(found)} loker cocok</Link> : undefined}>
           {counts.applied > 0 ? `${num(counts.applied)} lamaran lagi nunggu balasan. ` : ""}Kalau ada yang harus lo lakuin, munculnya di sini.
         </EmptyState>
       ) : (
@@ -145,11 +156,11 @@ const DUE_CHIP: Record<string, Tone> = { overdue: "red", soon: "amber", later: "
 
 function TaskGrid({ tasks }: { tasks: TodayTask[] }) {
   return (
-    <ul className="grid gap-3 md:grid-cols-3 md:gap-3.5">
+    <ul className="grid grid-cols-1 gap-3 md:grid-cols-3 md:gap-3.5">
       {tasks.map((t) => {
         const [job] = t.jobs;
         const when = due(t.dueAt);
-        const chip = when ? { tone: DUE_CHIP[when.tone], text: when.text } : job.stage === "ready" ? { tone: "blue" as const, text: "Siap dikirim" } : null;
+        const chip = when ? { tone: DUE_CHIP[when.tone], text: when.text } : t.stuck ? { tone: "amber" as const, text: "Asisten butuh lo" } : job.stage === "ready" ? { tone: "blue" as const, text: "Siap dikirim" } : null;
         const cta = "btn btn-primary btn-lg w-full";
         return (
           <li key={`${job.id}-${t.title}`} className="card flex flex-col p-4 md:p-5">
@@ -157,6 +168,7 @@ function TaskGrid({ tasks }: { tasks: TodayTask[] }) {
               <CompanyLogo src={job.company_logo} name={job.company} size={52} />
               <div className="min-w-0 md:hidden">
                 <TaskTitle>{t.title}</TaskTitle>
+                {!t.title.includes(job.company) && <p className="truncate text-[14px] leading-5 text-muted-foreground">{t.detail}</p>}
                 {chip && <p className={`text-[14px] leading-5 ${chip.tone === "red" ? "text-destructive" : "text-muted-foreground"}`}>{chip.text}</p>}
               </div>
               {chip && <Chip tone={chip.tone} className="max-md:hidden">{chip.text}</Chip>}

@@ -8,8 +8,8 @@ import type { AnswerRow, Cv } from "../types";
  * Answer matching shared by every apply path: the LinkedIn Easy Apply assistant
  * and the browser extension (which fills forms on any ATS).
  *
- * Order: Profile → Applicant details (gaps filled from the master CV) → Answer
- * Bank → facts read straight off the master CV (school, degree, current job,
+ * Order: this exact question in the Answer Bank → Profile → Applicant details
+ * (gaps filled from the master CV) → a similar question in the Answer Bank → facts read straight off the master CV (school, degree, current job,
  * skills…). Nothing is invented: every answer is something you wrote somewhere.
  */
 
@@ -40,12 +40,32 @@ interface Rule {
   value: (a: ApplicantConfig) => string;
   /** Applicant detail this question writes back to when you answer it yourself. */
   field?: TextField;
+  /** The value is a Yes/No answer. Other details never answer "Are you …?" or "Do you …?". */
+  yesNo?: boolean;
 }
+
+const YES_NO = /^(do|does|are|is|have|has|will|would|can|did|apakah|bersedia)\b/;
+/** They name a detail, but ask for something else than yours. */
+const NOT_MINE = /(hear|heard|find out|found out|learn) (about|of)|emergency|kontak darurat|country code|kode negara|password|kata sandi/;
+
+const PAY = /(salary|gaji|compensation|ctc)/;
+/** What you earn now. The salary you ask for must never answer that. */
+const isPayNow = (q: string) => PAY.test(q) && !/(expect|desired|harap|ekspektasi)/.test(q) && /(current|present|previous|\blast\b|terakhir|saat ini|sekarang)/.test(q);
+/** The currency a question or an amount names. */
+const CURRENCY: [RegExp, string][] = [
+  [/\busd\b|us\$|\bdollars?\b|\bdolar\b/i, "usd"], [/\bsgd\b|s\$/i, "sgd"], [/\beuros?\b|\beur\b|€/i, "eur"], [/\bgbp\b|£/i, "gbp"], [/\baud\b/i, "aud"], [/\bmyr\b/i, "myr"], [/\$/, "usd"], [/\bidr\b|\brupiah\b|\brp\b/i, "idr"],
+];
+const currencyOf = (s: string) => CURRENCY.find(([re]) => re.test(s))?.[1];
+/** "12000000" is no answer to "expected salary in USD". An amount without a currency is rupiah. */
+const sameCurrency = (question: string, amount: string) => {
+  const asked = currencyOf(question);
+  return !asked || asked === (currencyOf(amount) ?? "idr");
+};
 
 // First matching rule owns the question; an empty value falls through to the Answer Bank, not to a later rule.
 const RULES: Rule[] = [
   // Before the city rule: "willing to relocate to another location?" is a Yes/No question.
-  { re: /(relocat|pindah domisili|bersedia ditempatkan|penempatan)/, value: (a) => (a.willingToRelocate ? "Yes" : "") },
+  { re: /(relocat|pindah domisili|bersedia ditempatkan|penempatan)/, value: (a) => (a.willingToRelocate ? "Yes" : ""), yesNo: true },
   { re: /(english|bahasa inggris)/, value: (a) => a.englishLevel, field: "englishLevel" },
   {
     re: /(when can you start|earliest start|available to start|start date|kapan bisa mulai)/,
@@ -58,7 +78,7 @@ const RULES: Rule[] = [
   { re: /linkedin/, value: (a) => a.linkedinUrl, field: "linkedinUrl" },
   { re: /github/, value: (a) => a.githubUrl, field: "githubUrl" },
   { re: /(portfolio|website|personal site)/, value: (a) => a.portfolioUrl, field: "portfolioUrl" },
-  { re: /(salary|gaji|compensation|ctc)/, value: (a) => a.expectedSalary, field: "expectedSalary" },
+  { re: PAY, value: (a) => a.expectedSalary, field: "expectedSalary" },
   { re: /(notice period|masa pemberitahuan)/, value: (a) => a.noticePeriod, field: "noticePeriod" },
   { re: /^(first name|given name|nama depan)/, value: (a) => a.fullName.split(" ")[0] ?? "" },
   { re: /^(last name|family name|surname|nama belakang)/, value: (a) => a.fullName.split(" ").slice(1).join(" ") },
@@ -68,7 +88,9 @@ const RULES: Rule[] = [
 
 const ruleFor = (question: string) => {
   const q = norm(question);
-  return RULES.find((rule) => rule.re.test(q));
+  if (NOT_MINE.test(q) || isPayNow(q)) return undefined;
+  const rule = RULES.find((r) => r.re.test(q));
+  return rule && (rule.yesNo || !YES_NO.test(q)) ? rule : undefined;
 };
 
 // ---------------------------------------------------------------------------
@@ -98,12 +120,30 @@ export function withCvFallback(a: ApplicantConfig, cv: Cv | null): ApplicantConf
   };
 }
 
+const COUNTRY = /\b(indonesia|singapore|singapura|malaysia|australia|new zealand|japan|jepang|india|philippines|filipina|vietnam|thailand|china|hong kong|taiwan|korea|united states|usa|u s|the us|canada|united kingdom|uk|ireland|germany|jerman|netherlands|belanda|france|spain|portugal|poland|switzerland|sweden|european union|eu|uae|united arab emirates|dubai|saudi arabia|qatar)\b/;
+
+/** Questions about being allowed to work somewhere. The answer depends on the country, so a similar question is not enough. */
+function permitKind(q: string): "sponsor" | "allowed" | null {
+  if (/sponsor/.test(q)) return "sponsor";
+  return /(authori[sz]ed|eligible|right|permitted|allowed|izin) (to )?(work|kerja|bekerja)|izin kerja|work (authori[sz]ation|permit)/.test(q) ? "allowed" : null;
+}
+
+/** The saved answer for the same country. Without a country only when every saved answer is the same; else you decide. */
+function permitAnswer(q: string, kind: "sponsor" | "allowed", answers: AnswerRow[]): string | null {
+  const rows = answers.map((r) => ({ q: norm(r.question), answer: r.answer.trim() })).filter((r) => r.answer && permitKind(r.q) === kind);
+  const country = COUNTRY.exec(q)?.[1];
+  const outside = /\b(outside|luar)\b/;
+  const fit = country ? rows.filter((r) => COUNTRY.exec(r.q)?.[1] === country && outside.test(r.q) === outside.test(q)) : rows;
+  const said = new Set(fit.map((r) => r.answer.toLowerCase()));
+  return said.size === 1 ? fit[0].answer : null;
+}
+
 /** Facts read straight off the CV for the education / current-job / skills questions most ATS forms ask. */
 export function cvAnswer(question: string, cv: Cv | null): string | null {
   if (!cv) return null;
   const q = norm(question);
   // Yes/No questions ("Do you have a bachelor's degree?") need a Yes/No from the Answer Bank, not a CV line.
-  if (/^(do|does|are|is|have|has|will|would|can|did|apakah|bersedia)\b/.test(q)) return null;
+  if (YES_NO.test(q)) return null;
   const education = [...cv.education].sort((x, y) => (PRESENT.test(y.end) ? 9999 : yearOf(y.end)) - (PRESENT.test(x.end) ? 9999 : yearOf(x.end)))[0];
   const job = cv.experience.find((e) => PRESENT.test(e.end.trim())) ?? cv.experience[0];
   const skills = [...new Set(cv.skills.flatMap((group) => group.items))];
@@ -131,14 +171,23 @@ export function cvAnswer(question: string, cv: Cv | null): string | null {
 
 export function answerFor(question: string, a: ApplicantConfig, answers: AnswerRow[], cv: Cv | null = null): string | null {
   const q = norm(question);
+  // You answered exactly this question: "phone number (digits only)" is not the number from Data diri.
+  const own = answers.find((row) => row.answer.trim() && norm(row.question) === q);
+  if (own) return own.answer;
+
   const rule = ruleFor(question);
   const applicant = withCvFallback(a, cv);
+  const pay = rule?.field === "expectedSalary";
   const fromRule = rule?.value(applicant);
-  if (fromRule) return fromRule;
+  if (fromRule && !(pay && !sameCurrency(question, fromRule))) return fromRule;
+
+  const permit = permitKind(q);
+  if (permit) return permitAnswer(q, permit, answers);
 
   let best: { score: number; answer: string } | null = null;
   for (const row of answers) {
-    if (!row.answer.trim()) continue;
+    if (!row.answer.trim() || isPayNow(q) !== isPayNow(norm(row.question))) continue;
+    if (pay && !sameCurrency(question, `${row.question} ${row.answer}`)) continue;
     const s = similarity(question, row.question);
     if (s >= 0.6 && (!best || s > best.score)) best = { score: s, answer: row.answer };
   }

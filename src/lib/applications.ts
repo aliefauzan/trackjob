@@ -1,5 +1,6 @@
 import { isApplyLost, isOpen } from "./apply-rules";
-import { waitingOn } from "./turn";
+import { noteText } from "./job-text";
+import { interviewAhead, waitingOn } from "./turn";
 import { ACTIVE_STAGES, INTERVIEW_STAGES, type ApplyRun, type JobRow, type Stage } from "./types";
 
 /** What the Lamaran pages show per application. Pure rules; the pages format the dates. */
@@ -24,17 +25,20 @@ export const SEND_GROUPS: { key: SendGroup; label: string }[] = [
   { key: "ready", label: "Tinggal klik kirim" },
   { key: "needs_you", label: "Butuh lo" },
   { key: "working", label: "Lagi disiapin" },
-  { key: "none", label: "Belum disiapin" },
+  { key: "none", label: "Belum dikirim" },
 ];
 /** Only an open run counts. A run that stopped or failed leaves the job to be prepared again. */
 export function sendGroup(run: Pick<ApplyRun, "status"> | undefined): SendGroup {
   return run && isOpen(run.status) ? (run.status as SendGroup) : "none";
 }
 
-/** First sentence of a free note, without the "[14 Des]" or "17 Des:" stamps that notes start with. */
+/** The form waits for the user: filled in, or nobody works on it. Not while the assistant works or needs something first. */
+export const canSend = (run: ApplyRun | undefined, now: Date = new Date()): boolean => ["ready", "none"].includes(sendGroup(run)) || (!!run && isApplyLost(run, now));
+
+/** First sentence of a free note, without the "[14 Des]" or "17 Des:" stamps. A stamp or a "|" further on starts a newer note. */
 export function shortNote(note: string | null): string | null {
-  const text = (note ?? "").trim().replace(/^(\[\d{1,2} \p{L}{3,9}\]\s*|\d{1,2} \p{L}{3,9}:\s*)+/u, "");
-  return text.split(/\.\s|\n/)[0].replace(/\.$/, "").trim() || null;
+  const text = (noteText(note) ?? "").replace(/^(\[\d{1,2} \p{L}{3,9}\]\s*|\d{1,2} \p{L}{3,9}:\s*)+/u, "");
+  return text.split(/\.\s|\n|\s\|\s|\s\[\d{1,2} \p{L}{3,9}\]/u)[0].replace(/\.$/, "").trim() || null;
 }
 
 export interface NextStep {
@@ -51,7 +55,7 @@ const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDat
 /** What happens next on this application, in one line. */
 export function nextStep(job: JobRow, run: ApplyRun | undefined, now: Date = new Date()): NextStep {
   const mine = waitingOn(job, now) === "me";
-  if (job.interview_at && Date.parse(job.interview_at) >= now.getTime()) {
+  if (job.interview_at && interviewAhead(job, now)) {
     return { text: job.todo ?? "Interview", when: { iso: job.interview_at, kind: "coming" }, urgent: false };
   }
   if (job.stage === "ready") {
@@ -59,7 +63,7 @@ export function nextStep(job: JobRow, run: ApplyRun | undefined, now: Date = new
     if (run && group === "ready") return { text: "Tinggal klik kirim", when: null, urgent: false };
     if (run && group === "needs_you") return { text: run.needs ?? "Asisten butuh lo", when: null, urgent: true };
     if (run && group === "working") return { text: isApplyLost(run, now) ? "Asisten terputus" : "Lagi disiapin asisten", when: null, urgent: false };
-    return { text: job.todo ?? shortNote(job.next_action_note) ?? "Belum disiapin", when: null, urgent: false };
+    return { text: job.todo ?? shortNote(job.next_action_note) ?? "Belum dikirim", when: null, urgent: false };
   }
   const at = job.next_action_at;
   const late = at && Date.parse(at) <= now.getTime() ? Math.round((startOfDay(now) - startOfDay(new Date(at))) / DAY) : null;

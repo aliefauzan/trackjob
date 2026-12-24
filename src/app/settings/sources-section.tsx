@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { applyFreeSourcePreset, scraperLogins, startScraperSignIn } from "@/app/actions";
 import { Modal, Toggle } from "@/components/modal";
-import { Chip, CompanyLogo, fmtDate, num, SettingRow } from "@/components/ui";
+import { Chip, fmtDate, num, SettingRow } from "@/components/ui";
+import { SiteLogo } from "@/components/site-logo";
 import { ATS_KINDS, BOARD_LABEL, sourceLabel, type RemoteBoard, type SearchConfig } from "@/lib/config";
 import type { SourceStat } from "@/lib/repo";
 import type { SessionSiteName } from "@/lib/session-status";
@@ -17,10 +18,6 @@ import { saveError } from "./sections";
 
 type Logins = Awaited<ReturnType<typeof scraperLogins>>;
 type Extra = SearchConfig["extraSources"];
-
-/** Sites with a picture in public/sites; the rest get initials. */
-const LOGOS = new Set(["dealls", "glints", "himalayas", "jobstreet", "kalibrr", "karirhub", "linkedin", "remoteok", "techinasia", "threads", "weworkremotely"]);
-const logo = (site: string) => (LOGOS.has(site) ? `/sites/${site}.png` : null);
 
 const REMOTE_ORDER: RemoteBoard[] = ["himalayas", "weworkremotely", "remoteok", "remotive"];
 
@@ -55,16 +52,16 @@ export function SourcesSection({ initial, stats, minScore, logins }: { initial: 
         <div className="min-w-0 space-y-3.5">
           <CardSection title="Situs Indonesia">
             <Rows>
-              <Site site="linkedin" name="LinkedIn" sub={found(["linkedin"], "Pencarian tanpa login")}>
+              <Site name="LinkedIn" sub={found(["linkedin"], "Pencarian tanpa login")}>
                 {/* LinkedIn has no switch of its own: it runs for every keyword that is on. */}
                 <Link href="/settings?tab=keywords" className="link text-[14px] max-md:inline-flex max-md:min-h-10 max-md:items-center">{queriesOn ? `Nyala, ${queriesOn} kata kunci` : "Mati, nggak ada kata kunci"}</Link>
               </Site>
-              <Site site="glints" name="Glints" sub={found(["glints"], "Dibuka lewat Chrome, agak lama")} on={xs.glintsBrowser} onChange={(v) => setX({ glintsBrowser: v })} />
-              <Site site="jobstreet" name="JobStreet" sub={found(["jobstreet"], "Gratis, tanpa login")} on={xs.jobstreet} onChange={(v) => setX({ jobstreet: v })} />
-              <Site site="kalibrr" name="Kalibrr" sub={found(["kalibrr"], "Gratis, tanpa login")} on={xs.kalibrr} onChange={(v) => setX({ kalibrr: v })} />
-              <Site site="techinasia" name="Tech in Asia" sub={found(["techinasia"], "Startup dan perusahaan teknologi")} on={xs.boards.techinasia} onChange={board("techinasia")} />
-              <Site site="dealls" name="Dealls" sub={found(["dealls"], "Banyak yang nyantumin gaji")} on={xs.boards.dealls} onChange={board("dealls")} />
-              <Site site="karirhub" name="Karirhub" sub={found(["karirhub"], "Dari Kemnaker")} on={xs.boards.karirhub} onChange={board("karirhub")} />
+              <Site name="Glints" sub={found(["glints"], "Dibuka lewat Chrome, agak lama")} on={xs.glintsBrowser} onChange={(v) => setX({ glintsBrowser: v })} />
+              <Site name="JobStreet" sub={found(["jobstreet"], "Gratis, tanpa login")} on={xs.jobstreet} onChange={(v) => setX({ jobstreet: v })} />
+              <Site name="Kalibrr" sub={found(["kalibrr"], "Gratis, tanpa login")} on={xs.kalibrr} onChange={(v) => setX({ kalibrr: v })} />
+              <Site name="Tech in Asia" sub={found(["techinasia"], "Startup dan perusahaan teknologi")} on={xs.boards.techinasia} onChange={board("techinasia")} />
+              <Site name="Dealls" sub={found(["dealls"], "Banyak yang nyantumin gaji")} on={xs.boards.dealls} onChange={board("dealls")} />
+              <Site name="Karirhub" sub={found(["karirhub"], "Dari Kemnaker")} on={xs.boards.karirhub} onChange={board("karirhub")} />
             </Rows>
           </CardSection>
           <Accounts fallback={xs.sessionFallback} onChange={(v) => setX({ sessionFallback: v })} initial={logins} />
@@ -84,16 +81,16 @@ export function SourcesSection({ initial, stats, minScore, logins }: { initial: 
           <CardSection title="Remote luar negeri">
             <Rows>
               {REMOTE_ORDER.map((b) => (
-                <Site key={b} site={b} name={BOARD_LABEL[b]} sub={found([b], "Gratis, tanpa login")} on={remoteBoardOn(cfg, b)} onChange={(v) => set((c) => setRemoteBoard(c, b, v))} />
+                <Site key={b} name={BOARD_LABEL[b]} sub={found([b], "Gratis, tanpa login")} on={remoteBoardOn(cfg, b)} onChange={(v) => set((c) => setRemoteBoard(c, b, v))} />
               ))}
-              <Site site="mycareersfuture" name="MyCareersFuture" sub={`${count("mycareersfuture") ? `${num(count("mycareersfuture"))} loker ketemu. ` : "Loker "}Singapura, kerja di kantor`} on={xs.boards.mycareersfuture} onChange={board("mycareersfuture")} />
+              <Site name="MyCareersFuture" sub={`${count("mycareersfuture") ? `${num(count("mycareersfuture"))} loker ketemu. ` : "Loker "}Singapura, kerja di kantor`} on={xs.boards.mycareersfuture} onChange={board("mycareersfuture")} />
             </Rows>
           </CardSection>
           <CardSection title="Postingan dan web">
             <Rows>
-              <Site site="threads" name="Threads" sub={found(["threads"], "Postingan loker")} on={webOn(cfg, "threads")} onChange={(v) => set((c) => setWeb(c, "threads", v))} />
-              <Site site="linkedin" name="Postingan LinkedIn, Reddit, dan n8n" sub={found(["linkedinpost", "reddit", "n8n"], "Orang yang lagi cari developer")} on={xs.gigs} onChange={(v) => setX({ gigs: v })} />
-              <Site site="web" name="Pencarian web" sub={found(["agentreach", "web"], "Gratis, tanpa login")} on={webOn(cfg, "web")} onChange={(v) => set((c) => setWeb(c, "web", v))} />
+              <Site name="Threads" sub={found(["threads"], "Postingan loker")} on={webOn(cfg, "threads")} onChange={(v) => set((c) => setWeb(c, "threads", v))} />
+              <Site name="Postingan LinkedIn, Reddit, dan n8n" sub={found(["linkedinpost", "reddit", "n8n"], "Orang yang lagi cari developer")} on={xs.gigs} onChange={(v) => setX({ gigs: v })} />
+              <Site name="Pencarian web" sub={found(["agentreach", "web"], "Gratis, tanpa login")} on={webOn(cfg, "web")} onChange={(v) => set((c) => setWeb(c, "web", v))} />
             </Rows>
           </CardSection>
           <Companies ats={xs.ats} found={count(...ATS_KINDS)} onChange={(v) => setX({ ats: v })} />
@@ -121,10 +118,10 @@ export function SourcesSection({ initial, stats, minScore, logins }: { initial: 
   );
 }
 
-function Site({ site, name, sub, on, onChange, children }: { site: string; name: string; sub: string; on?: boolean; onChange?: (v: boolean) => void; children?: ReactNode }) {
+function Site({ name, sub, on, onChange, children }: { name: string; sub: string; on?: boolean; onChange?: (v: boolean) => void; children?: ReactNode }) {
   return (
     <div className="flex min-h-[67px] items-center gap-3.5 border-t border-border py-3 first:border-t-0">
-      <CompanyLogo src={logo(site)} name={name} />
+      <SiteLogo name={name} size={36} />
       <div className="min-w-0 flex-1">
         <div className="text-[15px] leading-[21px] font-semibold">{name}</div>
         <div className="text-[14px] leading-5 text-muted-foreground">{sub}</div>
@@ -147,7 +144,7 @@ function FreePreset({ dirty }: { dirty: boolean }) {
         open={open}
         onClose={() => setOpen(false)}
         title="Nyalain semua yang gratis?"
-        sub="Semua situs gratis nyala, dan 24 situs karier perusahaan ditambahin. Langsung kesimpan. Yang berbayar tetap mati."
+        sub="Semua situs loker gratis nyala, dan 24 situs karier perusahaan ditambahin. Langsung kesimpan. MyCareersFuture sama postingan cari developer nyalain sendiri kalau perlu. Yang berbayar tetap mati."
         footer={
           <>
             <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>Batal</button>
@@ -186,7 +183,7 @@ function Accounts({ fallback, onChange, initial }: { fallback: Extra["sessionFal
           const state = st?.signedInAt ? `Sudah login sejak ${fmtDate(st.signedInAt)}` : st?.neededAt ? "Belum login. Pencarian terakhir butuh ini" : "Belum login";
           return (
             <div key={site} className="flex items-center gap-3.5 border-t border-border py-3 first:border-t-0">
-              <CompanyLogo src={logo(site)} name={name} />
+              <SiteLogo name={name} size={36} />
               <div className="min-w-0 flex-1">
                 <div className="text-[15px] leading-[21px] font-semibold">{name}</div>
                 <div className="text-[14px] leading-5 text-muted-foreground">{state}{risk && !st?.signedInAt && !st?.neededAt ? `. ${risk}` : ""}</div>

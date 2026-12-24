@@ -22,7 +22,7 @@ export interface BoardCard extends ApplyJob {
 
 const FIRST = 5;
 
-export function Board({ cards }: { cards: BoardCard[] }) {
+export function Board({ cards, searching = false }: { cards: BoardCard[]; searching?: boolean }) {
   const [shown, move] = useOptimistic(cards, (state, { id, stage }: { id: number; stage: Stage }) =>
     state.map((c) => (c.id === id ? { ...c, stage, line: STAGE_LABEL[stage], when: null, urgent: false } : c)),
   );
@@ -89,7 +89,7 @@ export function Board({ cards }: { cards: BoardCard[] }) {
                 <h2 id={`kolom-${column.key}`} className="text-[15px] leading-[21px] font-semibold">{column.label}</h2>
                 <span className="text-[15px] leading-[21px] text-[#45413f]">{num(list.length)}<span className="sr-only"> lamaran</span></span>
               </div>
-              {list.length === 0 && <p className="px-1.5 pt-1 text-[14px] leading-5 text-muted-foreground">{column.empty}</p>}
+              {list.length === 0 && <p className="px-1.5 pt-1 text-[14px] leading-5 text-muted-foreground">{searching ? "Nggak ada yang cocok." : column.empty}</p>}
               <ul className="space-y-2">
                 {(open ? list : list.slice(0, FIRST)).map((c) => (
                   <li

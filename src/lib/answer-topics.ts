@@ -105,6 +105,13 @@ export function sameQuestion(a: string, b: string): boolean {
   return hit / Math.max(A.size, B.size) >= 0.6;
 }
 
+/** `known` asks everything `question` asks, and maybe more: "expected salary" is covered by "expected monthly salary (IDR)". */
+export function covers(known: string, question: string): boolean {
+  const K = words(known);
+  const Q = words(question);
+  return sameQuestion(known, question) || (Q.size > 0 && [...Q].every((w) => K.has(w)));
+}
+
 /** Common questions that `known` does not cover yet, in the same words or close to it. */
 export function openQuestions<T extends { question: string }>(common: T[], known: string[]): T[] {
   return common.filter((c) => !known.some((q) => sameQuestion(c.question, q)));

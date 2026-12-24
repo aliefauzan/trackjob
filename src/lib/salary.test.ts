@@ -14,6 +14,9 @@ describe("salaryPerMonthUsd", () => {
     ["USD 3.5-5k/month", 5_000],
     ["Asked: USD 1000/month", 1_000],
     ["EUR 3K/month", 3_240],
+    // A monthly wage posted with "per hour" picked by mistake.
+    ["Rp 5.800.000 – Rp 6.160.000 per hour", 378],
+    ["Rp 30.000 – Rp 40.000 per hour", 393],
     ["Asked: JPY 5.04M/year", 2_800],
   ])("%s → %d", (text, usd) => {
     expect(salaryPerMonthUsd(text)).toBe(usd);

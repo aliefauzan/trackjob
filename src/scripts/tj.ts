@@ -15,7 +15,7 @@
  *   pnpm tj set <id> field=value…       notes, next_action_note, next_action_at, contact_name, contact_email,
  *                                       cv_doc_url, cv_doc_label, interview_at, applied_at, salary_offer, starred
  *   pnpm tj add --url <u> --title <t> --company <c> [--location l] [--salary s] [--stage s] [--note n] [--desc-file f]
- *   pnpm tj due                         follow-ups due and upcoming interviews
+ *   pnpm tj due                         what is your turn: interviews, follow-ups, forms to send
  *   pnpm tj top [n] [--stage shortlisted,ready]   best matches you have not applied to
  *   pnpm tj stats                       counts per stage, funnel, backlog, gaps in the records
  *   pnpm tj skip-stale [--days 14] [--apply]      skip unreviewed jobs older than N days (dry run unless --apply)
@@ -28,11 +28,13 @@
  *                                       show the assistant's run on a job, or report progress on it
  *   pnpm tj tailor <id>                 make TrackJob's own CV and cover letter for a job (PDF)
  *   pnpm tj mail list | add --company <c> --summary <s> --url <u> --kind reply|draft [--job id] [--needs-reply] [--date d]
+ *   pnpm tj logos [--limit 40]          find missing company logos now (the worker does this by itself, slowly)
  *   pnpm tj docs | docs link <link> | docs set <file.json>  where CVs are kept, and what is in the CV Google Doc
  *
  * Add --json to any read command for machine-readable output.
  */
 import { FOLLOW_UP_NOTE, jobNumber, sentOnDay, withSalary } from "../lib/apply-rules";
+import { latestApplyRuns } from "../lib/apply-runs";
 import { addWorkingDays } from "../lib/working-days";
 import fs from "node:fs";
 import nextEnv from "@next/env";
@@ -42,10 +44,13 @@ import { closeDb, getDb } from "../lib/db";
 import { docHome } from "../lib/cv/doc-home";
 import { filterReason } from "../lib/filters";
 import { TODO_MAX } from "../lib/job-fields";
+import { fillLogos } from "../lib/logo-finder";
 import { localAppUrl } from "../lib/local-stack";
 import * as repo from "../lib/repo";
 import { getConfig, setConfig } from "../lib/settings";
 import { changeStage } from "../lib/stage-hooks";
+import { yourTurn } from "../lib/today";
+import { waitingOn } from "../lib/turn";
 import { ACTIVE_STAGES, STAGES, STAGE_LABEL, type JobRow, type Stage } from "../lib/types";
 import { identify } from "./import-sheet-jobs";
 import { apply, docs, mail, tailor } from "./tj-apply";
@@ -299,18 +304,30 @@ async function add({ ownerId, opt, json }: Ctx) {
   else console.log(`Added #${newId} (${target})${warn ? ` · note: your filters would skip it (${warn})` : ""}  ${APP}/jobs/${newId}`);
 }
 
-async function due({ ownerId, json }: Ctx) {
+async function due({ json }: Ctx) {
   const automation = await getConfig("automation");
-  const [followUps, interviews] = await Promise.all([repo.followUpsDue(automation.followUpAfterDays), repo.upcomingInterviews()]);
-  const sql = getDb();
-  const ready = await sql<JobRow[]>`select ${sql.unsafe(SLIM)} from jobs where owner_id = ${ownerId} and stage = 'ready' order by score desc nulls last limit 30`;
-  if (json) return console.log(JSON.stringify({ interviews: interviews.map((j) => ({ id: j.id, title: j.title, company: j.company, interview_at: j.interview_at, stage: j.stage })), followUps: followUps.map((j) => ({ id: j.id, title: j.title, company: j.company, stage: j.stage, applied_at: j.applied_at, next_action_at: j.next_action_at, next_action_note: j.next_action_note, contact_email: j.contact_email })), ready: ready.map((j) => ({ id: j.id, title: j.title, company: j.company })) }));
+  const [open, runs, interviews, past] = await Promise.all([
+    repo.listJobs({ stages: ["ready", ...ACTIVE_STAGES], limit: 2000 }), latestApplyRuns(), repo.upcomingInterviews(), repo.followUpsDue(automation.followUpAfterDays),
+  ]);
+  const { followUps, ready, stuck } = yourTurn(open, runs);
+  // Hari ini leaves these out: nothing to do without anyone to write to, or it is their turn.
+  const waiting = past.filter((j) => waitingOn(j) === "them");
+  const brief = (j: JobRow) => ({ id: j.id, title: j.title, company: j.company });
+  if (json) return console.log(JSON.stringify({ interviews: interviews.map((j) => ({ ...brief(j), interview_at: j.interview_at, stage: j.stage })), followUps: followUps.map((j) => ({ ...brief(j), stage: j.stage, applied_at: j.applied_at, next_action_at: j.next_action_at, next_action_note: j.next_action_note, todo: j.todo, contact_email: j.contact_email })), needsYou: stuck.map((j) => ({ ...brief(j), needs: runs.get(j.id)?.needs })), ready: ready.map(brief), waiting: waiting.map(brief) }));
   console.log(`Interviews (${interviews.length})`);
   for (const j of interviews) console.log(`  ${new Date(j.interview_at!).toLocaleString("sv-SE").slice(0, 16)}  #${j.id} ${cut(j.title, 50)} — ${j.company} (${j.stage})`);
   console.log(`\nFollow-ups due (${followUps.length})`);
-  for (const j of followUps) console.log(`  ${day(j.next_action_at ?? j.stage_updated_at)}  #${j.id} ${cut(j.title, 46)} — ${cut(j.company, 28)} (${j.stage})${j.next_action_note ? ` · ${cut(j.next_action_note, 60)}` : ""}`);
-  console.log(`\nFilled in, not sent yet (${ready.length})`);
+  for (const j of followUps) {
+    const what = j.todo ?? j.next_action_note;
+    // A date still to come is when to check again: the task itself is due now.
+    const at = j.next_action_at && Date.parse(j.next_action_at) <= Date.now() ? day(j.next_action_at) : "now".padEnd(10);
+    console.log(`  ${at}  #${j.id} ${cut(j.title, 46)} — ${cut(j.company, 28)} (${j.stage})${what ? ` · ${cut(what, 60)}` : ""}`);
+  }
+  console.log(`\nThe assistant needs you (${stuck.length})`);
+  for (const j of stuck) console.log(`  #${j.id} ${cut(j.title, 46)} — ${cut(j.company, 28)} · ${runs.get(j.id)?.needs ?? ""}`);
+  console.log(`\nNot sent yet (${ready.length})`);
   for (const j of ready) console.log(`  ${line(j)}`);
+  if (waiting.length) console.log(`\nNo reply yet, and nothing to do: ${waiting.length}. To follow one up, set who to write to: pnpm tj set <id> contact_email=<mail>`);
 }
 
 async function top({ ownerId, pos, opt, json }: Ctx) {
@@ -461,7 +478,14 @@ async function ats({ pos }: Ctx) {
   console.log(`${a.companies.length} companies · ${a.enabled ? "on" : "off"} · locations: ${a.locationKeywords.join(", ")}`);
 }
 
-const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = { find, show, stage, set, add, due, top, stats, "skip-stale": skipStale, answers, applicant, assistant, sources, ats, apply, tailor, mail: (c) => mail(c, localIso), docs };
+async function logos({ opt, json }: Ctx) {
+  const limit = Number(opt.limit ?? 40);
+  if (!Number.isInteger(limit) || limit < 0) throw new Error("--limit must be a whole number, for example 40");
+  const r = await fillLogos({ limit, progress: json ? undefined : (m) => console.log(m) });
+  console.log(json ? JSON.stringify(r) : `${r.found} logos found, ${r.borrowed} jobs took one from another job of the same company. ${r.left} companies left to try.`);
+}
+
+const COMMANDS: Record<string, (c: Ctx) => Promise<void>> = { find, show, stage, set, add, due, top, stats, "skip-stale": skipStale, answers, applicant, assistant, sources, ats, apply, tailor, mail: (c) => mail(c, localIso), docs, logos };
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);

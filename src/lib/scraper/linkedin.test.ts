@@ -20,7 +20,7 @@ const SEARCH_HTML = `
   </li>
   <li>
     <div class="base-card" data-entity-urn="urn:li:jobPosting:999">
-      <h3 class="base-search-card__title">Flutter Engineer</h3>
+      <h3 class="base-search-card__title">Flutter Engineer &amp;#8211; Remote</h3>
       <h4 class="base-search-card__subtitle">Beta</h4>
       <span class="job-search-card__salary-info">IDR 10,000,000 - 15,000,000</span>
     </div>
@@ -100,6 +100,10 @@ describe("htmlToText", () => {
   it("collapses runs of blank lines", () => {
     expect(htmlToText("<p>A</p><p></p><p></p><p>B</p>")).toBe("A\n\nB");
   });
+
+  it("reads text inside nested divs once", () => {
+    expect(htmlToText("<div><div><p>Python</p></div><div>Go</div></div>")).toBe("Python\n\nGo");
+  });
 });
 
 describe("searchPage", () => {
@@ -121,6 +125,7 @@ describe("searchPage", () => {
     });
     expect(cards[1]).toMatchObject({
       externalId: "999",
+      title: "Flutter Engineer – Remote",
       url: "https://www.linkedin.com/jobs/view/999",
       companyUrl: null,
       location: null,

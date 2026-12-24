@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { searchConfigSchema, type SearchConfig } from "./config";
-import { ageDays, filterReason, looksRemote, requiredYears } from "./filters";
+import { ageDays, filterReason, looksRemote, onsiteIsFine, requiredYears } from "./filters";
 
 // filters.ts also exposes DB-backed helpers; keep those dependencies out of unit tests.
 vi.mock("./repo", () => ({}));
@@ -22,6 +22,18 @@ describe("requiredYears", () => {
   it("uses the lower bound of a range", () => {
     expect(requiredYears("2-4 years of professional experience with Flutter")?.years).toBe(2);
     expect(requiredYears("3 to 5 years of relevant experience")?.years).toBe(3);
+    expect(requiredYears("Pengalaman kerja minimal 3 hingga 5 tahun di bidang frontend")?.years).toBe(3);
+    expect(requiredYears("Pengalaman 1 s/d 5 tahun sebagai programmer")?.years).toBe(1);
+  });
+
+  it("ignores an upper limit", () => {
+    expect(requiredYears("IPK min. 2,75 serta masa studi S1 max. 6 tahun. Lebih disukai memiliki pengalaman")).toBeNull();
+  });
+
+  it("ignores the senior figure of an ad for several levels", () => {
+    expect(requiredYears("Minimum 2 years in backend development (Junior–Middle) / minimum 5 years (Senior).")?.years).toBe(2);
+    expect(requiredYears("Middle: minimum 3 years of experience. Senior level: Minimum 5 years of experience.")?.years).toBe(3);
+    expect(requiredYears("Minimum 5 years of experience as a senior developer")?.years).toBe(5);
   });
 
   it("keeps the highest requirement when several are listed", () => {
@@ -108,6 +120,17 @@ describe("ageDays", () => {
 
   it("treats unparseable dates as fresh", () => {
     expect(ageDays({ posted_at: "not a date", scraped_at: "" })).toBe(0);
+  });
+});
+
+describe("onsiteIsFine", () => {
+  const q = (location: string, remoteOnly: boolean, enabled = true) => ({ keywords: "Backend", location, remoteOnly, enabled });
+  it("keeps an onsite job from a remote search when another search covers the place", () => {
+    const queries = [q("Indonesia", false), q("Singapore", true), q("Japan", false, false)];
+    expect(onsiteIsFine("Jakarta, Indonesia", queries)).toBe(true);
+    expect(onsiteIsFine("Singapore, Singapore", queries)).toBe(false);
+    expect(onsiteIsFine("Tokyo, Japan", queries)).toBe(false);
+    expect(onsiteIsFine(null, queries)).toBe(false);
   });
 });
 

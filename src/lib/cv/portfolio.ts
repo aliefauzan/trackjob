@@ -46,7 +46,14 @@ export async function loadPortfolio(): Promise<PortfolioAssets | null> {
   const skills = fs.existsSync(skillsPath)
     ? ((JSON.parse(fs.readFileSync(skillsPath, "utf8")).items ?? []) as { name?: string }[]).map((i) => i.name ?? "").filter(Boolean)
     : [];
-  return { root, dataDir, library: read(libPath), examples, skills, extraSkills: cfg.extraSkills.filter((x) => x.trim()) };
+  return { root, dataDir, library: read(libPath), examples, skills, extraSkills: declared(cfg) };
+}
+
+const declared = (cfg: { extraSkills: string[] }) => cfg.extraSkills.filter((x) => x.trim());
+
+/** Pengaturan → Asisten AI → "Skill lain yang lo punya", for a CV that comes from the master CV. */
+export async function declaredSkills(): Promise<string> {
+  return declaredSkillsBlock({ extraSkills: declared(await getConfig("tailoring")) });
 }
 
 /** What the candidate can prove, as prompt text: content library + skill lists. */
@@ -60,8 +67,8 @@ export function portfolioEvidence(assets: PortfolioAssets): string {
     .join("\n\n");
 }
 
-export function declaredSkillsBlock(assets: PortfolioAssets): string {
+export function declaredSkillsBlock(assets: Pick<PortfolioAssets, "extraSkills">): string {
   return assets.extraSkills.length
-    ? `<declared_skills note="The candidate personally confirms these skills; they are not yet shown in the portfolio.">\n${assets.extraSkills.join(", ")}\n</declared_skills>`
+    ? `<declared_skills note="The candidate personally confirms these skills; they are not yet shown in the evidence.">\n${assets.extraSkills.join(", ")}\n</declared_skills>`
     : "";
 }

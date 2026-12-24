@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { remoteBoardsSchema } from "../config";
-import { matchesKeywords, openToRegion, withinWindow } from "./remote";
+import { fetchRemoteBoards, matchesKeywords, openToRegion, withinWindow } from "./remote";
 
 describe("matchesKeywords", () => {
   const job = (title: string, tags: string[] = []) => ({ title, tags });
@@ -18,6 +18,15 @@ describe("matchesKeywords", () => {
   it("matches hyphenated and spaced variants of compound words", () => {
     expect(matchesKeywords(job("Full-Stack Engineer"), ["Fullstack Developer"])).toBe(true);
     expect(matchesKeywords(job("Full Stack Engineer"), ["Fullstack Developer"])).toBe(true);
+  });
+
+  it("needs every distinctive word of a keyword", () => {
+    expect(matchesKeywords(job("Site Supervisor"), ["Site Reliability Engineer"])).toBe(false);
+    expect(matchesKeywords(job("Site Reliability Engineer"), ["Site Reliability Engineer"])).toBe(true);
+    expect(matchesKeywords(job("Teknisi AC", ["Full-Time", "1–3 years"]), ["Full Stack Developer"])).toBe(false);
+    expect(matchesKeywords(job("Machine Operator"), ["Machine Learning Engineer"])).toBe(false);
+    expect(matchesKeywords(job("Fullstack Engineer"), ["Full Stack Developer"])).toBe(true);
+    expect(matchesKeywords(job("Back End Developer"), ["Backend Developer"])).toBe(true);
   });
 
   it("looks at tags too", () => {
@@ -77,5 +86,30 @@ describe("withinWindow with a bad date", () => {
   it("keeps a job whose date cannot be read", async () => {
     const { withinWindow } = await import("./remote");
     expect(withinWindow("not a date", "day")).toBe(true);
+  });
+});
+
+describe("salaries of the remote boards", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const boards = async (source: "himalayas" | "remoteok", body: unknown) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body))));
+    const { jobs } = await fetchRemoteBoards({ ...remoteBoardsSchema.parse({}), sources: [source] }, ["python"], () => {});
+    return jobs.map((j) => j.salary);
+  };
+
+  it("keeps the period Himalayas states", async () => {
+    const job = { guid: "1", title: "Python Developer", companyName: "Acme", currency: "USD" };
+    const jobs = [
+      { ...job, minSalary: 17, maxSalary: 38, salaryPeriod: "hourly" },
+      { ...job, minSalary: 85, maxSalary: 85, salaryPeriod: "hourly" },
+      { ...job, minSalary: 60000, maxSalary: 90000, salaryPeriod: "annual" },
+      { ...job, minSalary: null, maxSalary: null, salaryPeriod: "annual" },
+    ];
+    expect(await boards("himalayas", { jobs })).toEqual(["USD 17–38 /hour", "USD 85 /hour", "USD 60,000–90,000 /year", null]);
+  });
+
+  it("does not call an hourly rate on Remote OK a yearly salary", async () => {
+    const job = { id: "1", position: "Python Developer", company: "Acme" };
+    expect(await boards("remoteok", [{ legal: "x" }, { ...job, salary_min: 26, salary_max: 32 }, { ...job, salary_min: 90000, salary_max: 120000 }])).toEqual(["USD 26–32 /hour", "USD 90,000–120,000 /year"]);
   });
 });

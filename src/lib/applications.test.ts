@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { columnOf, matchesSearch, nextStep, sendGroup, shortNote, sortMine, sortWaiting } from "./applications";
+import { canSend, columnOf, matchesSearch, nextStep, sendGroup, shortNote, sortMine, sortWaiting } from "./applications";
 import type { ApplyRun, JobRow } from "./types";
 
 const now = new Date("2026-12-24T12:00:00Z");
@@ -12,7 +12,7 @@ describe("nextStep", () => {
     expect(nextStep(ready, run({ status: "ready" }), now).text).toBe("Tinggal klik kirim");
     expect(nextStep(ready, run({ status: "needs_you", needs: "Login ke Acme" }), now)).toMatchObject({ text: "Login ke Acme", urgent: true });
     expect(nextStep(ready, run({ last_report_at: "2026-12-24T11:00:00Z" }), now).text).toBe("Asisten terputus");
-    expect(nextStep(ready, run({ status: "stopped" }), now).text).toBe("Belum disiapin");
+    expect(nextStep(ready, run({ status: "stopped" }), now).text).toBe("Belum dikirim");
   });
   it("a due follow-up is a task only when there is someone to write to", () => {
     const due = { next_action_at: "2026-12-21T01:00:00.000Z" };
@@ -32,8 +32,16 @@ describe("nextStep", () => {
 });
 
 describe("lists", () => {
+  it("counts as ready to send only what the user can send", () => {
+    expect([undefined, run({ status: "ready" }), run({ status: "stopped" }), run({ last_report_at: "2026-12-24T11:00:00Z" }), run({}), run({ status: "needs_you" })].map((r) => canSend(r, now))).toEqual([true, true, true, true, false, false]);
+  });
+  it("an old interview date says nothing about a job that is not sent", () => {
+    expect(nextStep(job({ stage: "ready", interview_at: "2026-12-26T07:00:00.000Z" }), undefined, now).text).toBe("Belum dikirim");
+  });
   it("cleans a note", () => {
     expect(shortNote("17 Des: aplikasi lengkap (App ID 1). Tunggu.")).toBe("aplikasi lengkap (App ID 1)");
+    expect(shortNote("User submit form (tab sudah terisi) [14 Des] Form diisi ulang")).toBe("Lo submit form (tab sudah terisi)");
+    expect(shortNote("Submit 13 Des | 15 Des: dilihat")).toBe("Submit 13 Des");
     expect(shortNote("  ")).toBeNull();
     expect(shortNote(null)).toBeNull();
   });

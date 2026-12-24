@@ -10,6 +10,10 @@ import type { NodeCounts, NodeId } from "./types";
 
 /** Sources that search by keyword: drop results whose title has none of your keywords. Social/web posts skip this. */
 const KEYWORD_CHECKED = new Set(["kalibrr", "jobstreet", "glints", "greenhouse", "lever", "ashby", "dealls", "techinasia", "karirhub", "mycareersfuture"]);
+/** Of those, the ones that list every open job of a company instead of answering a search. */
+const CAREER_BOARDS = new Set(["greenhouse", "lever", "ashby"]);
+/** Software roles under another name ("Web Developer", "IT Programmer", "QA Tester") that a board gave for your keywords. */
+const SOFTWARE_TITLE = /\b(web|mobile|apps?|application|software|it|erp|front[- ]?end|back[- ]?end)\b.*\b(developer|programmer|engineer|quality assurance)\b|\bprogrammer\b|\bqa\b/i;
 
 export interface IngestContext {
   cfg: SearchConfig;
@@ -53,7 +57,7 @@ export async function ingestSourceJobs(node: NodeId, jobs: SourceJob[], ctx: Ing
     const b = (boards[j.source] ??= { fetched: 0, matched: 0, inserted: 0, skipped: 0 });
     b.fetched++;
     const drop =
-      KEYWORD_CHECKED.has(j.source) && !matchesKeywords(j, keywords)
+      KEYWORD_CHECKED.has(j.source) && !matchesKeywords(j, keywords) && (CAREER_BOARDS.has(j.source) || !SOFTWARE_TITLE.test(j.title))
         ? "no keyword in title"
         : !withinWindow(j.posted_at, cfg.postedWithin)
           ? "outside posted window"

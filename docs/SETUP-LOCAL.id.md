@@ -78,13 +78,11 @@ node -v && pnpm -v && supabase --version && docker info >/dev/null && echo "Dock
 ## 2. Clone repo dan install dependensi
 
 ```bash
-git clone -b feat/local-job-hunt https://github.com/aliefauzan/trackjob.git ~/trackjob
+git clone https://github.com/aliefauzan/trackjob.git ~/trackjob
 cd ~/trackjob
 pnpm install
 pnpm exec playwright install chromium
 ```
-
-> Kalau branch `feat/local-job-hunt` sudah di-merge ke `main`, `-b feat/local-job-hunt` boleh dihapus.
 
 Pastikan kode sehat:
 
@@ -214,15 +212,15 @@ pnpm dev
 
 Lakukan sekali, berurutan:
 
-1. **Profile & CV** (`/profile`)
-   - Upload master CV (PDF). Asisten akan mem-parse jadi JSON. Ini satu-satunya sumber fakta untuk CV yang di-tailor; TrackJob tidak mengarang skill, angka, atau pengalaman.
-   - Isi **applicant details** (nama, email, telepon, kota, LinkedIn, GitHub, portfolio). Dipakai untuk isi form lamaran.
+1. **Profil dan CV** (`/profile`)
+   - Masukkan CV utama (PDF, Word, link Google Docs, atau teks). Asisten akan mem-parse jadi JSON. Ini satu-satunya sumber fakta untuk CV yang di-tailor; TrackJob tidak mengarang skill, angka, atau pengalaman.
+   - Isi **Data diri** (nama, email, telepon, kota, LinkedIn, GitHub, portfolio). Dipakai untuk isi form lamaran.
 2. **Pengaturan** (`/settings`)
    - **Situs loker** dan **Kata kunci**: keyword pencarian (mis. `Backend Engineer`, `Golang`, `Full Stack`), lokasi, sumber yang aktif (LinkedIn, Glints, JobStreet, Kalibrr, remote boards, Threads, web search). **Firecrawl biarkan mati**: berbayar per kredit.
-   - **Saringan**: judul/perusahaan yang di-skip, batas tahun pengalaman (`maxYearsRequired`), umur lowongan.
+   - **Saringan**: judul/perusahaan yang di-skip, batas tahun pengalaman, umur lowongan.
    - **Asisten AI**: pilih asisten (default Claude Code), lalu klik **Cek koneksi**. API OpenAI-compatible opsional.
    - **Otomatis**: jadwal cron dan ambang skor (opsional; `pnpm hunt` bisa dijalankan manual).
-   - **Notifications** (Telegram) dan **CV tailoring**: opsional.
+   - **Notifikasi** (Telegram): opsional.
 3. Simpan.
 
 ---
@@ -253,7 +251,7 @@ Flag berguna:
 | `--no-refilter` | lewati cek ulang posting |
 | `--top 20` | jumlah match terbaik yang dicetak |
 | `-- --linkedin` | hanya LinkedIn |
-| `-- --only jobstreet,glints` | hanya sumber ini, LinkedIn dilewati (pilihan: threads, web, glints, jobstreet, kalibrr, remote, gigs) |
+| `-- --only jobstreet,glints` | hanya sumber ini, LinkedIn dilewati (pilihan: threads, web, glints, jobstreet, kalibrr, remote, gigs, ats, boards) |
 | `-- --kw "Golang,iOS"` | keyword sekali pakai |
 
 Perintah satuan kalau perlu:

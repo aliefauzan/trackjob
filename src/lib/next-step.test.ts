@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextStep } from "./next-step";
+import { infoNotes, nextStep } from "./next-step";
 import type { ApplyRun, JobRow } from "./types";
 
 const now = new Date("2026-12-24T10:00:00Z");
@@ -29,12 +29,29 @@ describe("nextStep", () => {
     expect(step).toMatchObject({ tone: "red", title: "Tanya hasil interview", detail: "Sudah 6 hari sejak interview dan belum ada kabar.", action: "message" });
   });
 
+  it("does not ask for the result while the interview runs", () => {
+    expect(nextStep(job({ stage: "interview_hr", interview_at: "2026-12-24T09:30:00Z" }), undefined, now)).toMatchObject({ action: "prep" });
+  });
+
+  it("counts calendar days since the interview", () => {
+    const at = (d: number, h: number) => new Date(2026, 11, d, h).toISOString();
+    expect(nextStep(job({ stage: "interview_hr", interview_at: at(18, 14), next_action_at: at(18, 14) }), undefined, new Date(2026, 11, 25, 8))?.detail).toBe("Sudah 7 hari sejak interview dan belum ada kabar.");
+  });
+
   it("points at the material before the interview", () => {
     expect(nextStep(job({ stage: "interview_user", interview_at: "2026-12-26T06:45:00Z" }), undefined, now)).toMatchObject({ action: "prep", dueAt: "2026-12-26T06:45:00Z" });
   });
 
   it("shows whose turn it is when they have to move", () => {
-    expect(nextStep(job({ stage: "applied", next_action_at: "2027-01-05T00:00:00Z" }), undefined, now)).toMatchObject({ tone: "plain", title: "Giliran mereka" });
+    expect(nextStep(job({ stage: "applied", next_action_at: "2027-01-05T00:00:00Z" }), undefined, now)).toMatchObject({ tone: "plain", title: "Giliran mereka", dueAt: "2027-01-05T00:00:00Z" });
+    // Their turn is never "Telat 7 hari".
+    expect(nextStep(job({ stage: "applied", next_action_at: "2026-12-17T00:00:00Z", next_action_note: "x" }), undefined, now)).toMatchObject({ title: "Giliran mereka", dueAt: null });
+  });
+
+  it("a closed job still shows why it ended", () => {
+    expect(infoNotes(job({ stage: "rejected", notes: "Lewat Rina", next_action_note: "15 Des: ditolak lewat email" }))).toBe("15 Des: ditolak lewat email\nLewat Rina");
+    expect(infoNotes(job({ stage: "rejected", next_action_note: "Follow-up kalau belum dibalas" }))).toBeNull();
+    expect(infoNotes(job({ stage: "applied", notes: "x", next_action_note: "y" }))).toBe("x");
   });
 
   it("uses the short task as the title", () => {

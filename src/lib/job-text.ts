@@ -28,6 +28,7 @@ const SKIP: Rule[] = [
   [/no longer accepting applications/i, "Lokernya udah tutup"],
   [/^posting removed/i, "Iklannya udah dihapus"],
   [/^not remote/i, "Ternyata bukan remote"],
+  [/^not reviewed within (\d+) days/i, (m) => `Nggak lo cek selama ${m[1]} hari`],
   [/^Threads: not in Indonesian or English/i, "Bukan bahasa Indonesia atau Inggris"],
   [/^Threads: no tech role named/i, "Nggak nyebut posisinya"],
   [/^(?:Threads: (?:not a hiring post|AI answer)|not a job posting)/i, "Bukan iklan loker"],
@@ -111,18 +112,42 @@ export function eventLine(e: Pick<EventRow, "type" | "to_stage" | "message">): E
   return { text: translate(message, EVENT) };
 }
 
-const MODE = /\s*\((remote|hybrid|on-?site)\)\s*$/i;
+const MODE = /\s*\((remote|hybrid|on-?\s?site|see post)\)\s*$/i;
+/** A part that says how you work, not where: "on Site", "hybrid", "remote ID". */
+const MODE_PART = /^(remote|hybrid|on-?\s?site)(?: ID)?$/i;
+const NO_PLACE = /^(see post(ing)?|location not stated|local|abroad)$/i;
+const EVERYWHERE = /^(worldwide|anywhere( in the world)?|global)$/i;
+/** More parts than an address has: a list of the countries that may apply. */
+const COUNTRY_LIST = 5;
 
-/** "Jakarta, Jakarta, Indonesia (Remote)" → "Jakarta (remote)". null when the board gave no real place. */
+/**
+ * "Jakarta, Jakarta, Indonesia (Remote)" → "Jakarta (remote)", "Bandung · Indonesia · on Site" →
+ * "Bandung (di kantor)". null when the board gave no real place.
+ */
 export function place(raw: string | null | undefined, short = false): string | null {
-  const text = raw?.trim();
-  if (!text || /^see post(ing)?$/i.test(text)) return null;
-  const mode = text.match(MODE)?.[1]?.toLowerCase();
+  let mode: string | undefined;
   const seen = new Set<string>();
-  let parts = text.replace(MODE, "").split(",").map((p) => p.trim()).filter((p) => p && !seen.has(p.toLowerCase()) && seen.add(p.toLowerCase()));
+  let parts: string[] = [];
+  // Boards separate places and work mode with commas or with " · ".
+  for (const piece of (raw ?? "").split(/,| · /)) {
+    const tail = piece.match(MODE)?.[1];
+    if (tail && !/^see/i.test(tail)) mode ??= tail;
+    const p = piece.replace(MODE, "").trim();
+    const own = p.match(MODE_PART)?.[1];
+    if (own) mode ??= own;
+    else if (p && !NO_PLACE.test(p) && !seen.has(p.toLowerCase())) parts.push(p);
+    seen.add(p.toLowerCase());
+  }
+  const how = mode && mode.toLowerCase().replace(/on-?\s?site/, "di kantor");
+  if (parts.some((p) => EVERYWHERE.test(p))) return how === "remote" ? "Remote, seluruh dunia" : "Seluruh dunia";
+  if (!parts.length) return how ? how.charAt(0).toUpperCase() + how.slice(1) : null;
+  if (short && parts.length >= COUNTRY_LIST) {
+    const first = parts.find((p) => p.toLowerCase() === "indonesia") ?? parts[0];
+    parts = [`${first} dan ${parts.length - 1} negara lain`];
+  }
   if (parts.length > 1) parts = parts.filter((p) => p.toLowerCase() !== "indonesia");
   const where = (short ? parts.slice(0, 1) : parts).join(", ");
-  return mode ? `${where} (${mode.replace(/on-?site/, "di kantor")})` : where;
+  return how && !where.toLowerCase().startsWith(how) ? `${where} (${how})` : where;
 }
 
 /** Salary text in Indonesian units: "Rp 5.000.000 – Rp 6.500.000 per month" → "Rp 5–6,5 juta per bulan". */
@@ -130,9 +155,9 @@ export function pay(raw: string | null | undefined): string | null {
   const text = raw?.trim();
   if (!text) return null;
   return text
-    .replace(/^(?:rentang gaji|gaji|salary|compensation(?: range)?|kompensasi)(?: \(per bulan\))?(?:\s*:\s*|\s+(?=(?:Rp|IDR|USD|\$)))/i, "")
+    .replace(/^(?:rentang gaji|gaji|(?:salary|pay|compensation)(?: pay)? range|salary|compensation|kompensasi)(?: \(per bulan\))?(?:\s*:\s*|\s+(?=(?:Rp|IDR|USD|\$)))/i, "")
     .replace(/^asked:\s*/i, "Diminta ")
-    .replace(/\s*(?:\/\s*(?:mo(?:nth)?|bulan)\b|per month\b)/gi, " per bulan")
+    .replace(/\s*(?:\/\s*(?:mo(?:nth(?:ly)?)?|bulan)\b|per month\b)/gi, " per bulan")
     .replace(/\s*(?:\/\s*(?:hr|hour|jam)\b|per hour\b)/gi, " per jam")
     .replace(/\s*(?:\/\s*(?:yr|year|tahun)\b|per (?:year|annum)\b)/gi, " per tahun")
     .replace(/\b(?:IDR|Rp)\.?\s?(\d{1,3})[.,](\d)(\d)0[.,]000(?:[.,]00)?\b/gi, (_, a, b, c) => `Rp ${a}${b === "0" && c === "0" ? "" : `,${b}${c === "0" ? "" : c}`} juta`)
@@ -142,6 +167,8 @@ export function pay(raw: string | null | undefined): string | null {
     .replace(/juta–(\d{1,3})[.,](\d)(\d)0[.,]000/g, (_, a, b, c) => `juta–Rp ${a}${b === "0" && c === "0" ? "" : `,${b}${c === "0" ? "" : c}`} juta`)
     .replace(/Rp\s?([\d,]+) juta–Rp\s?([\d,]+) juta/g, "Rp $1–$2 juta")
     .replace(/^(.*\d) per (bulan|jam|tahun)(\s*[–-].*) per \2$/, "$1$3 per $2")
+    // "Rp 3-3 juta": one figure typed as a range.
+    .replace(/(?<![\d.,])(\d[\d.,]*)\s?[–-]\s?\1(?![\d.,])/g, "$1")
     .replace(/\s{2,}/g, " ")
     .trim();
 }
@@ -152,8 +179,12 @@ export function jobType(raw: string | null | undefined): string | null {
   if (!t) return null;
   if (/intern|magang/i.test(t)) return "Magang";
   if (/contract|kontrak|temp/i.test(t)) return /freelance/i.test(t) ? "Freelance, kontrak" : "Kontrak";
-  if (/part[\s-]?time/i.test(t)) return "Part-time";
-  if (/full[\s-]?time|permanent/i.test(t)) return "Full-time";
+  if (/part[\s_-]?time/i.test(t)) return "Part-time";
+  if (/full[\s_-]?time|permanent/i.test(t)) return "Full-time";
+  if (/freelance/i.test(t)) return "Freelance";
+  if (/casual|vacation/i.test(t)) return "Kerja lepas";
+  if (/volunteer/i.test(t)) return "Sukarela";
+  if (/^other$/i.test(t)) return null;
   return t;
 }
 
@@ -169,9 +200,17 @@ const LEVEL: Rule[] = [
 
 export const jobLevel = (raw: string | null | undefined) => (raw?.trim() ? translate(raw.trim(), LEVEL) || null : null);
 
-/** The next-step note, with the one default sentence that TrackJob writes itself in Indonesian. */
+/** What an assistant writes after "user" when it means the reader. A bare "user" can also be the hiring manager. */
+const USER_DOES = /\b(user)(?=:| (?:klik|submit|buka|cek|login|set|kirim|isi|pilih|putuskan|sendiri)\b)/gi;
+
+/** The next-step note as the user reads it: the default sentences in Indonesian, and "User klik" as "Lo klik". */
 export const noteText = (raw: string | null | undefined) =>
-  raw?.trim() ? raw.trim().replace(/^Follow up if there is no reply$/i, "Follow-up kalau belum ada balasan") : null;
+  raw?.trim()
+    ? raw.trim()
+        .replace(/^Follow up if there is no reply$/i, "Follow-up kalau belum ada balasan")
+        .replace(/^Waiting for reply$/i, "Nunggu balasan")
+        .replace(USER_DOES, (u) => (u[0] === "U" ? "Lo" : "lo"))
+    : null;
 
 const MESSAGE: Record<string, string> = { follow_up: "Tanya hasil", thank_you: "Terima kasih", outreach: "Kenalan", negotiation: "Nego gaji" };
 /** The four messages the AI can write (lib/llm/prompts.ts MESSAGE_KINDS), as the user sees them. */
@@ -186,4 +225,14 @@ export function messageTitle(raw: string | null | undefined): { title: string; s
   if (/^application email$/i.test(head)) return { title: "Email lamaran", subject };
   const kind = MESSAGE[head.replace(/ /g, "_")];
   return kind ? { title: kind, subject } : { title: text || "Pesan", subject: null };
+}
+
+/** Where a job was found, as the sources write it: "Backend Engineer @ Indonesia · past 24h", "Added by hand · note". */
+export function foundVia(raw: string | null | undefined): string | null {
+  if (!raw?.trim()) return null;
+  return raw.trim()
+    .replace(/^Added by hand\b/, "Ditambah sendiri")
+    .replace(/ @ /, " di ")
+    .replace(/ · past (\d+)h$/, ", $1 jam terakhir")
+    .replace(/ · signed in$/, ", pakai login lo");
 }

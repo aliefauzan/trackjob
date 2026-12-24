@@ -66,6 +66,17 @@ describe("notifyQueue", () => {
     expect(url).toContain("/bott0k/");
   });
 
+  it("speaks Indonesian and starts with the new ones, however low they score", async () => {
+    vi.mocked(getConfig).mockResolvedValue(cfg("") as never);
+    vi.mocked(repo.listJobs).mockResolvedValue(Array.from({ length: 25 }, (_, i) => ({ id: i, title: `Role ${i}`, company: "Acme", score: 90 - i, apply_type: "external" })) as never);
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await notifyQueue([24], () => {});
+    const { text } = JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    expect(text.split("\n").slice(0, 4)).toEqual(["<b>1 lamaran baru siap lo cek</b>. Total 25 yang belum dikirim", "", "🆕 <b>66%</b> Role 24, Acme", "• <b>90%</b> Role 0, Acme"]);
+    expect(text).toContain("Buka halaman Kirim");
+  });
+
   it("makes a link that works from an address without https://", async () => {
     expect((await sent("tj.example.com/")).text).toContain('href="https://tj.example.com/lamaran/kirim"');
     expect((await sent("192.168.1.5:3000")).text).toContain('href="http://192.168.1.5:3000/lamaran/kirim"');

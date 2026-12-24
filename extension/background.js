@@ -1,7 +1,8 @@
 import "./lib/match.js";
 
 const { matchJob } = globalThis.TrackJobMatch;
-const DEFAULT_BASE_URL = "http://127.0.0.1:3210";
+/** Where `pnpm launch` opens TrackJob. Another address goes in the settings of the extension. */
+const DEFAULT_BASE_URL = "http://127.0.0.1:3000";
 
 class ApiError extends Error {
   constructor(message, code) {
@@ -31,12 +32,12 @@ async function api(path, init = {}) {
       headers: { "x-trackjob-extension": "1", ...(init.body ? { "content-type": "application/json" } : {}), ...init.headers },
     });
   } catch {
-    throw new ApiError(`Can't reach TrackJob at ${base}. Is it running?`, "unreachable");
+    throw new ApiError(`TrackJob nggak jawab di ${base}. Sudah jalan? Kalau alamatnya lain, ganti di Setelan.`, "unreachable");
   }
-  if (res.type === "opaqueredirect" || res.status === 401) throw new ApiError("Log in to TrackJob in this browser first.", "login");
+  if (res.type === "opaqueredirect" || res.status === 401) throw new ApiError("Masuk ke TrackJob di browser ini dulu.", "login");
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(body.error || `TrackJob answered ${res.status}.`, "http");
+    throw new ApiError(body.error || `TrackJob jawab error ${res.status}.`, "http");
   }
   return res;
 }

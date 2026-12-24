@@ -19,6 +19,7 @@ interface Match {
   isPlaceholderOption(s: string): boolean;
   pickOption(options: string[], answer: string): number;
   fileKind(text: string, onlyFileInput: boolean): "cv" | "cover_letter" | null;
+  numberText(answer: string): string;
   matchJob(jobs: Job[], url: string, title: string): Job | null;
   linkedinJobId(url: string): string | null;
 }
@@ -90,6 +91,13 @@ describe("pickOption", () => {
     expect(M.pickOption(yesNo, "Select")).toBe(-1);
     expect(M.pickOption(yesNo, "Maybe later")).toBe(-1);
     expect(M.pickOption(yesNo, "")).toBe(-1);
+  });
+});
+
+describe("numberText", () => {
+  it("keeps a phone number and a salary whole in a field for digits", () => {
+    const cases = { "+62 812-0000-1": "6281200001", "0812 0000 1234": "081200001234", "Rp 12.000.000": "12000000", "12.000.000": "12000000", "12,000,000": "12000000", "12000000": "12000000", "3.71 / 4.00": "3.71", "3,71": "3.71", "2 years": "2", "2022 - 2026": "2022", "Less than a year": "" };
+    for (const [answer, want] of Object.entries(cases)) expect(M.numberText(answer), answer).toBe(want);
   });
 });
 

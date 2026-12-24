@@ -12,6 +12,7 @@ import { webUrl } from "@/lib/chrome-tab";
 import { DOCS_TAB_LIMIT, DOCS_TAB_WARN } from "@/lib/config";
 import { docChanges, readCv2Report, type CheckResult } from "@/lib/cv/cv2";
 import { fileHref } from "@/lib/cv/files";
+import { noteText } from "@/lib/job-text";
 import * as repo from "@/lib/repo";
 import { getConfig } from "@/lib/settings";
 import { APPLY_STEPS, type ApplyRun, type ApplyStep, type JobRow } from "@/lib/types";
@@ -238,8 +239,8 @@ async function Detail({ job, run, group, lost, waiting, usedToday, limit }: { jo
         <details open={group === "none" && !!job.next_action_note} className="border-t border-border py-4 text-[14px] leading-5">
           <summary className="flex min-h-10 cursor-pointer items-center font-medium">Catatan dan kecocokan</summary>
           <div className="space-y-2 pb-2 text-[#45413f] [overflow-wrap:anywhere]">
-            {job.next_action_note && <p className="whitespace-pre-line">{job.next_action_note.trim()}</p>}
-            {job.notes && <p className="whitespace-pre-line">{job.notes}</p>}
+            {job.next_action_note && <p className="whitespace-pre-line">{noteText(job.next_action_note)}</p>}
+            {job.notes && <p className="whitespace-pre-line">{noteText(job.notes)}</p>}
             {match && <p>{match.summary}</p>}
           </div>
         </details>

@@ -2,6 +2,7 @@ import { currentOwnerId } from "./auth";
 import { extractSalary } from "./salary";
 import { getDb } from "./db";
 import { isDbId } from "./db-id";
+import { roleKey } from "./role-key";
 import { sanitizeJobHtml } from "./sanitize-html";
 import { readMatch } from "./stored-json";
 import {
@@ -75,12 +76,15 @@ export async function jobExists(source: string, externalId: string): Promise<boo
   return !!row;
 }
 
+/** The same role at the same company from any source: boards write "PT Acme", "PT. Acme Tbk" and "Acme". */
 export async function findDuplicate(company: string, title: string): Promise<JobRow | undefined> {
   const ownerId = await currentOwnerId();
-  const [row] = await getDb()<JobRow[]>`
-    select * from jobs where owner_id = ${ownerId} and lower(company) = lower(${company}) and lower(title) = lower(${title}) limit 1
+  const rows = await getDb()<Pick<JobRow, "id" | "company" | "title">[]>`
+    select id, company, title from jobs where owner_id = ${ownerId} and lower(title) = lower(${title}) order by id
   `;
-  return row;
+  const key = roleKey({ company, title });
+  const same = rows.find((r) => roleKey(r) === key);
+  return same && getJob(same.id);
 }
 
 export async function getJob(id: number): Promise<JobRow | undefined> {
@@ -141,6 +145,25 @@ export async function updateJob(id: number, patch: Partial<Omit<JobRow, "id">>):
   if (!keys.length) return;
   const sql = getDb();
   await sql`update jobs set ${sql(patch, ...keys)} where owner_id = ${ownerId} and id = ${id}`;
+}
+
+/** Every job with what is needed to find its company's logo, newest first. */
+export async function logoRows(): Promise<{ id: number; source: string; external_id: string; url: string; company: string; company_logo: string | null; stage: Stage }[]> {
+  const ownerId = await currentOwnerId();
+  return getDb()`select id, source, external_id, url, company, company_logo, stage from jobs where owner_id = ${ownerId} order by id desc`;
+}
+
+/** For work that the worker does for everyone, without a session. */
+export async function ownersWithJobs(): Promise<string[]> {
+  return (await getDb()<{ owner_id: string }[]>`select distinct owner_id from jobs`).map((r) => r.owner_id);
+}
+
+/** Returns how many jobs got the logo. */
+export async function setLogo(ids: number[], logo: string): Promise<number> {
+  if (!ids.length) return 0;
+  const ownerId = await currentOwnerId();
+  const done = await getDb()`update jobs set company_logo = ${logo} where owner_id = ${ownerId} and id in ${getDb()(ids)}`;
+  return done.count;
 }
 
 export async function setStage(id: number, stage: Stage, message?: string): Promise<JobRow | undefined> {
@@ -509,8 +532,9 @@ export async function followUpsDue(days: number): Promise<JobRow[]> {
 
 export async function upcomingInterviews(): Promise<JobRow[]> {
   const ownerId = await currentOwnerId();
-  return getDb()<JobRow[]>`
-    select * from jobs where owner_id = ${ownerId} and interview_at is not null
+  const sql = getDb();
+  return sql<JobRow[]>`
+    select * from jobs where owner_id = ${ownerId} and stage in ${sql(ACTIVE_STAGES)} and interview_at is not null
     and interview_at >= now() - interval '1 day' order by interview_at limit 10
   `;
 }
@@ -543,14 +567,15 @@ export interface QueryStat {
   good: number;
 }
 
+/** Per keyword and place. How far back a run looked, and whether it used your login, are part of `search_query` but not of the keyword. */
 export async function queryStats(shortlistMinScore: number): Promise<QueryStat[]> {
   const ownerId = await currentOwnerId();
   const rows = await getDb()<Array<Record<string, string | number | null>>>`
-    select search_query query, count(*) jobs,
+    select regexp_replace(search_query, ' · (past \\d+h|signed in)$', '') query, count(*) jobs,
       count(*) filter (where stage = 'skipped') skipped,
       count(score) scored, round(avg(score)) "avgScore", max(score) "maxScore",
       count(*) filter (where score >= ${shortlistMinScore}) good
-    from jobs where owner_id = ${ownerId} and search_query is not null group by search_query
+    from jobs where owner_id = ${ownerId} and search_query is not null group by 1
   `;
   return rows.map((row) => ({
     query: String(row.query), jobs: Number(row.jobs), skipped: Number(row.skipped), scored: Number(row.scored),

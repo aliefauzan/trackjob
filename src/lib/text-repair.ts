@@ -19,3 +19,6 @@ export function fixMojibake(s: string | null): string | null {
     return decoded.length === 1 || (decoded.length === 2 && /[\ud800-\udbff]/.test(decoded[0])) ? (decoded.includes("�") ? run : decoded) : run;
   });
 }
+
+/** HTML whose character codes were escaped twice ("&amp;#xa;", "&amp;#8211;"): readers saw "&#8211;" as text. */
+export const fixDoubleEntities = (html: string) => html.replace(/&amp;(?=#(?:\d+|x[0-9a-f]+);)/gi, "&");

@@ -2,10 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
 import { BOARD_LABEL, EXTRA_SOURCE_LABEL, type SearchConfig } from "./config";
-import { ageDays, expireStaleJobs, filterReason, looksRemote } from "./filters";
+import { ageDays, expireStaleJobs, filterReason, looksRemote, onsiteIsFine } from "./filters";
 import { checkCv2, cv2Schema, isCv2, readCv2Report, renderCv2Html, type CheckResult, type Cv2Report } from "./cv/cv2";
 import { cvFileName, htmlToPdf, pdfPageCount } from "./cv/pdf";
-import { loadPortfolio, portfolioEvidence, type PortfolioAssets } from "./cv/portfolio";
+import { declaredSkills, loadPortfolio, portfolioEvidence, type PortfolioAssets } from "./cv/portfolio";
 import { renderCoverLetterHtml, renderCvHtml } from "./cv/render";
 import { buildPrepPack, cvToText, parseCv, reviseCv2, scoreJob, tailorCv2, tailorForJob, writeMessage, writeOutreach, type MessageKind } from "./llm/prompts";
 import { asRelation, CONNECT_NOTE_MAX, nextStep, readThread, type OutreachStep, type StoredSuggestions } from "./outreach";
@@ -21,7 +21,7 @@ import { getConfig, getProfile, setProfile, safeJson } from "./settings";
 import { cvSchema, type Cv, type JobRow } from "./types";
 import { runApplyAssistant } from "./apply/linkedin";
 import { notifyQueue } from "./notify";
-import { changeStage } from "./stage-hooks";
+import { markSent } from "./stage-hooks";
 import { enrichFullAds, type FullAdJob } from "./scraper/full-ads";
 
 type Progress = (msg: string) => void;
@@ -147,7 +147,7 @@ export async function scrape(progress: Progress, overrides: ScrapeOverrides = {}
           salary: card.salary ?? detail?.salary ?? null,
           search_query: `${q.keywords} @ ${q.location}${q.remoteOnly ? " (remote)" : ""}${cfg.postedWithinHours ? ` · past ${cfg.postedWithinHours}h` : ""}`,
         };
-        const reason = early ?? (detail?.closed ? "no longer accepting applications" : null) ?? filterReason(job, cfg) ?? (q.remoteOnly && detail && !looksRemote(job) ? "not remote (LinkedIn ignored the remote filter)" : null);
+        const reason = early ?? (detail?.closed ? "no longer accepting applications" : null) ?? filterReason(job, cfg) ?? (q.remoteOnly && detail && !looksRemote(job) && !onsiteIsFine(job.location, cfg.queries) ? "not remote (LinkedIn ignored the remote filter)" : null);
         const id = await repo.insertJob({ ...job, filter_reason: reason, hunt_run_id: reporter.runId, source_node: "linkedin_guest" });
         countInsert(stats, guest, id, reason);
       }
@@ -444,8 +444,11 @@ async function requireCv(): Promise<Cv> {
 /** Evidence scoring compares jobs against: the portfolio when configured, else the master CV. */
 export async function candidateEvidence(): Promise<string> {
   const assets = await loadPortfolio();
-  return assets ? portfolioEvidence(assets) : cvToText(await requireCv());
+  return assets ? portfolioEvidence(assets) : cvEvidence(await requireCv());
 }
+
+/** The master CV plus the skills you ticked in the settings. */
+const cvEvidence = async (cv: Cv) => [cvToText(cv), await declaredSkills()].filter(Boolean).join("\n\n");
 
 /**
  * Rate jobs with the AI assistant (the given ids, else up to 200 new unrated ones). Reports the `rate` node:
@@ -553,7 +556,7 @@ async function tailorMasterCv(jobId: number, progress: Progress) {
   let match = repo.getMatch(job);
   if (!match) {
     progress("Scoring first…");
-    match = await scoreJob(job, cvToText(cv));
+    match = await scoreJob(job, await cvEvidence(cv));
     await repo.saveMatch(job.id, match);
   }
   progress("Tailoring CV and writing cover letter…");
@@ -790,7 +793,7 @@ export async function apply(jobId: number, progress: Progress) {
     progress,
   );
   if (outcome.status === "submitted") {
-    await changeStage(jobId, "applied", "Submitted via LinkedIn Easy Apply");
+    await markSent(jobId, "Submitted via LinkedIn Easy Apply");
   } else {
     await repo.addEvent(jobId, "system", `Apply assistant: ${outcome.message}`);
   }

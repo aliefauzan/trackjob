@@ -8,7 +8,7 @@
  * the post asks, so the post text is kept whole as the description.
  */
 import type { SearchConfig } from "../config";
-import { escapeHtml, exaSearch, type ExaResult, type SourceJob } from "./sources";
+import { escapeHtml, exaSearch, postHeadline, type ExaResult, type SourceJob } from "./sources";
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
 const N8N = "https://community.n8n.io";
@@ -72,7 +72,7 @@ export function mapGigResult(r: ExaResult, query: string): SourceJob | null {
     source,
     external_id: externalId,
     url: `${url.origin}${url.pathname}`.replace(/\/$/, ""),
-    title: cleanTitle.slice(0, 160) || "Hiring post",
+    title: postHeadline(cleanTitle, r.text).slice(0, 160) || "Hiring post",
     company,
     company_logo: null,
     location: /remote/i.test(text) ? "Remote (see post)" : "See post",

@@ -14,11 +14,18 @@ function containsWord(haystack: string, needle: string) {
   return new RegExp(`(^|[^\\p{L}\\p{N}])${esc}($|[^\\p{L}\\p{N}])`, "iu").test(haystack);
 }
 
-const YEARS_RE = /(?<![\d.,])(\d{1,2}(?:[.,]5)?)\s*(?:\+|plus)?\s*(?:(?:-|–|to|s\.?\s?d\.?|sampai)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?|tahun)\b/gi;
+const YEARS_RE = /(?<![\d.,])(\d{1,2}(?:[.,]5)?)\s*(?:\+|plus)?\s*(?:(?:-|–|to|s\.?\s?\/?\s?d\.?|sampai|hingga)\s*\d{1,2}\s*)?\+?\s*(?:years?|yrs?|tahun)\b/gi;
 /** Words near the number that make it an experience requirement… */
 const YEARS_CONTEXT = /experien|pengalaman|working|hands-on|professional|commercial|industry|relevant|minimal|minimum|at least|track record/i;
 /** …and words that make it something else (age limits, company history, nice-to-haves). */
 const YEARS_NOT = /usia|umur|\bage\b|old\b|founded|berdiri|since|sejak|prefer|nice to have|bonus|advantage|diutamakan|nilai tambah|contract|kontrak/i;
+
+/** "studi S1 max. 6 tahun" is a limit, not a requirement. */
+const YEARS_MAX = /\b(?:max|maks|maksimal|maximum|maximal|up to|kurang dari)\W*$/i;
+/** One ad for several levels: "minimum 2 years (Junior) / minimum 5 years (Senior)". The senior figure is not for you. */
+const TIERED = /\b(?:junior|middle|mid[- ]level)\b/i;
+const SENIOR_BEFORE = /\bsenior(?:[- ]level)?\s*[:–-]\s*(?:min\w*\.?\s*)?$/i;
+const SENIOR_AFTER = /^\s*(?:\(|for |untuk )\s*senior/i;
 
 /** Highest "N years of experience" a posting asks for (lower bound of a range), with the phrase that says so. */
 export function requiredYears(text: string): { years: number; snippet: string } | null {
@@ -28,6 +35,9 @@ export function requiredYears(text: string): { years: number; snippet: string } 
     if (!years || years > 15) continue;
     const at = m.index ?? 0;
     const sentence = text.slice(Math.max(0, at - 50), at + m[0].length + 60);
+    const before = text.slice(Math.max(0, at - 30), at);
+    if (YEARS_MAX.test(before)) continue;
+    if (TIERED.test(text) && (SENIOR_BEFORE.test(before) || SENIOR_AFTER.test(text.slice(at + m[0].length)))) continue;
     if (!YEARS_CONTEXT.test(sentence) || YEARS_NOT.test(sentence)) continue;
     if (!best || years > best.years) best = { years, snippet: sentence.replace(/\s+/g, " ").trim() };
   }
@@ -85,6 +95,12 @@ export function looksRemote(job: { title?: string | null; location?: string | nu
   if (/\(\s*on-?site\s*\)/i.test(job.title ?? "")) return false;
   const text = `${job.title ?? ""} ${job.location ?? ""} ${job.description_text ?? ""}`;
   return /\bremote\b|\bwfh\b|work from home|work from anywhere|\bremoto\b|télétravail/i.test(text);
+}
+
+/** A place that a search without "remote only" covers too: an onsite job there is as welcome as a remote one. */
+export function onsiteIsFine(location: string | null | undefined, queries: SearchConfig["queries"]): boolean {
+  const where = (location ?? "").toLowerCase();
+  return queries.some((q) => q.enabled && !q.remoteOnly && where.includes(q.location.trim().toLowerCase()));
 }
 
 export function ageDays(job: { posted_at: string | null; scraped_at: string }): number {

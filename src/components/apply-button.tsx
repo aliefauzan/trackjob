@@ -242,7 +242,7 @@ function SentForm({ job, defaults, onClose }: { job: ApplyJob; defaults: SentDef
       <div className="flex items-center justify-between gap-4 rounded-[14px] bg-muted px-4 py-3.5">
         <div>
           <p className="text-[15px] leading-[21px] font-semibold">Ingetin follow-up</p>
-          <p className="text-[14px] leading-5 text-muted-foreground">{remind ? `${defaults.followUpDays} hari kerja setelah kirim, ${followUp}` : "Nggak diingetin"}</p>
+          <p className="text-[14px] leading-5 text-muted-foreground">{remind ? `${defaults.followUpDays} hari kerja setelah kirim, ${followUp}. ${defaults.hasContact ? "Munculnya di Hari ini" : "Munculnya di Hari ini kalau ada kontaknya, isi di tab Kontak"}` : "Nggak diingetin"}</p>
         </div>
         <Toggle on={remind} onChange={setRemind} label="Ingetin follow-up" />
       </div>

@@ -61,17 +61,29 @@ describe("nextRun", () => {
 describe("marking as sent, and undoing it", () => {
   const job = { stage: "applied" as Stage, applied_at: "2026-12-24T01:00:00Z", next_action_note: "Follow-up kalau belum dibalas", waiting_on: null, todo: null };
   it("back to Siap dikirim takes the date and the follow-up off", () => {
-    expect(stagePatch(job, "ready")).toMatchObject({ applied_at: null, next_action_at: null, next_action_note: null });
+    expect(stagePatch(job, "ready")).toMatchObject({ applied_at: null, interview_at: null, next_action_at: null, next_action_note: null });
     expect(stagePatch({ ...job, next_action_note: "Tanya Rina" }, "ready")).toMatchObject({ next_action_note: "Tanya Rina" });
   });
   it("keeps the date when a sent job is skipped, restored or moves on", () => {
     expect(stagePatch(job, "skipped")).toEqual({});
     expect(stagePatch({ ...job, stage: "skipped" }, "new")).toEqual({});
-    expect(stagePatch(job, "interview_hr")).toEqual({});
+    expect(stagePatch(job, "interview_hr")).not.toHaveProperty("applied_at");
   });
   it("the task for sending it is done once it is sent", () => {
     expect(stagePatch({ ...job, stage: "ready", waiting_on: "me", todo: "Rekam video" }, "applied")).toEqual({ waiting_on: null, todo: null });
     expect(stagePatch({ ...job, waiting_on: "me", todo: "Ikut tes" }, "assessment")).toEqual({});
+  });
+  it("a reply ends the follow-up and their turn", () => {
+    expect(stagePatch({ ...job, waiting_on: "them" }, "interview_hr")).toEqual({ next_action_at: null, next_action_note: null, waiting_on: null });
+    expect(stagePatch({ ...job, next_action_note: "Follow up if there is no reply" }, "assessment")).toEqual({ next_action_at: null, next_action_note: null });
+    expect(stagePatch({ ...job, next_action_note: "Tanya Rina" }, "assessment")).toEqual({ next_action_at: null });
+  });
+  it("the task of a test does not go along to the interview", () => {
+    const test = { ...job, stage: "assessment" as Stage, next_action_note: null, waiting_on: "me" as const, todo: "Ikut tes" };
+    expect(stagePatch(test, "interview_hr")).toEqual({ waiting_on: null, todo: null });
+    // A rejection by mistake is undone with the task still there.
+    expect(stagePatch(test, "rejected")).toEqual({});
+    expect(stagePatch({ ...test, stage: "rejected" }, "assessment")).toEqual({});
   });
   it("keeps one salary line", () => {
     expect(withSalary(null, " Rp 12\n juta ")).toBe("Salary asked: Rp 12 juta");

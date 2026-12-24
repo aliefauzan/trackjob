@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixMojibake } from "./text-repair";
+import { fixDoubleEntities, fixMojibake } from "./text-repair";
 
 const broken = (s: string) => Buffer.from(s, "utf8").toString("latin1");
 
@@ -13,4 +13,8 @@ describe("fixMojibake", () => {
     expect(fixMojibake("plain")).toBe("plain");
     expect(fixMojibake(null)).toBeNull();
   });
+});
+
+it("undoes character codes that were escaped twice", () => {
+  expect(fixDoubleEntities("<p>A &amp;#8211; B&amp;#xa;C &amp; D</p>")).toBe("<p>A &#8211; B&#xa;C &amp; D</p>");
 });

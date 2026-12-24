@@ -1,3 +1,4 @@
+import { covers } from "./answer-topics";
 import * as repo from "./repo";
 import { getConfig } from "./settings";
 
@@ -16,13 +17,9 @@ export async function answerSeeds(): Promise<{ question: string; answer: string 
     ["How many years of work experience do you have?", a.yearsOfExperience],
     ["What is your English proficiency level?", a.englishLevel],
   ];
-  const answered = new Set(
-    answers
-      .filter((r) => r.answer.trim())
-      .map((r) => r.question.trim().toLowerCase()),
-  );
+  const answered = answers.filter((r) => r.answer.trim());
   return proposals
-    .filter(([q, ans]) => ans.trim() && !answered.has(q.toLowerCase()))
+    .filter(([q, ans]) => ans.trim() && !answered.some((r) => covers(r.question, q)))
     .map(([question, answer]) => ({ question, answer: answer.trim() }));
 }
 

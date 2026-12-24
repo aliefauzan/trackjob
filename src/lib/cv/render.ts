@@ -52,6 +52,7 @@ export function renderCvHtml(cv: Cv, lang: "en" | "id" = "en"): string {
     return href ? `<a href="${esc(href)}">${esc(label)}</a>` : esc(label);
   };
   const contact = [
+    cv.contact.location && esc(cv.contact.location),
     cv.contact.phone && esc(cv.contact.phone),
     cv.contact.email && link(`mailto:${cv.contact.email}`, cv.contact.email),
     ...cv.contact.links.map((l) => link(l.url, l.label || l.url.replace(/^https?:\/\//, ""))),
@@ -94,8 +95,7 @@ export function renderCvHtml(cv: Cv, lang: "en" | "id" = "en"): string {
           const m = /^(.*?)\s*\((\d{4})\)$/.exec(p.name);
           const name = m ? m[1] : p.name;
           const head = `<b>${esc(name)}</b>${p.url && safeHref(p.url) ? ` <a class="check" href="${esc(safeHref(p.url)!)}">✔</a>` : ""}${m ? ` (${m[2]})` : ""}`;
-          const body = [p.description, ...p.bullets].filter(Boolean).map(esc).join(" ");
-          return `<li>${head}${body ? `<br>${body}` : ""}${p.tech.length && !p.description && !p.bullets.length ? `<br>${p.tech.map(esc).join(", ")}` : ""}</li>`;
+          return `<li>${head}${p.description ? `<br>${esc(p.description)}` : ""}${bullets(p.bullets)}${p.tech.length && !p.description && !p.bullets.length ? `<br>${p.tech.map(esc).join(", ")}` : ""}</li>`;
         })
         .join("")}</ul>`
     : "";
@@ -120,6 +120,8 @@ export function renderCvHtml(cv: Cv, lang: "en" | "id" = "en"): string {
   h2 { font-size: 12pt; font-weight: 700; margin: 0 0 3pt; padding-bottom: 1pt; border-bottom: 1pt solid #000; break-after: avoid; }
   h2 + * { break-before: avoid; }
   li, .row, .tech { break-inside: avoid; }
+  /* A project with many points is longer than what is left of a page: break between its points. */
+  ul.projects > li { break-inside: auto; }
   .item { margin-top: 5pt; }
   .row { display: flex; justify-content: space-between; gap: 12pt; }
   .row span:last-child { white-space: nowrap; text-align: right; }
@@ -128,7 +130,7 @@ export function renderCvHtml(cv: Cv, lang: "en" | "id" = "en"): string {
   .role span:first-child { font-weight: 700; font-style: italic; }
   ul { margin: 0; padding-left: 18pt; }
   li { padding-top: 1.5pt; }
-  ul.projects li { padding-top: 2pt; }
+  ul.projects > li { padding-top: 2pt; }
   p { margin: 0; padding-top: 1.5pt; }
   .tech { margin-left: 10pt; }
 </style></head><body>

@@ -52,11 +52,12 @@ Continue with the other steps while you wait for the user.
 pnpm -s tj due
 ```
 
-The output has three lists:
+The output has four lists:
 
 - **Interviews.** If an interview is in the next 48 hours, report it first. Offer to help with the preparation.
 - **Follow-ups due.** Prepare a short draft for each one. The user sends it.
-- **Filled in, not sent yet.** Tell the user that these forms wait for the Submit click.
+- **The assistant needs you.** Tell the user what each application needs before it can go on.
+- **Not sent yet.** Tell the user that these applications wait for the Submit click. Some forms are not filled in yet.
 
 ## 3. Mailbox replies (optional)
 

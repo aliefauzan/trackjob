@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { automationConfigSchema, configSchemas, llmConfigSchema, mergeEdits, readConfig, searchConfigSchema } from "./config";
+import { automationConfigSchema, configSchemas, llmConfigSchema, mergeEdits, readConfig, searchConfigSchema, sourceLabel } from "./config";
 import { matchSchema } from "./types";
 
 describe("config schemas", () => {
@@ -39,6 +39,10 @@ describe("config schemas", () => {
     expect(searchConfigSchema.safeParse({ maxPagesPerQuery: 11 }).success).toBe(false);
     expect(llmConfigSchema.safeParse({ lightweightApiBaseUrl: "not-a-url" }).success).toBe(false);
   });
+});
+
+it("names sources in the app's words", () => {
+  expect(["linkedin", "agentreach", "linkedinpost", "manual", "kalibrr", "smartrecruiters"].map(sourceLabel)).toEqual(["LinkedIn", "Pencarian web", "Postingan LinkedIn", "Ditambah manual", "Kalibrr", "Smartrecruiters"]);
 });
 
 describe("readConfig", () => {

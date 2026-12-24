@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ExtraSourcesConfig } from "./config";
+import { REMOTE_BOARDS, type ExtraSourcesConfig } from "./config";
 import { lastAssistantStatus } from "./llm/assistants";
 import { runLightweight } from "./llm/lightweight";
 import { cvToText } from "./llm/prompts";
@@ -47,8 +47,9 @@ export const PRESET_ATS: AtsCompany[] = [
 ];
 
 /**
- * Switch on every free source (no credits, no login) and add the starter list of
- * company career boards. Never switches anything off, and never touches Firecrawl.
+ * Switch on the free job sites (no credits, no login) and add the starter list of
+ * company career boards. Not MyCareersFuture (onsite in Singapore) and not the posts from
+ * people who look for a developer: those only fit some people. Never switches anything off, and never touches Firecrawl.
  */
 export async function applySourcePreset(): Promise<{ sources: string[]; companiesAdded: number }> {
   const cfg = await getConfig("search");
@@ -60,7 +61,7 @@ export async function applySourcePreset(): Promise<{ sources: string[]; companie
   turn("Kalibrr", xs.kalibrr);
   turn("JobStreet", xs.jobstreet);
   turn("Glints", xs.glintsBrowser);
-  turn("Remote boards", cfg.remoteBoards.enabled);
+  turn("Remote boards", cfg.remoteBoards.enabled && cfg.remoteBoards.sources.length === REMOTE_BOARDS.length);
   turn("Web search", xs.agentReach.enabled && xs.agentReach.web);
   turn("Threads", xs.agentReach.enabled && xs.agentReach.threads);
   turn("Dealls", xs.boards.dealls);
@@ -71,7 +72,7 @@ export async function applySourcePreset(): Promise<{ sources: string[]; companie
   const add = PRESET_ATS.filter((c) => !have.has(`${c.ats}:${c.slug}`));
   await setConfig("search", {
     ...cfg,
-    remoteBoards: { ...cfg.remoteBoards, enabled: true },
+    remoteBoards: { ...cfg.remoteBoards, enabled: true, sources: [...REMOTE_BOARDS] },
     extraSources: {
       ...xs,
       kalibrr: true,

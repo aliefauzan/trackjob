@@ -2,7 +2,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { ChevronRight, FileText, Mail, Plus, Search, Send, X } from "lucide-react";
 import { CompanyLogo, EmptyState, fmtDate, num, PageHead, SectionHead, SortHeader, Tabs } from "@/components/ui";
-import { COLUMNS, columnOf, DONE_STAGES, matchesSearch, nextStep, OPEN_STAGES, sendGroup, sortMine, sortWaiting, type ColumnKey } from "@/lib/applications";
+import { canSend, COLUMNS, columnOf, DONE_STAGES, matchesSearch, nextStep, OPEN_STAGES, sendGroup, sortMine, sortWaiting, type ColumnKey } from "@/lib/applications";
 import { latestApplyRuns } from "@/lib/apply-runs";
 import { FIRST_DIR, readSort, sortJobs, type SortDir, type SortKey } from "@/lib/job-sort";
 import * as repo from "@/lib/repo";
@@ -50,7 +50,8 @@ export default async function LamaranPage({ searchParams }: PageProps<"/lamaran"
   const open = allOpen.filter((j) => matchesSearch(j, q));
   const done = allDone.filter((j) => matchesSearch(j, q));
   const inColumn = (key: ColumnKey) => open.filter((j) => columnOf(j.stage) === key);
-  const ready = allOpen.filter((j) => j.stage === "ready").length;
+  const ready = allOpen.filter((j) => j.stage === "ready");
+  const sendable = ready.filter((j) => canSend(runs.get(j.id))).length;
   const filled = allOpen.filter((j) => sendGroup(runs.get(j.id)) === "ready").length;
 
   const url = (patch: Record<string, string | null>) => {
@@ -83,7 +84,7 @@ export default async function LamaranPage({ searchParams }: PageProps<"/lamaran"
         )}
         actions={
           <>
-            {ready > 0 && <Link href="/lamaran/kirim" className={`btn btn-primary order-last max-md:order-first ${view === "board" ? "" : "md:hidden"}`}><Send aria-hidden className="size-3.5" /> Kirim {num(filled || ready)} lamaran</Link>}
+            {ready.length > 0 && <Link href="/lamaran/kirim" className={`btn btn-primary order-last max-md:order-first ${view === "board" ? "" : "md:hidden"}`}><Send aria-hidden className="size-3.5" /> {sendable ? `Kirim ${num(filled || sendable)} lamaran` : "Buka antrean"}</Link>}
             <Link href="/lamaran/kabar" className={`btn max-md:w-10 max-md:px-0 ${view === "board" ? "" : "md:hidden"}`}><Mail aria-hidden className="size-3.5 max-md:size-4" /> <span className="max-md:sr-only">Kabar dari email</span></Link>
             <Link href="/jobs/new" className="btn max-md:w-10 max-md:px-0"><Plus aria-hidden className="size-3.5 max-md:size-4" /> <span className="max-md:sr-only">Tambah lamaran</span></Link>
           </>
@@ -134,7 +135,7 @@ export default async function LamaranPage({ searchParams }: PageProps<"/lamaran"
         <>
           {view === "board" && (
             <div className="max-md:hidden">
-              {open.length === 0 && q ? nothing : <Board cards={boardCards(open, runs)} />}
+              {open.length === 0 && q ? nothing : <Board cards={boardCards(open, runs)} searching={!!q} />}
             </div>
           )}
           <div className={`space-y-6 ${view === "board" ? "md:hidden" : ""}`}>
@@ -224,7 +225,7 @@ function Group({ title, jobs, runs, done, sort, href }: { title: string; jobs: J
                   </div>
                 </td>
                 <td><ListStage job={{ id: job.id, title: job.title, company: job.company, score: job.score }} stage={job.stage} /></td>
-                <td className="text-[#45413f]">{job.applied_at ? fmtDate(job.applied_at) : job.stage === "ready" ? "Belum" : <span className="text-muted-foreground">Tidak dicatat</span>}</td>
+                <td className="text-[#45413f]">{job.applied_at ? fmtDate(job.applied_at) : job.stage === "ready" ? "Belum" : <span className="text-muted-foreground">Nggak dicatat</span>}</td>
                 <td>
                   {done ? <Link href={`/jobs/${job.id}`} className="text-[#45413f] hover:underline" aria-label={`Lihat catatan ${job.title} di ${job.company}`}>Lihat catatan</Link> : (
                     <span className={step.urgent ? "font-medium text-destructive" : "text-[#45413f]"}><StepLine text={step.text} when={stepWhen(step)} /></span>
@@ -249,5 +250,5 @@ function Group({ title, jobs, runs, done, sort, href }: { title: string; jobs: J
   );
 }
 
-const sentOn = (job: JobRow) => `Dikirim ${fmtDate(job.applied_at ?? job.stage_updated_at)}`;
+const sentOn = (job: JobRow) => (job.applied_at ? `Dikirim ${fmtDate(job.applied_at)}` : "Tanggal kirim nggak dicatat");
 const jobHref = (job: JobRow) => (job.stage === "ready" ? `/lamaran/kirim?job=${job.id}` : `/jobs/${job.id}`);

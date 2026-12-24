@@ -227,7 +227,7 @@ export function mapTechInAsia(j: Rec, query: string): SourceJob | null {
     description_html: html,
     description_text: htmlToText(html),
     posted_at: iso(j.published_at),
-    salary: j.is_salary_visible ? money(j.salary_min, j.salary_max, str(rec(j.currency).currency_code) || "IDR", "mo") : null,
+    salary: j.is_salary_visible ? money(j.salary_min, j.salary_max, str(rec(j.currency).currency_code) || "IDR", /year|annual/i.test(str(j.period)) ? "yr" : /hour/i.test(str(j.period)) ? "hr" : "mo") : null,
     tags: list(j.job_skills).map((s) => str(s.name)).filter(Boolean),
     query,
   };
@@ -236,7 +236,8 @@ export function mapTechInAsia(j: Rec, query: string): SourceJob | null {
 export function mapKarirhub(j: Rec, query: string): SourceJob | null {
   const id = str(j.id);
   const title = str(j.title);
-  if (!id || !title) return null;
+  // The search also returns ads whose last day has passed, most of them, and in no date order.
+  if (!id || !title || (Number(j.expires_at) > 0 && Number(j.expires_at) * 1000 < Date.now())) return null;
   const skills = (Array.isArray(j.skills) ? j.skills : []).map((s) => (typeof s === "string" ? s : str(rec(s).name))).filter(Boolean);
   const teaser = [str(j.job_function_name) && `Function: ${str(j.job_function_name)}`, str(j.industry_name) && `Industry: ${str(j.industry_name)}`, skills.length ? `Skills: ${skills.join(", ")}` : "", "Full description on the posting page."].filter(Boolean).join("\n");
   return {
@@ -304,7 +305,7 @@ const BOARDS: Record<Board, { label: string; search: (kw: string) => Promise<Sou
   karirhub: {
     label: "Karirhub",
     search: async (kw) => {
-      const data = rec(await getJson(`https://api.kemnaker.go.id/karirhub/catalogue/v1/industrial-vacancies?page=1&limit=30&keyword=${encodeURIComponent(kw)}`));
+      const data = rec(await getJson(`https://api.kemnaker.go.id/karirhub/catalogue/v1/industrial-vacancies?page=1&limit=100&keyword=${encodeURIComponent(kw)}`));
       return list(data.data).map((j) => mapKarirhub(j, `Karirhub: ${kw}`)).filter((j): j is SourceJob => !!j);
     },
   },

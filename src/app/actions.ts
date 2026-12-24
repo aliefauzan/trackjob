@@ -430,6 +430,9 @@ export async function addContact(jobId: number, formData: FormData) {
   const fields = contactFields(formData);
   if (!fields.name) return;
   await repo.addContact({ job_id: jobId, ...fields });
+  // A follow-up shows on Hari ini only when there is someone to write to: lib/turn.ts reads the job.
+  const job = await repo.getJob(jobId);
+  if (job && !job.contact_name && !job.contact_email) await repo.updateJob(jobId, { contact_name: fields.name });
   refresh();
 }
 
@@ -457,7 +460,10 @@ export async function undoContactMessage(contactId: number) {
 }
 
 export async function removeContact(contactId: number) {
+  const contact = await repo.getContact(contactId);
   await repo.deleteContact(contactId);
+  const job = contact && (await repo.getJob(contact.job_id));
+  if (job && !job.contact_email && job.contact_name === contact.name) await repo.updateJob(job.id, { contact_name: null });
   refresh();
 }
 
