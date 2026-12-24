@@ -127,7 +127,6 @@ function EditDialog({ job, open, onClose }: { job: DialogJob; open: boolean; onC
     >
       <form
         id={form}
-        className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
           const fd = new FormData(e.currentTarget);
@@ -152,21 +151,23 @@ function EditDialog({ job, open, onClose }: { job: DialogJob; open: boolean; onC
           });
         }}
       >
-        <div className="grid gap-4 sm:grid-cols-2 sm:gap-x-3.5">
-          {field("interview_at", "Jadwal interview", { type: "datetime-local", defaultValue: toLocal(job.interview_at) })}
-          {field("next_action_at", "Ingetin gw tanggal", { type: "datetime-local", defaultValue: toLocal(job.next_action_at) })}
-        </div>
-        <fieldset>
-          <legend className="label">Giliran siapa?</legend>
-          <div className="grid grid-cols-3 gap-2">
-            {TURN.map((t) => (
-              <label key={t.value} className="flex h-10 cursor-pointer items-center justify-center rounded-[10px] border border-border-strong text-[14px] font-medium has-checked:border-foreground has-checked:bg-recessed has-checked:font-semibold has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground">
-                <input type="radio" name="waiting_on" value={t.value} defaultChecked={(job.waiting_on ?? "") === t.value} className="sr-only" />
-                {t.label}
-              </label>
-            ))}
+        {/* Locked while it saves: the dialog closes after that, with everything typed meanwhile. */}
+        <fieldset disabled={pending} className="min-w-0 space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2 sm:gap-x-3.5">
+            {field("interview_at", "Jadwal interview", { type: "datetime-local", defaultValue: toLocal(job.interview_at) })}
+            {field("next_action_at", "Ingetin gw tanggal", { type: "datetime-local", defaultValue: toLocal(job.next_action_at) })}
           </div>
-          <p className="mt-1.5 text-[13px] leading-[18px] text-muted-foreground">Kalau “Gw”, lamaran ini muncul di Hari ini. Otomatis = TrackJob yang nentuin dari tahap dan tanggalnya.</p>
+          <fieldset>
+            <legend className="label">Giliran siapa?</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {TURN.map((t) => (
+                <label key={t.value} className="flex h-10 cursor-pointer items-center justify-center rounded-[10px] border border-border-strong text-[14px] font-medium has-checked:border-foreground has-checked:bg-recessed has-checked:font-semibold has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-foreground">
+                  <input type="radio" name="waiting_on" value={t.value} defaultChecked={(job.waiting_on ?? "") === t.value} className="sr-only" />
+                  {t.label}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1.5 text-[13px] leading-[18px] text-muted-foreground">Kalau “Gw”, lamaran ini muncul di Hari ini. Otomatis = TrackJob yang nentuin dari tahap dan tanggalnya.</p>
         </fieldset>
         {field("todo", `Tugas singkat, maksimal ${TODO_MAX} huruf`, { placeholder: "Misalnya: Ikut interview AI" })}
         <div>
@@ -185,6 +186,7 @@ function EditDialog({ job, open, onClose }: { job: DialogJob; open: boolean; onC
           <textarea id={`${form}-notes`} name="notes" rows={3} defaultValue={job.notes ?? ""} placeholder="Apa aja yang perlu lo inget" className="input" />
         </div>
         {error && <p role="alert" className="text-[14px] text-destructive">{error}</p>}
+        </fieldset>
       </form>
       <ActionButton action={deleteJob.bind(null, job.id)} confirm={DELETE_CONFIRM} className="mt-4 inline-flex min-h-10 items-center gap-1.5 text-[14px] font-medium text-destructive hover:underline">
         <X aria-hidden className="size-3.5" /> Hapus lamaran ini
@@ -252,7 +254,7 @@ export function NoteButton({ jobId }: { jobId: number }) {
           }}
         >
           <label className="label" htmlFor="job-note">Catatan</label>
-          <textarea id="job-note" name="note" required rows={3} className="input" placeholder="Misalnya: HR nelpon, minta portfolio" />
+          <textarea id="job-note" name="note" disabled={pending} required rows={3} className="input" placeholder="Misalnya: HR nelpon, minta portfolio" />
           {error && <p role="alert" className="mt-2 text-[14px] text-destructive">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" className="btn btn-lg" onClick={() => setOpen(false)}>Batal</button>

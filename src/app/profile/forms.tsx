@@ -128,7 +128,7 @@ export function CvDocLinkForm() {
     >
       <div className="min-w-[min(100%,18rem)] flex-1">
         <label className="label" htmlFor="cv-doc-home">Link Google Docs</label>
-        <input id="cv-doc-home" name="doc" type="text" inputMode="url" required className="input" placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
+        <input id="cv-doc-home" name="doc" type="text" inputMode="url" disabled={pending} required className="input" placeholder="https://docs.google.com/document/d/…/edit?tab=t.…" />
       </div>
       <button className="btn btn-primary" disabled={pending}>
         {pending && <Loader2 aria-hidden className="size-3.5 animate-spin" />} Simpan

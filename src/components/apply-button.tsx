@@ -203,7 +203,6 @@ function SentForm({ job, defaults, onClose }: { job: ApplyJob; defaults: SentDef
   const followUp = followAt.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: followAt.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
   return (
     <form
-      className="space-y-5"
       // onSubmit, not action: a form action clears what was typed when the server refuses it.
       onSubmit={(e) => {
         e.preventDefault();
@@ -222,40 +221,43 @@ function SentForm({ job, defaults, onClose }: { job: ApplyJob; defaults: SentDef
         });
       }}
     >
-      <div>
-        <label className="label" htmlFor={`${id}-label`}>CV yang dikirim</label>
-        <input id={`${id}-label`} name="cv_doc_label" className="input" placeholder={defaults.pdf ? "PDF dari TrackJob" : "Nama CV"} defaultValue={defaults.cvLabel} />
-      </div>
-      <div>
-        <label className="label" htmlFor={`${id}-url`}>Link CV di Google Docs</label>
-        <input id={`${id}-url`} name="cv_doc_url" className="input" placeholder="https://docs.google.com/… atau id tab" defaultValue={defaults.cvUrl} aria-describedby={defaults.pdf ? `${id}-pdf` : undefined} />
-        {defaults.pdf && !defaults.cvUrl && <p id={`${id}-pdf`} className="mt-1.5 text-[13px] leading-[18px] text-muted-foreground">Kosongin kalau yang lo kirim PDF dari TrackJob. PDF-nya sudah tersimpan di lamaran ini.</p>}
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      {/* Locked while it saves: the dialog closes after that, with everything typed meanwhile. */}
+      <fieldset disabled={pending} className="min-w-0 space-y-5">
         <div>
-          <label className="label" htmlFor={`${id}-salary`}>Gaji yang diisi di form</label>
-          <input id={`${id}-salary`} name="salary_asked" className="input" placeholder="Nggak ditanya" defaultValue={defaults.salary} maxLength={80} />
+          <label className="label" htmlFor={`${id}-label`}>CV yang dikirim</label>
+          <input id={`${id}-label`} name="cv_doc_label" className="input" placeholder={defaults.pdf ? "PDF dari TrackJob" : "Nama CV"} defaultValue={defaults.cvLabel} />
         </div>
         <div>
-          <label className="label" htmlFor={`${id}-date`}>Tanggal kirim</label>
-          <input id={`${id}-date`} name="applied_on" type="date" className="input" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+          <label className="label" htmlFor={`${id}-url`}>Link CV di Google Docs</label>
+          <input id={`${id}-url`} name="cv_doc_url" className="input" placeholder="https://docs.google.com/… atau id tab" defaultValue={defaults.cvUrl} aria-describedby={defaults.pdf ? `${id}-pdf` : undefined} />
+          {defaults.pdf && !defaults.cvUrl && <p id={`${id}-pdf`} className="mt-1.5 text-[13px] leading-[18px] text-muted-foreground">Kosongin kalau yang lo kirim PDF dari TrackJob. PDF-nya sudah tersimpan di lamaran ini.</p>}
         </div>
-      </div>
-      <div className="flex items-center justify-between gap-4 rounded-[14px] bg-muted px-4 py-3.5">
-        <div>
-          <p className="text-[15px] leading-[21px] font-semibold">Ingetin follow-up</p>
-          <p className="text-[14px] leading-5 text-muted-foreground">{remind ? `${defaults.followUpDays} hari kerja setelah kirim, ${followUp}. ${defaults.hasContact ? "Munculnya di Hari ini" : "Munculnya di Hari ini kalau ada kontaknya, isi di tab Kontak"}` : "Nggak diingetin"}</p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className="label" htmlFor={`${id}-salary`}>Gaji yang diisi di form</label>
+            <input id={`${id}-salary`} name="salary_asked" className="input" placeholder="Nggak ditanya" defaultValue={defaults.salary} maxLength={80} />
+          </div>
+          <div>
+            <label className="label" htmlFor={`${id}-date`}>Tanggal kirim</label>
+            <input id={`${id}-date`} name="applied_on" type="date" className="input" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+          </div>
         </div>
-        <Toggle on={remind} onChange={setRemind} label="Ingetin follow-up" />
-      </div>
-      {error && <p role="alert" className="text-[14px] text-destructive">{error}</p>}
-      <div className="flex flex-wrap justify-end gap-2">
-        <button type="button" className="btn btn-lg" onClick={onClose}>Batal</button>
-        <button type="submit" className="btn btn-lg btn-primary" disabled={pending}>
-          {pending && <Loader2 aria-hidden className="size-3.5 animate-spin" />}
-          Tandai terkirim
-        </button>
-      </div>
+        <div className="flex items-center justify-between gap-4 rounded-[14px] bg-muted px-4 py-3.5">
+          <div>
+            <p className="text-[15px] leading-[21px] font-semibold">Ingetin follow-up</p>
+            <p className="text-[14px] leading-5 text-muted-foreground">{remind ? `${defaults.followUpDays} hari kerja setelah kirim, ${followUp}. ${defaults.hasContact ? "Munculnya di Hari ini" : "Munculnya di Hari ini kalau ada kontaknya, isi di tab Kontak"}` : "Nggak diingetin"}</p>
+          </div>
+          <Toggle on={remind} onChange={setRemind} label="Ingetin follow-up" />
+        </div>
+        {error && <p role="alert" className="text-[14px] text-destructive">{error}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn btn-lg" onClick={onClose}>Batal</button>
+          <button type="submit" className="btn btn-lg btn-primary" disabled={pending}>
+            {pending && <Loader2 aria-hidden className="size-3.5 animate-spin" />}
+            Tandai terkirim
+          </button>
+        </div>
+      </fieldset>
     </form>
   );
 }
