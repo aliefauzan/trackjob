@@ -291,7 +291,7 @@ function JobItem({ job: j, tab, copies, reason: why }: { job: Row; tab: string; 
   const salary = pay(j.salary);
   const open = ["new", "shortlisted"].includes(j.stage);
   return (
-    <li className={`relative max-[1099px]:rounded-2xl max-[1099px]:border max-[1099px]:border-border max-[1099px]:bg-card max-[1099px]:flex max-[1099px]:flex-col max-[1099px]:p-4 min-[1100px]:grid min-[1100px]:border-b min-[1100px]:border-border min-[1100px]:px-5 min-[1100px]:py-[15px] min-[1100px]:last:border-b-0 min-[1100px]:hover:bg-hover/60 ${tab === "skipped" ? SKIP_GRID : ROW_GRID}`}>
+    <li className={`relative max-[1099px]:[overflow-wrap:anywhere] max-[1099px]:rounded-2xl max-[1099px]:border max-[1099px]:border-border max-[1099px]:bg-card max-[1099px]:flex max-[1099px]:flex-col max-[1099px]:p-4 min-[1100px]:grid min-[1100px]:border-b min-[1100px]:border-border min-[1100px]:px-5 min-[1100px]:py-[15px] min-[1100px]:last:border-b-0 min-[1100px]:hover:bg-hover/60 ${tab === "skipped" ? SKIP_GRID : ROW_GRID}`}>
       <div className="flex min-w-0 items-center gap-3.5">
         <CompanyLogo src={j.company_logo} name={j.company} size={42} />
         <div className="min-w-0 flex-1">
