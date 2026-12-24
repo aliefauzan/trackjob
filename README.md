@@ -263,7 +263,7 @@ src/app/                    Next.js routes (today, jobs, lamaran, prep, analitik
 .agents/skills/             What the assistants follow: job-apply, job-day, job-hunt
 src/app/actions.ts          Server Actions: config, tasks, jobs, documents, answers
 src/worker/index.ts         Task runner + per-user cron scheduler
-src/lib/pipeline.ts         Orchestration: scrape → filter → score → tailor → check → notify
+src/lib/pipeline.ts         Orchestration: scrape → filter → score → tailor → check
 src/lib/repo.ts             All SQL, scoped by owner_id
 src/lib/auth.ts             Session user / AsyncLocalStorage owner context
 src/lib/config.ts           Zod schemas for every user setting
