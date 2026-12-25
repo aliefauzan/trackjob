@@ -131,6 +131,9 @@ export async function scoreJob(job: JobRow, evidence: string): Promise<Match> {
   }));
 }
 
+/** Notes for the candidate, shown in the app. The documents themselves follow languageRule(). */
+const NOTES_LANGUAGE = "Write these notes in casual, plain Indonesian, whatever language the documents are in, and call the candidate 'lo'. Keep skill names, tool names and job titles as they are.";
+
 // ---------------------------------------------------------------------------
 // 3. Tailor CV + cover letter for one job
 // ---------------------------------------------------------------------------
@@ -153,7 +156,7 @@ Honesty rules — these are absolute:
 - Keep it to what fits on 1–2 pages: at most ~5 bullets for recent roles, ~2 for older ones.
 - Prefer bullets that carry a real figure (counts, %, time, team size, users). Keep every figure exactly as in the master CV; never estimate or add one that isn't there.
 
-"changes": a short list (max 8) explaining what you changed and why, so the candidate can review quickly.
+"changes": a short list (max 8) explaining what you changed and why, so the candidate can review quickly. ${NOTES_LANGUAGE}
 
 "coverLetter": 180–280 words, plain text with paragraph breaks, no placeholders like [Company]. Open with why this role/company specifically, connect 2–3 concrete achievements from the CV to the job's needs, close with a confident call to action. Sign with the candidate's name. No clichés like "I am writing to express my interest". Don't volunteer weaknesses or list skills the candidate lacks — simply focus on what they genuinely bring.
 
@@ -255,7 +258,7 @@ Break the posting into atomic requirements: every must-have, every nice-to-have,
 ${CV2_FORMAT}
 
 ## 3. "changes"
-3–6 lines: which base you used and the main tailoring moves, so the candidate can review quickly.
+3–6 lines: which base you used and the main tailoring moves, so the candidate can review quickly. ${NOTES_LANGUAGE}
 
 ## 4. "coverLetter"
 180–280 words, plain text with paragraph breaks, same voice rules as the summary, no placeholders. Why this role/company, 2–3 concrete facts from the CV that answer the top must-haves, a confident close. Sign with the candidate's name. Do not mention gaps.
@@ -291,6 +294,7 @@ How to fix:
 - Headline / fileName / lang mismatch → set them to the constraint values.
 - Bullets listed in <unquantified_bullets>: add a figure only when the project data folder states one for that project (team size, duration, counts in impact/features). Otherwise leave them.
 - Change nothing else. Keep voice and layout.
+- "changes": ${NOTES_LANGUAGE}
 
 ${CV2_FORMAT}`,
     prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<requirements>\n${JSON.stringify(spec)}\n</requirements>\n\n<check_failures pages="${check.pages ?? "?"}">\n${check.failures.join("\n")}\n</check_failures>${
@@ -367,8 +371,11 @@ export async function writeMessage(job: JobRow, cv: Cv, kind: MessageKind, conte
   const [language, extra] = await Promise.all([languageRule(match), extraInstructions()]);
   return plainText(await runLightweight({
     schema: messageSchema,
-    system: `Write ${MESSAGE_KINDS[kind]}. Be concise, warm, specific, and human — no clichés, no placeholders. Use only true facts from the candidate's CV. Subject may be empty for LinkedIn notes. ${language}${extra}`,
-    prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<candidate>\n${cv.name} — ${cv.headline}\n${cv.summary}\n</candidate>\n\n<context_from_candidate>\n${context || "(none)"}\n</context_from_candidate>${
+    system: `Write ${MESSAGE_KINDS[kind]}. Be concise, warm, specific, and human — no clichés, no placeholders. Subject may be empty for LinkedIn notes.
+- Use only true facts from <candidate>. Pick the one to three that matter most for this job. A skill or tool in the CV is one they already have: never write that they will learn it or get up to speed on it.
+- <job> is the ad, not a conversation. Only <context_from_candidate> tells what was said, offered or agreed. Never write that somebody described, mentioned or discussed something that is not there; name the ad as the source, or leave it out. When it names only a topic ("we talked about remote work"), name that topic and add no detail to it.
+${language}${extra}`,
+    prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<candidate>\n${cvToText(cv)}\n</candidate>\n\n<context_from_candidate>\n${context || "(none)"}\n</context_from_candidate>${
       job.contact_name ? `\n\nRecipient: ${job.contact_name}` : ""
     }`,
     timeoutMs: 180_000,
@@ -421,7 +428,8 @@ export async function writeOutreach(input: {
       "Give 2–3 options, each with a different small-talk angle. Sound like a thoughtful person, not a template: no flattery, no buzzwords, no 'I hope this message finds you well', no placeholders like [Name].",
       "Honesty: only mention things that appear in the recipient's profile text or the conversation, and only true facts about the candidate from their CV. Never invent shared connections, schools, events or experiences.",
       "Don't guess the recipient's gender from their name: in angles and the tip, refer to them by name or as they/them.",
-      `Language: if the recipient has written in the conversation, use the language of their latest message. Otherwise: ${language}`,
+      `Language of the messages: if the recipient has written in the conversation, use the language of their latest message. Otherwise: ${language}`,
+      `The angles and the tip are notes for the candidate. ${NOTES_LANGUAGE}`,
     ].join("\n") + extra,
     prompt: `<job>\n${jobBlock(job)}\n</job>\n\n<candidate>\n${cvToText(cv)}\n</candidate>\n\n<recipient>\nName: ${contact.name}${
       contact.title ? `\nTitle: ${contact.title}` : ""

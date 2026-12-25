@@ -19,6 +19,11 @@ it("takes bold marks off, and leaves other stars alone", () => {
   expect(plainText("2 ** 3 ** 4, *.ts, a**b")).toBe("2 ** 3 ** 4, *.ts, a**b");
 });
 
+it("takes backticks off a command, and leaves a lone one alone", () => {
+  expect(plainText("One `make test-all` gate, `pnpm test` too")).toBe("One make test-all gate, pnpm test too");
+  expect(plainText("a ` b\nc ` d")).toBe("a ` b\nc ` d");
+});
+
 it("a CV, letter, message and interview pack have no asterisks in them", async () => {
   m.answer = { cv: { summary: "Uses **Go**" }, changes: [], coverLetter: "I know **Go**." };
   expect(await tailorForJob(job, cv, null)).toMatchObject({ cv: { summary: "Uses Go" }, coverLetter: "I know Go." });

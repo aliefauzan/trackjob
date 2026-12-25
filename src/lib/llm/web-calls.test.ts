@@ -50,3 +50,23 @@ it("gives the web to no other call that knows the candidate", async () => {
   expect(m.calls.length).toBeGreaterThanOrEqual(7);
   expect(m.calls.filter(isWeb)).toEqual([]);
 });
+
+it("a message knows the whole CV, and does not take the ad for a conversation", async () => {
+  m.calls.length = 0;
+  const full = { ...cv, skills: [{ category: "Frontend", items: ["React"] }], projects: [{ name: "Shop", url: "", description: "", bullets: ["Built the checkout"], tech: [] }] } as unknown as Cv;
+  await prompts.writeMessage(job, full, "negotiation", "They offered 8", match);
+  expect(m.calls[0].prompt).toContain("Skills/Frontend: React");
+  expect(m.calls[0].prompt).toContain("Built the checkout");
+  expect(m.calls[0].prompt).toContain("They offered 8");
+  expect(m.calls[0].system).toContain("Only <context_from_candidate> tells what was said");
+});
+
+it("writes the notes for the candidate in Indonesian, also when the documents are in English", async () => {
+  m.calls.length = 0;
+  const assets = { root: "", dataDir: "", library: "", examples: {}, skills: [], extraSkills: [] } as never;
+  await prompts.tailorForJob(job, cv, match);
+  await prompts.tailorCv2(job, assets, match);
+  await prompts.reviseCv2(job, assets, {} as never, {} as never, { failures: [], warnings: [] } as never);
+  await prompts.writeOutreach({ job, cv, match, contact: { name: "A", title: null, relation: "hr", profileText: null }, thread: [], step: "opener", context: "" });
+  for (const c of m.calls) expect(c.system).toContain("notes in casual, plain Indonesian");
+});
